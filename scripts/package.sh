@@ -6,5 +6,5 @@ version=$(python3 -c 'import json; print(json.load(open("extension/manifest.json
 mkdir -p dist
 out="dist/homebase-${version}.zip"
 rm -f "$out"
-(cd extension && zip -qr -X "../$out" . -x '.*' -x '*/.*')
+(cd extension && zip -qr -X "../$out" . -x '.*' -x '*/.*' -x '*.local.json')
 echo "$out"

@@ -1589,15 +1589,15 @@ function pickImage() {
   });
 }
 function exportCfg() {
-  const blob = new Blob([JSON.stringify({ app: '我的主页', v: 2, page, blocks, bgImage }, null, 1)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: '我的主页配置.json' });
+  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 2, page, blocks, bgImage }, null, 1)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: 'homebase-config.json' });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function importCfg() {
   pickFile('application/json,.json', async (file) => {
     try {
       const d = JSON.parse(await file.text());
-      if (!Array.isArray(d.blocks)) throw new Error('不是「我的主页」的配置文件');
+      if (!Array.isArray(d.blocks)) throw new Error('不是 Homebase 的配置文件');
       page = { ...clone(DEFAULT_PAGE), ...d.page };
       page.topbar = { ...clone(DEFAULT_PAGE.topbar), ...(d.page?.topbar || {}) };
       blocks = d.blocks.filter(b => TYPES[b.type]).map(b => ({ ...clone(TYPES[b.type].def), ...b, id: b.id || uid() }));
@@ -1675,6 +1675,17 @@ window.addEventListener('click', (e) => {
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
 chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage']).then(async ({ layout, bgImage: img, cfg, avatarImage: av }) => {
+  /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
+  if (!layout?.blocks && !cfg) {
+    const d = await fetch('import.local.json').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (d && Array.isArray(d.blocks)) {
+      layout = { page: d.page, blocks: d.blocks, savedAt: Date.now() };
+      if (d.bgImage) { img = d.bgImage; chrome.storage.local.set({ bgImage: img }); }
+      if (d.avatarImage) { av = d.avatarImage; chrome.storage.local.set({ avatarImage: av }); }
+      if (Array.isArray(d.searchHist)) chrome.storage.local.set({ searchHist: d.searchHist });
+      chrome.storage.local.set({ layout });
+    }
+  }
   if (layout?.page?.sync !== false) {
     const remote = await pullSync();
     if (remote && remote.savedAt > (layout?.savedAt || 0)) { layout = remote; setTimeout(() => chrome.storage.local.set({ layout: { page, blocks, savedAt } }), 0); }

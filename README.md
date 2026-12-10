@@ -27,6 +27,8 @@
 3. Click **Load unpacked** and choose the `extension/` folder.
 4. Open a new tab.
 
+**Moving your settings to a new install:** export your config (Edit → More → Export), save it as `extension/import.local.json`, then load the folder. Homebase imports it automatically the first time it opens. `*.local.json` files are ignored by git and left out of the store zip.
+
 To build a zip for the Chrome Web Store:
 
 ```bash
