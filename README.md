@@ -1,0 +1,84 @@
+<p align="center"><img src="extension/icons/icon128.png" width="88" alt="Homebase icon"></p>
+
+<h1 align="center">Homebase</h1>
+
+<p align="center">A new tab page for Chrome that you edit visually.<br>Drag modules around, restyle every color, and add any site straight from the toolbar.</p>
+
+<p align="center"><a href="#中文说明">中文说明</a></p>
+
+---
+
+## Features
+
+- **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z.
+- **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, weather, countdown, logo and free text. Layout presets get you started.
+- **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type, plus your recent searches taken from Chrome history. Hiding an entry never deletes your Chrome history.
+- **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
+- **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
+- **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
+- **Toolbar popup.** Add the current page to your shortcuts in one click, or jump straight into edit mode.
+- **Sync and backup.** Layout and settings sync through your Chrome account (optional). Export and import a JSON backup at any time.
+- **Link behavior.** Choose whether sites and bookmarks open in a new tab or the current one. Search results have their own setting.
+
+## Install from source
+
+1. Clone this repository.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension/` folder.
+4. Open a new tab.
+
+To build a zip for the Chrome Web Store:
+
+```bash
+./scripts/package.sh
+```
+
+The zip is written to `dist/homebase-<version>.zip`.
+
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| `bookmarks` | Show the bookmark bar, folder modules and bookmark cards |
+| `history` | Recent searches and the "recently visited" list in the search box, and finding favicons from other pages of the same site |
+| `topSites` | The "most visited" shortcut source, and first-run shortcuts |
+| `favicon` | Read site icons from Chrome's local cache |
+| `storage`, `unlimitedStorage` | Save your layout and background image on this computer |
+| `activeTab` | Let the toolbar popup read the current page's title and URL when you click it |
+| Search suggestion hosts | Typing suggestions from the search engine you choose |
+| `open-meteo.com` | Weather module |
+
+Everything stays in your browser. See [PRIVACY.md](PRIVACY.md).
+
+## Project layout
+
+```
+extension/   the extension itself (load this folder in Chrome)
+  index.html, app.js, style.css, boot.js   new tab page
+  popup.html, popup.js, popup.css          toolbar popup
+  icons/                                   extension icons
+scripts/     packaging
+```
+
+No build step and no dependencies: plain HTML, CSS and JavaScript.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+## 中文说明
+
+Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展。
+
+- 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做。
+- 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、天气、倒计时、标志、文字。
+- 搜索框可以切换搜索引擎，有打字联想和最近搜索（从 Chrome 浏览记录里读取；删除只是隐藏，不会动你的浏览记录）。
+- 完整的书签栏和下拉菜单，放不下的收进「»」。
+- 配色、背景、每个部件的颜色都能改。
+- 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
+- 点工具栏上的图标，可以一键把当前网页加到主页。
+- 布局可以跟随 Chrome 账号同步，也可以导出 / 导入备份。
+
+**从源码安装**：打开 `chrome://extensions`，打开「开发者模式」，点「加载已解压的扩展程序」，选择 `extension/` 文件夹。

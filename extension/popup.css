@@ -1,0 +1,30 @@
+:root{--accent:#199da9;--fg:#1d2a2c;--muted:#6b7b7d;--line:#dceced;--soft:#eef7f8;--card:#fff;--bg:#f5fafa;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--fg:#e6eeee;--muted:#98a8aa;--line:#2f3b3d;--soft:#243032;--card:#1f2729;--bg:#182022;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;width:300px;padding:12px;font:13px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif;color:var(--fg);background:var(--bg)}
+header{display:flex;align-items:center;gap:8px;padding:2px 2px 10px}
+header .logo{width:20px;height:20px}
+header strong{font-size:14px;letter-spacing:.2px}
+#ver{margin-left:auto;color:var(--muted);font-size:11px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;animation:pop .22s cubic-bezier(.2,.8,.2,1)}
+.site{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#fav{width:32px;height:32px;border-radius:8px;background:var(--soft);padding:6px;flex:none}
+.meta{min-width:0;flex:1}
+#title{width:100%;border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-weight:600;padding:2px 5px;margin-left:-6px;border-radius:6px;text-overflow:ellipsis}
+#title:hover{border-color:var(--line)}
+#title:focus{outline:0;border-color:var(--accent);background:var(--card)}
+#host{display:block;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;cursor:pointer;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,border-color .15s,color .15s,transform .1s}
+button:active{transform:scale(.98)}
+button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.primary{width:100%;height:34px;border:0;background:var(--accent);color:#fff;font-weight:600}
+.primary:hover{filter:brightness(1.07)}
+.primary.added{background:var(--soft);color:var(--accent)}
+.primary.added:hover{background:color-mix(in srgb,#d93025 12%,var(--soft));color:#d93025}
+.note{margin:8px 2px 0;font-size:11.5px;color:var(--muted)}
+.muted{text-align:center;padding:10px 0}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.acts button{height:34px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+.acts button:hover{border-color:var(--accent);color:var(--accent)}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

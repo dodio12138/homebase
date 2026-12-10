@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>Homebase</title>
+<link rel="stylesheet" href="popup.css"></head>
+<body>
+<header>
+  <img src="icons/icon32.png" alt="" class="logo">
+  <strong>Homebase</strong>
+  <span id="ver"></span>
+</header>
+
+<section id="cur" class="card" hidden>
+  <div class="site">
+    <img id="fav" alt="">
+    <div class="meta">
+      <input id="title" spellcheck="false" aria-label="名称">
+      <small id="host"></small>
+    </div>
+  </div>
+  <button id="add" class="primary">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>添加到主页</span>
+  </button>
+  <p id="note" class="note" hidden></p>
+</section>
+<p id="cant" class="note muted" hidden>这个页面不能添加到主页。</p>
+
+<nav class="acts">
+  <button id="open"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>打开主页</button>
+  <button id="edit"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>编辑布局</button>
+</nav>
+<script src="popup.js"></script>
+</body></html>

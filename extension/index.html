@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>新标签页</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="style.css">
+<script src="boot.js"></script></head>
+<body>
+<div id="bg"></div>
+<nav id="topbar" hidden></nav>
+<main id="page"></main>
+<button id="editBtn" class="fab" title="编辑主页"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg><span>编辑</span></button>
+
+<aside id="side" hidden>
+  <div class="side-head">
+    <strong>编辑主页</strong>
+    <div class="side-acts">
+      <button id="undoBtn" class="mini" title="撤销（⌘Z）" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button id="redoBtn" class="mini" title="重做（⇧⌘Z）" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+      <button id="doneBtn" class="primary">完成</button>
+    </div>
+  </div>
+  <div class="tabs">
+    <button data-tab="page" class="on">页面</button>
+    <button data-tab="block">模块</button>
+    <button data-tab="colors">颜色</button>
+    <button data-tab="more">更多</button>
+  </div>
+  <div id="sideBody"></div>
+</aside>
+
+<div id="modal" class="overlay" hidden>
+  <form id="tileForm" class="card">
+    <h3 id="modalTitle">添加网站</h3>
+    <label>名称<input id="fName" required></label>
+    <label>网址<input id="fUrl" required placeholder="https://"></label>
+    <div class="row"><button type="button" id="cancel">取消</button><button type="submit" class="primary">保存</button></div>
+  </form>
+</div>
+<input type="file" id="filePick" hidden>
+<script src="app.js"></script>
+</body></html>
