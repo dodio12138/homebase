@@ -5,6 +5,11 @@ const BM = chrome.bookmarks;
 const BAR = '1';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
+/* 界面语言：i18n.js 先决定好 HB_LANG / HB_I18N */
+const LANG = window.HB_LANG || 'zh';
+const LOCALE = LANG === 'en' ? 'en-US' : 'zh-CN';
+const i18n = (s) => (window.HB_I18N && window.HB_I18N[s]) || s;
+const i18nf = (s, ...a) => i18n(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 const el = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -21,17 +26,17 @@ const el = (tag, props = {}, ...kids) => {
 const ENGINES = {
   google: ['Google', 'https://www.google.com/search?q=%s'],
   bing: ['Bing', 'https://www.bing.com/search?q=%s'],
-  baidu: ['百度', 'https://www.baidu.com/s?wd=%s'],
+  baidu: [i18n('百度'), 'https://www.baidu.com/s?wd=%s'],
   ddg: ['DuckDuckGo', 'https://duckduckgo.com/?q=%s'],
   perplexity: ['Perplexity', 'https://www.perplexity.ai/search?q=%s'],
-  custom: ['自定义', ''],
+  custom: [i18n('自定义'), ''],
 };
 const FONTS = {
-  system: ['系统', '-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif'],
-  serif: ['宋体 / 衬线', '"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif'],
-  kai: ['楷体', '"Kaiti SC","STKaiti","KaiTi",serif'],
-  round: ['圆体', '"Yuanti SC","PingFang SC",sans-serif'],
-  mono: ['等宽', '"SF Mono",Menlo,Consolas,monospace'],
+  system: [i18n('系统'), '-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif'],
+  serif: [i18n('宋体 / 衬线'), '"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif'],
+  kai: [i18n('楷体'), '"Kaiti SC","STKaiti","KaiTi",serif'],
+  round: [i18n('圆体'), '"Yuanti SC","PingFang SC",sans-serif'],
+  mono: [i18n('等宽'), '"SF Mono",Menlo,Consolas,monospace'],
 };
 const DEFAULT_LINKS = [
   { title: 'YouTube', url: 'https://www.youtube.com/' },
@@ -42,24 +47,24 @@ const DEFAULT_LINKS = [
 ];
 /* 可以单独改颜色的部件（CSS 变量 → 名称；fb = 没设置时沿用哪个变量） */
 const CV = {
-  '--fg': ['文字', null], '--muted': ['次要文字', null], '--card': ['卡片 / 面板底色', null], '--line': ['边框', null], '--hover': ['悬停高亮', null],
-  '--tile': ['图标底色', '--card'], '--tile-fg': ['图标名称', '--fg'], '--title-fg': ['模块标题', '--muted'],
-  '--search-bg': ['搜索框底色', '--card'], '--search-line': ['搜索框边框', '--line'], '--search-fg': ['搜索框文字', '--fg'],
-  '--clock-fg': ['时间', '--fg'],
-  '--topbar-bg': ['顶栏底色', null], '--topbar-fg': ['顶栏文字 / 图标', '--fg'], '--bm-bg': ['书签按钮底色', null], '--bm-fg': ['书签按钮文字', '--fg'], '--folder-fg': ['文件夹图标', '--muted'],
-  '--menu-bg': ['菜单底色', '--card'], '--menu-fg': ['菜单文字', '--fg'],
-  '--chip-bg': ['文件夹按钮底色', '--card'], '--chip-fg': ['文件夹按钮文字', '--fg'], '--chip-line': ['文件夹按钮边框', '--line'], '--panel-bg': ['展开面板底色', '--card'],
-  '--fab-bg': ['编辑按钮底色', '--card'], '--fab-fg': ['编辑按钮图标', '--muted'],
+  '--fg': [i18n('文字'), null], '--muted': [i18n('次要文字'), null], '--card': [i18n('卡片 / 面板底色'), null], '--line': [i18n('边框'), null], '--hover': [i18n('悬停高亮'), null],
+  '--tile': [i18n('图标底色'), '--card'], '--tile-fg': [i18n('图标名称'), '--fg'], '--title-fg': [i18n('模块标题'), '--muted'],
+  '--search-bg': [i18n('搜索框底色'), '--card'], '--search-line': [i18n('搜索框边框'), '--line'], '--search-fg': [i18n('搜索框文字'), '--fg'],
+  '--clock-fg': [i18n('时间'), '--fg'],
+  '--topbar-bg': [i18n('顶栏底色'), null], '--topbar-fg': [i18n('顶栏文字 / 图标'), '--fg'], '--bm-bg': [i18n('书签按钮底色'), null], '--bm-fg': [i18n('书签按钮文字'), '--fg'], '--folder-fg': [i18n('文件夹图标'), '--muted'],
+  '--menu-bg': [i18n('菜单底色'), '--card'], '--menu-fg': [i18n('菜单文字'), '--fg'],
+  '--chip-bg': [i18n('文件夹按钮底色'), '--card'], '--chip-fg': [i18n('文件夹按钮文字'), '--fg'], '--chip-line': [i18n('文件夹按钮边框'), '--line'], '--panel-bg': [i18n('展开面板底色'), '--card'],
+  '--fab-bg': [i18n('编辑按钮底色'), '--card'], '--fab-fg': [i18n('编辑按钮图标'), '--muted'],
 };
 const CV_GROUPS = [
-  ['基础', ['--fg', '--muted', '--card', '--line', '--hover']],
-  ['网站图标', ['--tile', '--tile-fg', '--title-fg']],
-  ['搜索框', ['--search-bg', '--search-line', '--search-fg']],
-  ['时钟', ['--clock-fg']],
-  ['顶栏与书签栏', ['--topbar-bg', '--topbar-fg', '--bm-bg', '--bm-fg', '--folder-fg']],
-  ['下拉菜单 / 应用面板', ['--menu-bg', '--menu-fg']],
-  ['书签文件夹模块', ['--chip-bg', '--chip-fg', '--chip-line', '--panel-bg']],
-  ['编辑按钮', ['--fab-bg', '--fab-fg']],
+  [i18n('基础'), ['--fg', '--muted', '--card', '--line', '--hover']],
+  [i18n('网站图标'), ['--tile', '--tile-fg', '--title-fg']],
+  [i18n('搜索框'), ['--search-bg', '--search-line', '--search-fg']],
+  [i18n('时钟'), ['--clock-fg']],
+  [i18n('顶栏与书签栏'), ['--topbar-bg', '--topbar-fg', '--bm-bg', '--bm-fg', '--folder-fg']],
+  [i18n('下拉菜单 / 应用面板'), ['--menu-bg', '--menu-fg']],
+  [i18n('书签文件夹模块'), ['--chip-bg', '--chip-fg', '--chip-line', '--panel-bg']],
+  [i18n('编辑按钮'), ['--fab-bg', '--fab-fg']],
 ];
 const BLOCK_CV = {
   clock: ['--clock-fg', '--muted'], search: ['--search-bg', '--search-line', '--search-fg'],
@@ -134,18 +139,28 @@ const ICONS = {
   user: '<circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.3 3.6-5 6.5-5s5.3 1.7 6.5 5"/>',
   boxes: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><rect x="6.5" y="7" width="5" height="10" rx="1.2"/><rect x="13.5" y="7" width="4" height="4" rx="1.2"/><rect x="13.5" y="13" width="4" height="4" rx="1.2"/>',
   bookmark: '<path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/>',
+  chevl: '<path d="m15 6-6 6 6 6"/>',
+  chevr: '<path d="m9 6 6 6-6 6"/>',
+  calmod: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.2" fill="currentColor" stroke="none"/>',
+  rssmod: '<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.6" fill="currentColor" stroke="none"/>',
+  quotemod: '<path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12v1a5 5 0 0 1-5 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12v1a5 5 0 0 1-5 5"/>',
+  worldmod: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  tabsmod: '<path d="M3.5 9V6.5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2V9"/><rect x="3.5" y="9" width="17" height="11" rx="2.5"/><path d="M11.5 6.5h4a2 2 0 0 1 2 2V9"/>',
+  star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>',
+  download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
 };
 const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const icoEl = (n, cls = '') => el('span', { className: cls, innerHTML: ico(n) });
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
 const DEFAULT_PAGE = {
-  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false,
+  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '',
   bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
-  hideFab: false, title: '新标签页',
+  hideFab: false, title: i18n('新标签页'),
 };
 const PERSON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.3 3.6-5 6.5-5s5.3 1.7 6.5 5"/></svg>';
 const avatarSrc = (n) => !n ? '' : n.avatarType === 'custom' ? avatarImage : n.avatarType === 'url' ? (n.avatarUrl || '').trim() : '';
@@ -154,12 +169,12 @@ const firstAvatar = () => { let a = null; walk(root, n => { if (!a && n.type ===
 const GP = 'https://www.gstatic.com/images/branding/product/2x/';
 /* Google 应用：用官方图标（这些网站自己的 /favicon.ico 有的返回网页、有的 404，文档/表格/幻灯片还都是同一个图标） */
 const GOOGLE_APPS = [
-  ['账号', 'https://myaccount.google.com/', 'avatar'], ['搜索', 'https://www.google.com/', GP + 'googleg_48dp.png'], ['地图', 'https://maps.google.com/', GP + 'maps_48dp.png'],
+  [i18n('账号'), 'https://myaccount.google.com/', 'avatar'], [i18n('搜索'), 'https://www.google.com/', GP + 'googleg_48dp.png'], [i18n('地图'), 'https://maps.google.com/', GP + 'maps_48dp.png'],
   ['YouTube', 'https://www.youtube.com/', GP + 'youtube_48dp.png'], ['Gemini', 'https://gemini.google.com/', GP + 'gemini_48dp.png'], ['Gmail', 'https://mail.google.com/mail/', GP + 'gmail_2020q4_48dp.png'],
-  ['云端硬盘', 'https://drive.google.com/', GP + 'drive_2020q4_48dp.png'], ['日历', 'https://calendar.google.com/', 'calendar'], ['相册', 'https://photos.google.com/', GP + 'photos_48dp.png'],
-  ['文档', 'https://docs.google.com/document/', GP + 'docs_2020q4_48dp.png'], ['表格', 'https://docs.google.com/spreadsheets/', GP + 'sheets_2020q4_48dp.png'], ['幻灯片', 'https://docs.google.com/presentation/', GP + 'slides_2020q4_48dp.png'],
-  ['翻译', 'https://translate.google.com/', GP + 'translate_48dp.png'], ['Meet', 'https://meet.google.com/', GP + 'meet_2020q4_48dp.png'], ['Keep', 'https://keep.google.com/', GP + 'keep_2020q4_48dp.png'],
-  ['新闻', 'https://news.google.com/', GP + 'google_news_48dp.png'], ['Play', 'https://play.google.com/', GP + 'play_prism_48dp.png'], ['地球', 'https://earth.google.com/', GP + 'earth_48dp.png'],
+  [i18n('云端硬盘'), 'https://drive.google.com/', GP + 'drive_2020q4_48dp.png'], [i18n('日历'), 'https://calendar.google.com/', 'calendar'], [i18n('相册'), 'https://photos.google.com/', GP + 'photos_48dp.png'],
+  [i18n('文档'), 'https://docs.google.com/document/', GP + 'docs_2020q4_48dp.png'], [i18n('表格'), 'https://docs.google.com/spreadsheets/', GP + 'sheets_2020q4_48dp.png'], [i18n('幻灯片'), 'https://docs.google.com/presentation/', GP + 'slides_2020q4_48dp.png'],
+  [i18n('翻译'), 'https://translate.google.com/', GP + 'translate_48dp.png'], ['Meet', 'https://meet.google.com/', GP + 'meet_2020q4_48dp.png'], ['Keep', 'https://keep.google.com/', GP + 'keep_2020q4_48dp.png'],
+  [i18n('新闻'), 'https://news.google.com/', GP + 'google_news_48dp.png'], ['Play', 'https://play.google.com/', GP + 'play_prism_48dp.png'], [i18n('地球'), 'https://earth.google.com/', GP + 'earth_48dp.png'],
 ];
 function appIcon(n, u, ic) {
   const src = ic === 'avatar' ? (avatarSrc(firstAvatar()) || GP + 'avatar_square_blue_48dp.png')
@@ -173,170 +188,229 @@ function appIcon(n, u, ic) {
 /* 每种模块的默认值和可调项
    v4：页面是一棵模块树。容器（box）里放子模块，容器用 flex / grid 排列子模块；
    每个模块的 lay 里是它在父容器里的定位、尺寸、间距（像网页的 CSS 盒模型）。 */
-const ALIGN_FIELD = { k: 'align', label: '内容对齐', t: 'seg', opts: [['left', '左'], ['center', '中'], ['right', '右']] };
+const ALIGN_FIELD = { k: 'align', label: i18n('内容对齐'), t: 'seg', opts: [['left', i18n('左')], ['center', i18n('中')], ['right', i18n('右')]] };
 const LAY_DEF = {
   // 在父容器里
   pos: 'flow', anchor: 'tl', x: 0, y: 0, z: 0,
   w: 'auto', h: 'auto', maxW: '', minH: '', span: 12, rspan: 1, grow: 0, self: 'auto',
-  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false,
+  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false, stack: false, cls: '',
   // 作为容器
   disp: 'flex', dir: 'col', wrap: false, justify: 'start', items: 'stretch', gap: 12, cgap: null, cols: 12,
 };
 /* 新建模块时的布局默认值 */
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
-  box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12 },
+  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 },
+  box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
+  tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
 const TYPES = {
   clock: {
-    name: '时钟', desc: '时间、日期、问候语',
+    name: i18n('时钟'), desc: i18n('时间、日期、问候语'),
     def: { align: 'center', size: 64, hour24: true, seconds: false, showDate: true, greeting: true },
     fields: [
-      { k: 'size', label: '字号', t: 'range', min: 24, max: 160, unit: 'px' },
-      { k: 'hour24', label: '24 小时制', t: 'toggle' },
-      { k: 'seconds', label: '显示秒', t: 'toggle' },
-      { k: 'showDate', label: '显示日期', t: 'toggle' },
-      { k: 'greeting', label: '显示问候', t: 'toggle' },
+      { k: 'size', label: i18n('字号'), t: 'range', min: 24, max: 160, unit: 'px' },
+      { k: 'hour24', label: i18n('24 小时制'), t: 'toggle' },
+      { k: 'seconds', label: i18n('显示秒'), t: 'toggle' },
+      { k: 'showDate', label: i18n('显示日期'), t: 'toggle' },
+      { k: 'greeting', label: i18n('显示问候'), t: 'toggle' },
     ],
   },
   search: {
-    name: '搜索框', desc: '搜索或直接输入网址',
-    def: { align: 'center', engine: 'google', custom: '', maxWidth: 600, height: 50, placeholder: '搜索或输入网址', showEngine: true, engineIcon: true, history: true, histCount: 8, recentCount: 0, suggest: true, suggestSrc: 'auto' },
+    name: i18n('搜索框'), desc: i18n('搜索或直接输入网址'),
+    def: { align: 'center', engine: 'google', custom: '', maxWidth: 600, height: 50, placeholder: i18n('搜索或输入网址'), showEngine: true, engineIcon: true, history: true, histCount: 8, recentCount: 0, suggest: true, suggestSrc: 'auto' },
     fields: [
-      { k: 'engine', label: '搜索引擎', t: 'select', opts: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) },
-      { k: 'custom', label: '搜索网址', t: 'text', ph: 'https://example.com/?q=%s', when: b => b.engine === 'custom' },
-      { k: 'placeholder', label: '提示文字', t: 'text' },
-      { k: 'maxWidth', label: '最大宽度', t: 'range', min: 240, max: 1000, step: 10, unit: 'px' },
-      { k: 'height', label: '高度', t: 'range', min: 36, max: 72, unit: 'px' },
-      { k: 'engineIcon', label: '引擎切换按钮', t: 'toggle' },
-      { k: 'showEngine', label: '右侧显示引擎名', t: 'toggle' },
-      { k: 'suggest', label: '打字联想', t: 'toggle' },
-      { k: 'suggestSrc', label: '联想来源', t: 'select', opts: [['auto', '跟随搜索引擎'], ['google', 'Google'], ['bing', 'Bing'], ['baidu', '百度'], ['ddg', 'DuckDuckGo']], when: b => b.suggest },
-      { k: 'history', label: '搜索历史', t: 'toggle' },
-      { k: 'histCount', label: '最近搜索条数', t: 'range', min: 0, max: 15, when: b => b.history },
-      { k: 'recentCount', label: '最近访问条数', t: 'range', min: 0, max: 12, when: b => b.history },
+      { k: 'engine', label: i18n('搜索引擎'), t: 'select', opts: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) },
+      { k: 'custom', label: i18n('搜索网址'), t: 'text', ph: 'https://example.com/?q=%s', when: b => b.engine === 'custom' },
+      { k: 'placeholder', label: i18n('提示文字'), t: 'text' },
+      { k: 'maxWidth', label: i18n('最大宽度'), t: 'range', min: 240, max: 1000, step: 10, unit: 'px' },
+      { k: 'height', label: i18n('高度'), t: 'range', min: 36, max: 72, unit: 'px' },
+      { k: 'engineIcon', label: i18n('引擎切换按钮'), t: 'toggle' },
+      { k: 'showEngine', label: i18n('右侧显示引擎名'), t: 'toggle' },
+      { k: 'suggest', label: i18n('打字联想'), t: 'toggle' },
+      { k: 'suggestSrc', label: i18n('联想来源'), t: 'select', opts: [['auto', i18n('跟随搜索引擎')], ['google', 'Google'], ['bing', 'Bing'], ['baidu', i18n('百度')], ['ddg', 'DuckDuckGo']], when: b => b.suggest },
+      { k: 'history', label: i18n('搜索历史'), t: 'toggle' },
+      { k: 'histCount', label: i18n('最近搜索条数'), t: 'range', min: 0, max: 15, when: b => b.history },
+      { k: 'recentCount', label: i18n('最近访问条数'), t: 'range', min: 0, max: 12, when: b => b.history },
     ],
   },
   shortcuts: {
-    name: '网站图标', desc: '快捷方式、书签或最常访问',
+    name: i18n('网站图标'), desc: i18n('快捷方式、书签或最常访问'),
     def: { align: 'center', source: 'list', links: DEFAULT_LINKS, folder: '', title: '', sub: false, limit: 0, iconSize: 52, tileW: 96, cols: 0, style: 'card', names: true },
     fields: [
-      { k: 'source', label: '网站来源', t: 'seg', opts: [['list', '快捷方式'], ['bookmarks', '书签'], ['top', '最常访问']] },
-      { k: 'folder', label: '书签文件夹', t: 'folder', when: b => b.source === 'bookmarks' },
-      { k: 'sub', label: '含子文件夹', t: 'toggle', when: b => b.source === 'bookmarks' },
-      { k: 'title', label: '标题', t: 'text', ph: '不填则不显示' },
-      { k: 'limit', label: '最多显示', t: 'range', min: 0, max: 60, unit: '个', zero: '全部' },
-      { k: 'style', label: '图标样式', t: 'seg', opts: [['card', '方块'], ['circle', '圆形'], ['plain', '无底']] },
-      { k: 'iconSize', label: '图标大小', t: 'range', min: 28, max: 96, unit: 'px' },
-      { k: 'tileW', label: '格子宽度', t: 'range', min: 56, max: 160, unit: 'px' },
-      { k: 'cols', label: '每行个数', t: 'range', min: 0, max: 12, unit: '个', zero: '自动' },
-      { k: 'names', label: '显示名称', t: 'toggle' },
+      { k: 'source', label: i18n('网站来源'), t: 'seg', opts: [['list', i18n('快捷方式')], ['bookmarks', i18n('书签')], ['top', i18n('最常访问')]] },
+      { k: 'folder', label: i18n('书签文件夹'), t: 'folder', when: b => b.source === 'bookmarks' },
+      { k: 'sub', label: i18n('含子文件夹'), t: 'toggle', when: b => b.source === 'bookmarks' },
+      { k: 'title', label: i18n('标题'), t: 'text', ph: i18n('不填则不显示') },
+      { k: 'limit', label: i18n('最多显示'), t: 'range', min: 0, max: 60, unit: i18n('个'), zero: i18n('全部') },
+      { k: 'style', label: i18n('图标样式'), t: 'seg', opts: [['card', i18n('方块')], ['circle', i18n('圆形')], ['plain', i18n('无底')]] },
+      { k: 'iconSize', label: i18n('图标大小'), t: 'range', min: 28, max: 96, unit: 'px' },
+      { k: 'tileW', label: i18n('格子宽度'), t: 'range', min: 56, max: 160, unit: 'px' },
+      { k: 'cols', label: i18n('每行个数'), t: 'range', min: 0, max: 12, unit: i18n('个'), zero: i18n('自动') },
+      { k: 'names', label: i18n('显示名称'), t: 'toggle' },
     ],
   },
   folders: {
-    name: '书签文件夹', desc: '一排按钮，点开看里面的链接',
+    name: i18n('书签文件夹'), desc: i18n('一排按钮，点开看里面的链接'),
     def: { align: 'center', exclude: '' },
     fields: [
-      { k: 'exclude', label: '不显示', t: 'text', ph: '文件夹名，用逗号隔开' },
+      { k: 'exclude', label: i18n('不显示'), t: 'text', ph: i18n('文件夹名，用逗号隔开') },
     ],
   },
   note: {
-    name: '便签', desc: '随手记，自动保存',
-    def: { align: 'left', title: '便签', text: '', rows: 6 },
+    name: i18n('便签'), desc: i18n('随手记，自动保存'),
+    def: { align: 'left', title: i18n('便签'), text: '', rows: 6 },
     fields: [
-      { k: 'title', label: '标题', t: 'text' },
-      { k: 'rows', label: '高度', t: 'range', min: 2, max: 30, unit: '行' },
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'rows', label: i18n('高度'), t: 'range', min: 2, max: 30, unit: i18n('行') },
     ],
   },
   weather: {
-    name: '天气', desc: '当前天气和未来几天',
+    name: i18n('天气'), desc: i18n('当前天气和未来几天'),
     def: { align: 'left', city: '', days: 4, unit: 'c', detail: true },
     fields: [
-      { k: 'city', label: '城市', t: 'text', ph: '例如：伦敦、上海、Tokyo' },
-      { k: 'days', label: '预报天数', t: 'range', min: 0, max: 6, unit: ' 天', zero: '不显示' },
-      { k: 'unit', label: '温度单位', t: 'seg', opts: [['c', '°C'], ['f', '°F']] },
-      { k: 'detail', label: '体感 / 湿度 / 风', t: 'toggle' },
+      { k: 'city', label: i18n('城市'), t: 'text', ph: i18n('例如：伦敦、上海、Tokyo') },
+      { k: 'days', label: i18n('预报天数'), t: 'range', min: 0, max: 6, unit: i18n(' 天'), zero: i18n('不显示') },
+      { k: 'unit', label: i18n('温度单位'), t: 'seg', opts: [['c', '°C'], ['f', '°F']] },
+      { k: 'detail', label: i18n('体感 / 湿度 / 风'), t: 'toggle' },
     ],
   },
   todo: {
-    name: '待办', desc: '可以打勾的清单',
-    def: { align: 'left', title: '待办', items: [], hideDone: false },
+    name: i18n('待办'), desc: i18n('可以打勾的清单'),
+    def: { align: 'left', title: i18n('待办'), items: [], hideDone: false },
     fields: [
-      { k: 'title', label: '标题', t: 'text' },
-      { k: 'hideDone', label: '隐藏已完成', t: 'toggle' },
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'hideDone', label: i18n('隐藏已完成'), t: 'toggle' },
     ],
   },
   countdown: {
-    name: '倒计时', desc: '距离某天还有几天 / 已经几天',
-    def: { align: 'center', title: '新年', date: `${new Date().getFullYear() + 1}-01-01`, size: 48 },
+    name: i18n('倒计时'), desc: i18n('距离某天还有几天 / 已经几天'),
+    def: { align: 'center', title: i18n('新年'), date: `${new Date().getFullYear() + 1}-01-01`, size: 48 },
     fields: [
-      { k: 'title', label: '名称', t: 'text' },
-      { k: 'date', label: '日期', t: 'date' },
-      { k: 'size', label: '数字大小', t: 'range', min: 20, max: 120, unit: 'px' },
+      { k: 'title', label: i18n('名称'), t: 'text' },
+      { k: 'date', label: i18n('日期'), t: 'date' },
+      { k: 'size', label: i18n('数字大小'), t: 'range', min: 20, max: 120, unit: 'px' },
     ],
   },
   bmcards: {
-    name: '书签卡片', desc: '把书签文件夹铺成卡片',
+    name: i18n('书签卡片'), desc: i18n('把书签文件夹铺成卡片'),
     def: { align: 'left', folders: [], cols: 3, limit: 8 },
     fields: [
-      { k: 'folders', label: '文件夹', t: 'folders' },
-      { k: 'cols', label: '每行卡片', t: 'range', min: 1, max: 6, unit: ' 张' },
-      { k: 'limit', label: '每张显示', t: 'range', min: 3, max: 30, unit: ' 个' },
+      { k: 'folders', label: i18n('文件夹'), t: 'folders' },
+      { k: 'cols', label: i18n('每行卡片'), t: 'range', min: 1, max: 6, unit: i18n(' 张') },
+      { k: 'limit', label: i18n('每张显示'), t: 'range', min: 3, max: 30, unit: i18n(' 个') },
     ],
   },
   logo: {
-    name: 'Google 标志', desc: '搜索框上方的彩色标志',
+    name: i18n('Google 标志'), desc: i18n('搜索框上方的彩色标志'),
     def: { align: 'center', size: 88, tone: 'color', l1: '#4285F4', l2: '#EA4335', l3: '#FBBC05', l4: '#4285F4', l5: '#34A853', l6: '#EA4335', mono: '' },
     fields: [
-      { k: 'size', label: '大小', t: 'range', min: 32, max: 160, unit: 'px' },
-      { k: 'tone', label: '颜色', t: 'seg', opts: [['color', '彩色'], ['mono', '单色']] },
-      { k: 'mono', label: '单色颜色', t: 'color', clear: true, when: b => b.tone === 'mono' },
-      ...[1, 2, 3, 4, 5, 6].map(i => ({ k: 'l' + i, label: `字母 ${'Google'[i - 1]}（第 ${i} 个）`, t: 'color', when: b => b.tone === 'color' })),
+      { k: 'size', label: i18n('大小'), t: 'range', min: 32, max: 160, unit: 'px' },
+      { k: 'tone', label: i18n('颜色'), t: 'seg', opts: [['color', i18n('彩色')], ['mono', i18n('单色')]] },
+      { k: 'mono', label: i18n('单色颜色'), t: 'color', clear: true, when: b => b.tone === 'mono' },
+      ...[1, 2, 3, 4, 5, 6].map(i => ({ k: 'l' + i, label: i18nf("字母 {0}（第 {1} 个）", 'Google'[i - 1], i), t: 'color', when: b => b.tone === 'color' })),
     ],
   },
   text: {
-    name: '文字', desc: '一句话、标语或标题',
-    def: { align: 'center', text: '今天也要加油', size: 20, weight: 400, color: '' },
+    name: i18n('文字'), desc: i18n('一句话、标语或标题'),
+    def: { align: 'center', text: i18n('今天也要加油'), size: 20, weight: 400, color: '' },
     fields: [
-      { k: 'text', label: '内容', t: 'textarea' },
-      { k: 'size', label: '字号', t: 'range', min: 12, max: 96, unit: 'px' },
-      { k: 'weight', label: '粗细', t: 'seg', opts: [[300, '细'], [400, '常规'], [600, '粗']] },
-      { k: 'color', label: '颜色', t: 'color', clear: true },
+      { k: 'text', label: i18n('内容'), t: 'textarea' },
+      { k: 'size', label: i18n('字号'), t: 'range', min: 12, max: 96, unit: 'px' },
+      { k: 'weight', label: i18n('粗细'), t: 'seg', opts: [[300, i18n('细')], [400, i18n('常规')], [600, i18n('粗')]] },
+      { k: 'color', label: i18n('颜色'), t: 'color', clear: true },
+    ],
+  },
+  calendar: {
+    name: i18n('日历'), desc: i18n('月历，可以标出重要的日子'),
+    def: { align: 'left', weekStart: 1, events: '', upcoming: 3 },
+    fields: [
+      { k: 'weekStart', label: i18n('每周从'), t: 'seg', opts: [[1, i18n('周一')], [0, i18n('周日')]] },
+      { k: 'events', label: i18n('标记日子'), t: 'textarea', ph: i18n('一行一个，例如：\n12-25 圣诞节\n2027-02-06 春节') },
+      { k: 'upcoming', label: i18n('下方列出'), t: 'range', min: 0, max: 8, unit: i18n(' 个'), zero: i18n('不列出') },
+    ],
+  },
+  rss: {
+    name: i18n('新闻'), desc: i18n('订阅 RSS / Atom 新闻源'),
+    def: { align: 'left', title: i18n('新闻'), feeds: 'https://hnrss.org/frontpage', count: 8, meta: true },
+    fields: [
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'feeds', label: i18n('RSS 地址'), t: 'textarea', ph: i18n('一行一个 RSS / Atom 地址') },
+      { k: 'count', label: i18n('显示条数'), t: 'range', min: 3, max: 30, unit: i18n(' 条') },
+      { k: 'meta', label: i18n('来源和时间'), t: 'toggle' },
+    ],
+  },
+  quote: {
+    name: i18n('名言'), desc: i18n('每天一句，点一下换一句'),
+    def: { align: 'center', source: 'builtin', custom: '', mode: 'daily', size: 18, author: true },
+    fields: [
+      { k: 'source', label: i18n('句子来源'), t: 'seg', opts: [['builtin', i18n('内置')], ['custom', i18n('自己写')]] },
+      { k: 'custom', label: i18n('我的句子'), t: 'textarea', ph: i18n('一行一句，作者用 — 隔开'), when: b => b.source === 'custom' },
+      { k: 'mode', label: i18n('更换'), t: 'seg', opts: [['daily', i18n('每天一句')], ['each', i18n('每次打开')]] },
+      { k: 'size', label: i18n('字号'), t: 'range', min: 12, max: 40, unit: 'px' },
+      { k: 'author', label: i18n('显示作者'), t: 'toggle' },
+    ],
+  },
+  worldclock: {
+    name: i18n('世界时钟'), desc: i18n('几个城市的当地时间'),
+    def: { align: 'left', zones: i18n('伦敦 = Europe/London\n纽约 = America/New_York\n东京 = Asia/Tokyo'), hour24: true, look: 'row' },
+    fields: [
+      { k: 'zones', label: i18n('城市 = 时区'), t: 'textarea', ph: i18n('一行一个，例如：\n巴黎 = Europe/Paris') },
+      { k: 'hour24', label: i18n('24 小时制'), t: 'toggle' },
+      { k: 'look', label: i18n('排列'), t: 'seg', opts: [['row', i18n('横排')], ['list', i18n('列表')]] },
+    ],
+  },
+  focus: {
+    name: i18n('今日专注'), desc: i18n('今天最重要的一件事'),
+    def: { align: 'center', prompt: i18n('今天最重要的一件事是？'), size: 22, focus: null },
+    fields: [
+      { k: 'prompt', label: i18n('提问'), t: 'text' },
+      { k: 'size', label: i18n('字号'), t: 'range', min: 14, max: 48, unit: 'px' },
+    ],
+  },
+  tabs: {
+    name: i18n('分页'), desc: i18n('几页内容，点标签切换'), container: true,
+    def: { name: '', look: 'pill', place: 'top', tabAlign: 'center' },
+    fields: [
+      { k: 'name', label: i18n('名称'), t: 'text' },
+      { k: 'look', label: i18n('标签样式'), t: 'seg', opts: [['pill', i18n('胶囊')], ['line', i18n('下划线')], ['dots', i18n('圆点')]] },
+      { k: 'place', label: i18n('标签位置'), t: 'seg', opts: [['top', i18n('上方')], ['bottom', i18n('下方')]] },
+      { k: 'tabAlign', label: i18n('标签对齐'), t: 'seg', opts: [['left', i18n('左')], ['center', i18n('中')], ['right', i18n('右')]] },
     ],
   },
   box: {
-    name: '容器', desc: '装其他模块，按行、列或网格排列', container: true,
+    name: i18n('容器'), desc: i18n('装其他模块，按行、列或网格排列'), container: true,
     def: { name: '' },
-    fields: [{ k: 'name', label: '名称', t: 'text', ph: '例如：顶栏、侧栏' }],
+    fields: [{ k: 'name', label: i18n('名称'), t: 'text', ph: i18n('例如：顶栏、侧栏') }],
   },
   bmbar: {
-    name: '书签栏', desc: '书签栏上的文件夹和链接',
+    name: i18n('书签栏'), desc: i18n('书签栏上的文件夹和链接'),
     def: { align: 'left' },
     fields: [],
   },
   link: {
-    name: '链接', desc: '一个文字链接或按钮',
-    def: { align: 'left', text: '链接', url: 'https://', look: 'text' },
+    name: i18n('链接'), desc: i18n('一个文字链接或按钮'),
+    def: { align: 'left', text: i18n('链接'), url: 'https://', look: 'text' },
     fields: [
-      { k: 'text', label: '文字', t: 'text' },
-      { k: 'url', label: '网址', t: 'text', ph: 'https://' },
-      { k: 'look', label: '样式', t: 'seg', opts: [['text', '文字'], ['pill', '按钮'], ['icon', '图标 + 文字']] },
+      { k: 'text', label: i18n('文字'), t: 'text' },
+      { k: 'url', label: i18n('网址'), t: 'text', ph: 'https://' },
+      { k: 'look', label: i18n('样式'), t: 'seg', opts: [['text', i18n('文字')], ['pill', i18n('按钮')], ['icon', i18n('图标 + 文字')]] },
     ],
   },
   apps: {
-    name: '应用菜单', desc: '九宫格按钮，点开是 Google 应用',
+    name: i18n('应用菜单'), desc: i18n('九宫格按钮，点开是 Google 应用'),
     def: { align: 'left' },
     fields: [],
   },
   avatar: {
-    name: '头像', desc: '圆形头像，点击打开账号页',
+    name: i18n('头像'), desc: i18n('圆形头像，点击打开账号页'),
     def: { align: 'left', avatarType: 'letter', avatarUrl: '', letter: '', href: 'https://myaccount.google.com/', size: 32 },
     fields: [
-      { k: 'avatarType', label: '头像图片', t: 'seg', opts: [['url', '图片链接'], ['custom', '自己上传'], ['letter', '文字']] },
-      { k: 'avatarUrl', label: '图片链接', t: 'text', ph: 'https://…', when: b => b.avatarType === 'url' },
-      { k: 'letter', label: '头像文字', t: 'text', ph: '不填显示人像图标', when: b => b.avatarType === 'letter' },
-      { k: 'href', label: '点击打开', t: 'text', ph: 'https://' },
-      { k: 'size', label: '大小', t: 'range', min: 20, max: 72, unit: 'px' },
+      { k: 'avatarType', label: i18n('头像图片'), t: 'seg', opts: [['url', i18n('图片链接')], ['custom', i18n('自己上传')], ['letter', i18n('文字')]] },
+      { k: 'avatarUrl', label: i18n('图片链接'), t: 'text', ph: 'https://…', when: b => b.avatarType === 'url' },
+      { k: 'letter', label: i18n('头像文字'), t: 'text', ph: i18n('不填显示人像图标'), when: b => b.avatarType === 'letter' },
+      { k: 'href', label: i18n('点击打开'), t: 'text', ph: 'https://' },
+      { k: 'size', label: i18n('大小'), t: 'range', min: 20, max: 72, unit: 'px' },
     ],
   },
 };
@@ -346,6 +420,7 @@ function norm(n) {
   const T = TYPES[n?.type]; if (!T) return null;
   const o = { ...clone(T.def), ...n, id: n.id || uid() };
   o.lay = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}), ...(n.lay || {}) };
+  if (n.type === 'box' && n.lay?.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
   if (T.container) o.kids = (n.kids || []).map(norm).filter(Boolean); else delete o.kids;
   return o;
 }
@@ -356,7 +431,7 @@ function locate(id, from) { let r = null; walk(from || root, (n, p) => { if (!r 
 function findRole(role) { let r = null; walk(root, n => { if (!r && n.role === role) r = n; }); return r; }
 function contains(a, id) { let f = false; walk(a, n => { if (n.id === id) f = true; }); return f; }
 function reId(n) { walk(n, x => { x.id = uid(); delete x.role; }); return n; }
-const nodeName = (n) => n.id === 'root' ? '页面' : (n.name || (n.type === 'link' ? n.text : '') || TYPES[n.type].name);
+const nodeName = (n) => n.id === 'root' ? i18n('页面') : (i18n(n.name || '') || (n.type === 'link' ? n.text : '') || TYPES[n.type].name);
 
 /* 旧版（v3 及以前）的模块 → 新的节点 */
 function fromOld(b) {
@@ -369,25 +444,25 @@ function headerBox(tb = {}) {
   if (t.avatarType === 'google') t.avatarType = 'url';
   const right = [];
   if (t.gmail) right.push(mk('link', { text: 'Gmail', url: 'https://mail.google.com/mail/' }));
-  if (t.images) right.push(mk('link', { text: '图片', url: 'https://www.google.com/imghp' }));
+  if (t.images) right.push(mk('link', { text: i18n('图片'), url: 'https://www.google.com/imghp' }));
   if (t.apps) right.push(mk('apps'));
   if (t.avatar) right.push(mk('avatar', { avatarType: t.avatarType, avatarUrl: t.avatarUrl || '', letter: t.letter || '' }));
   const kids = [];
   if (t.bookmarks) kids.push(mk('bmbar', {}, { w: 'fill', grow: 1 }));
-  kids.push(box('右侧', { dir: 'row', wrap: false, items: 'center', gap: 4, m: [0, 0, 0, 'auto'] }, right));
-  return box('顶栏', { pos: 'sticky', y: 0, z: 20, dir: 'row', wrap: false, items: 'center', justify: 'start', gap: 16, p: [6, 14, 6, 14], frost: true }, kids, { role: 'header' });
+  kids.push(box(i18n('右侧'), { stack: false, dir: 'row', wrap: false, items: 'center', gap: 4, m: [0, 0, 0, 'auto'] }, right));
+  return box(i18n('顶栏'), { stack: false, pos: 'sticky', y: 0, z: 20, dir: 'row', wrap: false, items: 'center', justify: 'start', gap: 16, p: [6, 14, 6, 14], frost: true }, kids, { role: 'header' });
 }
 function mainBox(kids, o = {}) {
-  return box('主体', { disp: 'grid', cols: 12, gap: o.gap ?? 28, cgap: 20, items: 'start', maxW: o.maxW || '880px', center: true, p: [o.top ?? 50, 24, 90, 24] }, kids, { role: 'main' });
+  return box(i18n('主体'), { stack: true, disp: 'grid', cols: 12, gap: o.gap ?? 28, cgap: 20, items: 'start', maxW: o.maxW || '880px', center: true, p: [o.top ?? 50, 24, 90, 24] }, kids, { role: 'main' });
 }
-const rootBox = (kids) => norm({ id: 'root', type: 'box', name: '页面', role: 'root', lay: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 0, minH: '100vh' }, kids });
+const rootBox = (kids) => norm({ id: 'root', type: 'box', name: i18n('页面'), role: 'root', lay: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 0, minH: '100vh' }, kids });
 
 /* 布局模板：只替换「主体」里的模块，顶栏保留 */
 const P = (type, extra = {}) => fromOld({ type, ...clone(TYPES[type].def), ...extra });
 const PRESETS = {
   'Chrome 风格': () => [
     P('logo', { mt: 30 }),
-    P('search', { maxWidth: 584, height: 46, showEngine: false, placeholder: '在 Google 中搜索，或输入网址' }),
+    P('search', { maxWidth: 584, height: 46, showEngine: false, placeholder: i18n('在 Google 中搜索，或输入网址') }),
     P('shortcuts', { style: 'circle', iconSize: 48, tileW: 112, cols: 5, mt: 8 }),
   ],
   '居中经典': () => [P('clock'), P('search'), P('shortcuts'), P('folders')],
@@ -395,15 +470,15 @@ const PRESETS = {
   '左右分栏': () => [
     P('clock', { width: 6, align: 'left', size: 56 }),
     P('search', { width: 6, align: 'right', mt: 24, maxWidth: 420 }),
-    P('shortcuts', { width: 8, align: 'left', boxed: true, title: '快捷方式' }),
+    P('shortcuts', { width: 8, align: 'left', boxed: true, title: i18n('快捷方式') }),
     P('note', { width: 4, boxed: true }),
     P('folders', { align: 'left' }),
   ],
   '卡片仪表盘': () => [
-    P('text', { text: '你好', size: 30, weight: 600, align: 'left', width: 8 }),
+    P('text', { text: i18n('你好'), size: 30, weight: 600, align: 'left', width: 8 }),
     P('clock', { width: 4, align: 'right', size: 32, greeting: false }),
     P('search', { maxWidth: 1000 }),
-    P('shortcuts', { width: 8, boxed: true, align: 'left', title: '快捷方式', iconSize: 44, tileW: 84 }),
+    P('shortcuts', { width: 8, boxed: true, align: 'left', title: i18n('快捷方式'), iconSize: 44, tileW: 84 }),
     P('note', { width: 4, rows: 9, boxed: true }),
     P('folders', { boxed: true, align: 'left' }),
   ],
@@ -457,8 +532,8 @@ function restoreSnap(s) {
   if (selId && !locate(selId)) selId = null;
   writeLocal(); render(); renderSide(); updateUndoBtns();
 }
-function undo() { if (saveT) flushSave(); const s = undoStack.pop(); if (!s) return toast('没有可以撤销的了'); redoStack.push(lastSnap); restoreSnap(s); toast('已撤销'); }
-function redo() { if (saveT) flushSave(); const s = redoStack.pop(); if (!s) return toast('没有可以重做的了'); undoStack.push(lastSnap); restoreSnap(s); toast('已重做'); }
+function undo() { if (saveT) flushSave(); const s = undoStack.pop(); if (!s) return toast(i18n('没有可以撤销的了')); redoStack.push(lastSnap); restoreSnap(s); toast(i18n('已撤销')); }
+function redo() { if (saveT) flushSave(); const s = redoStack.pop(); if (!s) return toast(i18n('没有可以重做的了')); undoStack.push(lastSnap); restoreSnap(s); toast(i18n('已重做')); }
 function updateUndoBtns() {
   const u = $('#undoBtn'), r = $('#redoBtn');
   if (u) u.disabled = !undoStack.length && !saveT;
@@ -556,6 +631,8 @@ function applyPage() {
   for (const [k, v] of Object.entries(page.colors || {})) if (v) s.setProperty(k, v);
   r.classList.toggle('glass', !!page.glass);
   r.classList.toggle('hide-fab', !!page.hideFab);
+  ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = page.css || '';
+  checkNarrow();
   const bg = $('#bg');
   const img = page.bgType === 'image' && bgImage;
   r.classList.toggle('has-image', !!img);
@@ -564,7 +641,7 @@ function applyPage() {
     : img ? `center / cover no-repeat url("${bgImage}")` : 'var(--base)';
   bg.style.filter = page.blur ? `blur(${page.blur}px)` : '';
   bg.style.setProperty('--dim', (page.dim / 100).toString());
-  document.title = page.title || '新标签页';
+  document.title = page.title || i18n('新标签页');
   try {
     localStorage.setItem('boot', JSON.stringify({
       style: r.getAttribute('style') || '', mode: r.dataset.mode,
@@ -702,7 +779,7 @@ function shortName(t, url) {
 }
 async function topFolders() { return (await BM.getChildren(BAR)).filter(k => !k.url); }
 async function folderByName(name) { return (await topFolders()).find(f => f.title === name) || null; }
-function greet(h) { return h < 5 ? '夜深了' : h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好'; }
+function greet(h) { return h < 5 ? i18n('夜深了') : h < 11 ? i18n('早上好') : h < 13 ? i18n('中午好') : h < 18 ? i18n('下午好') : i18n('晚上好'); }
 
 /* ================= 各模块的渲染 ================= */
 const R = {};
@@ -716,10 +793,11 @@ function tick() {
   const d = new Date();
   for (const box of $$('[data-clock]')) {
     const o = JSON.parse(box.dataset.clock);
-    $('.clock', box).textContent = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: o.s ? '2-digit' : undefined, hour12: !o.h24 });
+    $('.clock', box).textContent = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: o.s ? '2-digit' : undefined, hour12: !o.h24 });
     const dt = $('.date', box);
-    if (dt) dt.textContent = [o.d && d.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }), o.g && greet(d.getHours())].filter(Boolean).join(' · ');
+    if (dt) dt.textContent = [o.d && d.toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', weekday: 'long' }), o.g && greet(d.getHours())].filter(Boolean).join(' · ');
   }
+  tickWorld(d);
 }
 setInterval(tick, 1000);
 
@@ -870,7 +948,7 @@ R.search = (b) => {
     if (mode === 'eng') return close();
     token++; items = []; sel = -1;
     const keys = Object.keys(ENGINES).filter(k => k !== 'custom' || (b.custom || '').includes('%s'));
-    show([el('div', { className: 'sg-head', textContent: '切换搜索引擎' }),
+    show([el('div', { className: 'sg-head', textContent: i18n('切换搜索引擎') }),
       ...keys.map(k => row(engIcon(k, b), ENGINES[k][0], '', () => {
         close();
         if (k !== b.engine) { b.engine = k; save(); focusedOnce = editing; render(); if (editing) renderSide(); }
@@ -881,7 +959,7 @@ R.search = (b) => {
   // 输入的部分正常显示，联想补出来的部分加粗
   const hl = (text, v) => text.toLowerCase().startsWith(v.toLowerCase()) && text.length > v.length
     ? [text.slice(0, v.length), el('b', { textContent: text.slice(v.length) })] : [text];
-  const fillBtn = (s) => el('button', { type: 'button', className: 'sg-x', title: '填入搜索框', innerHTML: ico('fill'),
+  const fillBtn = (s) => el('button', { type: 'button', className: 'sg-x', title: i18n('填入搜索框'), innerHTML: ico('fill'),
     onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.stopPropagation(); input.value = s + ' '; suggest(); } });
 
   const suggest = async () => {
@@ -906,11 +984,11 @@ R.search = (b) => {
     const draw = (remote) => {
       items = []; sel = -1;
       const rows = [];
-      if (v) rows.push(row(icoEl(isUrl(v) ? 'globe' : 'search'), v, isUrl(v) ? '打开网址' : eng[0] + ' 搜索', () => go(v), null, v));
-      if (!v && qs.length) rows.push(el('div', { className: 'sg-head' }, '最近搜索', el('button', { type: 'button', className: 'sg-clear', textContent: '全部清除',
+      if (v) rows.push(row(icoEl(isUrl(v) ? 'globe' : 'search'), v, isUrl(v) ? i18n('打开网址') : eng[0] + i18n(' 搜索'), () => go(v), null, v));
+      if (!v && qs.length) rows.push(el('div', { className: 'sg-head' }, i18n('最近搜索'), el('button', { type: 'button', className: 'sg-clear', textContent: i18n('全部清除'),
         onmousedown: (e) => e.preventDefault(), onclick: async (e) => { e.stopPropagation(); await clearHist(); suggest(); } })));
       qs.forEach(h => rows.push(row(icoEl('clock'), v ? hl(h, v) : h, '', () => { input.value = h; go(h); },
-        el('button', { type: 'button', className: 'sg-x', title: '删除这条记录', innerHTML: ico('x'),
+        el('button', { type: 'button', className: 'sg-x', title: i18n('删除这条记录'), innerHTML: ico('x'),
           onmousedown: (e) => e.preventDefault(), onclick: async (e) => { e.stopPropagation(); await delHist(h); suggest(); } }), h)));
       if (v && remote?.length) {
         const seen = new Set([q, ...qs.map(x => x.toLowerCase())]);
@@ -919,7 +997,7 @@ R.search = (b) => {
           .forEach(s => rows.push(row(icoEl('search'), hl(s, v), '', () => { input.value = s; go(s); }, fillBtn(s), s)));
       }
       if (pages.length) {
-        rows.push(el('div', { className: 'sg-head', textContent: v ? '浏览记录' : '最近访问' }));
+        rows.push(el('div', { className: 'sg-head', textContent: v ? i18n('浏览记录') : i18n('最近访问') }));
         pages.forEach(p => rows.push(row(smallIcon(p.url, p.title), p.title || prettyUrl(p.url), prettyUrl(p.url), () => { openUrl(p.url, page.linkTarget); })));
       }
       show(v && rows.length === 1 ? [] : rows, 'sg');
@@ -936,7 +1014,7 @@ R.search = (b) => {
   };
 
   if (b.engineIcon) {
-    form.append(el('button', { type: 'button', className: 'eng-btn', title: `搜索引擎：${eng[0]}（点击切换）`,
+    form.append(el('button', { type: 'button', className: 'eng-btn', title: i18nf("搜索引擎：{0}（点击切换）", eng[0]),
       onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.stopPropagation(); engMenu(); } },
       engIcon(key, b), icoEl('down', 'caret')));
   } else {
@@ -975,7 +1053,7 @@ R.search = (b) => {
 /* 网站图标的三种来源：我的快捷方式（主页自己的列表）、书签文件夹、最常访问 */
 async function linkSource(b) {
   if (b.source === 'top') {
-    if (!chrome.topSites) return { links: [], note: '当前环境读不到「最常访问」。' };
+    if (!chrome.topSites) return { links: [], note: i18n('当前环境读不到「最常访问」。') };
     const top = await chrome.topSites.get();
     return { links: top.map((t, i) => ({ id: 'T' + i, title: t.title, url: t.url })), readOnly: true };
   }
@@ -1019,8 +1097,8 @@ R.shortcuts = async (b) => {
   if (b.title) box.append(el('h4', { className: 'sc-title', textContent: b.title }));
   const src = await linkSource(b);
   if (src.missing) {
-    box.append(el('div', { className: 'empty' }, `书签栏上没有「${src.missing}」文件夹。`,
-      editing ? el('button', { className: 'chip', style: { marginLeft: '8px' }, textContent: '新建它', onclick: async (e) => { e.stopPropagation(); await BM.create({ parentId: BAR, title: src.missing }); } }) : null));
+    box.append(el('div', { className: 'empty' }, i18nf("书签栏上没有「{0}」文件夹。", src.missing),
+      editing ? el('button', { className: 'chip', style: { marginLeft: '8px' }, textContent: i18n('新建它'), onclick: async (e) => { e.stopPropagation(); await BM.create({ parentId: BAR, title: src.missing }); } }) : null));
     return box;
   }
   let links = src.links;
@@ -1036,8 +1114,8 @@ R.shortcuts = async (b) => {
   for (const l of links) {
     const img = smartIcon(l.url, 64, () => el('span', { className: 'tl', textContent: shortName(l.title, l.url).slice(0, 1).toUpperCase() }));
     const name = b.names ? el('span', { className: 'name', textContent: shortName(l.title, l.url), title: l.title,
-      onclick: (e) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); openTileModal('修改网站', l.title, l.url, (t, u) => src.update(l.id, t, u)); } }) : null;
-    const del = editable ? el('button', { className: 'del', textContent: '×', title: '删除', onclick: async (e) => { e.preventDefault(); e.stopPropagation(); await src.remove(l.id); } }) : null;
+      onclick: (e) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); openTileModal(i18n('修改网站'), l.title, l.url, (t, u) => src.update(l.id, t, u)); } }) : null;
+    const del = editable ? el('button', { className: 'del', textContent: '×', title: i18n('删除'), onclick: async (e) => { e.preventDefault(); e.stopPropagation(); await src.remove(l.id); } }) : null;
     const a = el('a', { className: 'tile', href: l.url, title: l.title, draggable: canSort,
       onclick: (e) => { if (editing) e.preventDefault(); } },
       el('div', { className: 'icon ' + b.style, style: iconCss }, img), name, del);
@@ -1053,8 +1131,8 @@ R.shortcuts = async (b) => {
     grid.append(a);
   }
   if (editable) {
-    grid.append(el('a', { className: 'tile add', href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openTileModal('添加网站', '', '', (t, u) => src.add(t, u)); } },
-      el('div', { className: 'icon', style: iconCss }, '+'), b.names ? el('span', { className: 'name', textContent: '添加' }) : null));
+    grid.append(el('a', { className: 'tile add', href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openTileModal(i18n('添加网站'), '', '', (t, u) => src.add(t, u)); } },
+      el('div', { className: 'icon', style: iconCss }, '+'), b.names ? el('span', { className: 'name', textContent: i18n('添加') }) : null));
   }
   grid.addEventListener('dragover', (e) => {
     if (drag?.kind !== 'tile' || drag.grid !== grid) return;
@@ -1064,7 +1142,7 @@ R.shortcuts = async (b) => {
     const r = over.getBoundingClientRect();
     grid.insertBefore(d, e.clientX > r.left + r.width / 2 ? over.nextSibling : over);
   });
-  if (!links.length && !editing) grid.append(el('div', { className: 'empty' }, src.note || '这里还没有网站，点右下角「编辑」来添加。'));
+  if (!links.length && !editing) grid.append(el('div', { className: 'empty' }, src.note || i18n('这里还没有网站，点右下角「编辑」来添加。')));
   box.append(grid);
   return box;
 };
@@ -1098,18 +1176,18 @@ R.folders = async (b) => {
       panel.append(el('div', { className: 'grp' }, t ? el('h4', { textContent: t }) : null,
         ls.map(l => el('a', { href: l.url, title: l.title }, smallIcon(l.url, l.title), l.title))));
     }
-    if (!groups.length) panel.append(el('div', { className: 'empty' }, '这个文件夹是空的'));
+    if (!groups.length) panel.append(el('div', { className: 'empty' }, i18n('这个文件夹是空的')));
     box.append(panel);
   }
   return box;
 };
 
 /* ---------- 天气（Open-Meteo，免费、无需账号；30 分钟内用缓存） ---------- */
-const WMO = { 0: ['☀️', '晴'], 1: ['🌤️', '晴间多云'], 2: ['⛅', '多云'], 3: ['☁️', '阴'], 45: ['🌫️', '雾'], 48: ['🌫️', '雾凇'],
-  51: ['🌦️', '毛毛雨'], 53: ['🌦️', '毛毛雨'], 55: ['🌧️', '毛毛雨'], 56: ['🌧️', '冻毛毛雨'], 57: ['🌧️', '冻毛毛雨'],
-  61: ['🌦️', '小雨'], 63: ['🌧️', '中雨'], 65: ['🌧️', '大雨'], 66: ['🌧️', '冻雨'], 67: ['🌧️', '冻雨'],
-  71: ['🌨️', '小雪'], 73: ['🌨️', '中雪'], 75: ['❄️', '大雪'], 77: ['🌨️', '雪粒'], 80: ['🌦️', '阵雨'], 81: ['🌧️', '阵雨'], 82: ['⛈️', '强阵雨'],
-  85: ['🌨️', '阵雪'], 86: ['❄️', '强阵雪'], 95: ['⛈️', '雷雨'], 96: ['⛈️', '雷雨冰雹'], 99: ['⛈️', '强雷雨冰雹'] };
+const WMO = { 0: ['☀️', i18n('晴')], 1: ['🌤️', i18n('晴间多云')], 2: ['⛅', i18n('多云')], 3: ['☁️', i18n('阴')], 45: ['🌫️', i18n('雾')], 48: ['🌫️', i18n('雾凇')],
+  51: ['🌦️', i18n('毛毛雨')], 53: ['🌦️', i18n('毛毛雨')], 55: ['🌧️', i18n('毛毛雨')], 56: ['🌧️', i18n('冻毛毛雨')], 57: ['🌧️', i18n('冻毛毛雨')],
+  61: ['🌦️', i18n('小雨')], 63: ['🌧️', i18n('中雨')], 65: ['🌧️', i18n('大雨')], 66: ['🌧️', i18n('冻雨')], 67: ['🌧️', i18n('冻雨')],
+  71: ['🌨️', i18n('小雪')], 73: ['🌨️', i18n('中雪')], 75: ['❄️', i18n('大雪')], 77: ['🌨️', i18n('雪粒')], 80: ['🌦️', i18n('阵雨')], 81: ['🌧️', i18n('阵雨')], 82: ['⛈️', i18n('强阵雨')],
+  85: ['🌨️', i18n('阵雪')], 86: ['❄️', i18n('强阵雪')], 95: ['⛈️', i18n('雷雨')], 96: ['⛈️', i18n('雷雨冰雹')], 99: ['⛈️', i18n('强雷雨冰雹')] };
 const wmo = (c, day = 1) => { const w = WMO[c] || ['🌡️', '—']; return !day && (c === 0 || c === 1) ? ['🌙', w[1]] : w; };
 const WX_TTL = 30 * 60e3, wxMem = {}, wxTimers = {};
 async function wxLoad(city) {
@@ -1118,11 +1196,11 @@ async function wxLoad(city) {
   const st = (await chrome.storage.local.get('wxCache')).wxCache || {};
   if (st[key] && Date.now() - st[key].at < WX_TTL) return (wxMem[key] = st[key]);
   try {
-    const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.trim())}&count=10&language=zh&format=json`)).json();
+    const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.trim())}&count=10&language=${LANG}&format=json`)).json();
     const p = (g.results || []).sort((a, b) => (b.population || 0) - (a.population || 0))[0];
-    if (!p) throw new Error('找不到「' + city.trim() + '」，换个写法试试');
+    if (!p) throw new Error(i18n('找不到「') + city.trim() + i18n('」，换个写法试试'));
     const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`)).json();
-    if (!w.current) throw new Error(w.reason || '天气服务没有返回数据');
+    if (!w.current) throw new Error(w.reason || i18n('天气服务没有返回数据'));
     const rec = { at: Date.now(), place: [p.name, p.country].filter(Boolean).join(' · '), w };
     wxMem[key] = rec; st[key] = rec;
     for (const k of Object.keys(st).sort((a, b) => st[b].at - st[a].at).slice(5)) delete st[k];
@@ -1142,10 +1220,10 @@ function wxView(rec, b) {
       el('span', { className: 'wx-ico', textContent: ic }),
       el('div', {},
         el('div', { className: 'wx-t' }, T(c.temperature_2m), el('small', { textContent: `${T(d.temperature_2m_max[0])} / ${T(d.temperature_2m_min[0])}` })),
-        el('div', { className: 'wx-d', textContent: `${desc} · ${rec.place}${rec.stale ? '（离线，显示上次的数据）' : ''}` }))),
-    b.detail ? el('div', { className: 'wx-meta', textContent: `体感 ${T(c.apparent_temperature)}　湿度 ${c.relative_humidity_2m}%　风 ${Math.round(c.wind_speed_10m)} km/h` }) : null,
+        el('div', { className: 'wx-d', textContent: `${desc} · ${rec.place}${rec.stale ? i18n('（离线，显示上次的数据）') : ''}` }))),
+    b.detail ? el('div', { className: 'wx-meta', textContent: i18nf("体感 {0}　湿度 {1}%　风 {2} km/h", T(c.apparent_temperature), c.relative_humidity_2m, Math.round(c.wind_speed_10m)) }) : null,
     b.days ? el('div', { className: 'wx-days' }, d.time.slice(1, 1 + b.days).map((t, i) => el('div', { className: 'wx-day' },
-      el('span', { className: 'wd', textContent: new Date(t + 'T12:00').toLocaleDateString('zh-CN', { weekday: 'short' }) }),
+      el('span', { className: 'wd', textContent: new Date(t + 'T12:00').toLocaleDateString(LOCALE, { weekday: 'short' }) }),
       el('span', { className: 'wx-di', textContent: wmo(d.weather_code[i + 1])[0], title: wmo(d.weather_code[i + 1])[1] }),
       el('span', {}, T(d.temperature_2m_max[i + 1]), el('span', { className: 'lo', textContent: ' ' + T(d.temperature_2m_min[i + 1]) }))))) : null,
   ];
@@ -1153,14 +1231,14 @@ function wxView(rec, b) {
 R.weather = (b) => {
   const box = el('div', { className: 'wx' });
   const city = (b.city || '').trim();
-  if (!city) { box.append(el('div', { className: 'empty', textContent: editing ? '在右侧「城市」里填写城市名' : '还没设置城市：点右下角 ✎，选中这个模块，填写城市' })); return box; }
+  if (!city) { box.append(el('div', { className: 'empty', textContent: editing ? i18n('在右侧「城市」里填写城市名') : i18n('还没设置城市：点右下角 ✎，选中这个模块，填写城市') })); return box; }
   const m = wxMem[city.toLowerCase()];
   if (m && Date.now() - m.at < WX_TTL) { box.append(...wxView(m, b).filter(Boolean)); return box; }
-  box.append(el('div', { className: 'wx-loading', textContent: '正在获取天气…' }));
+  box.append(el('div', { className: 'wx-loading', textContent: i18n('正在获取天气…') }));
   clearTimeout(wxTimers[b.id]);
   wxTimers[b.id] = setTimeout(async () => {
     try { const rec = await wxLoad(city); if ((b.city || '').trim() === city) box.replaceChildren(...wxView(rec, b).filter(Boolean)); }
-    catch (err) { box.replaceChildren(el('div', { className: 'empty', textContent: '天气获取失败：' + err.message })); }
+    catch (err) { box.replaceChildren(el('div', { className: 'empty', textContent: i18n('天气获取失败：') + err.message })); }
   }, editing ? 600 : 0);
   return box;
 };
@@ -1174,22 +1252,22 @@ R.todo = (b) => {
   const list = el('div', { className: 'todo-list' });
   for (const it of b.items.filter(x => !(b.hideDone && x.done))) {
     const row = el('div', { className: 'todo-row' + (it.done ? ' done' : '') });
-    const cb = el('button', { className: 'todo-cb' + (it.done ? ' on' : ''), innerHTML: ico('check'), title: it.done ? '标为未完成' : '完成',
+    const cb = el('button', { className: 'todo-cb' + (it.done ? ' on' : ''), innerHTML: ico('check'), title: it.done ? i18n('标为未完成') : i18n('完成'),
       onclick: (e) => { e.stopPropagation(); it.done = !it.done; cb.classList.toggle('on', it.done); row.classList.toggle('done', it.done); save(); setTimeout(renderSoon, b.hideDone ? 450 : 250); } });
     const tx = el('span', { className: 'todo-t', textContent: it.text, contentEditable: 'plaintext-only', spellcheck: false, onclick: stop,
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); tx.blur(); } },
       onblur: () => { const t = tx.textContent.trim(); if (!t) { b.items = b.items.filter(x => x !== it); save(); renderSoon(); } else if (t !== it.text) { it.text = t; save(); } } });
-    const x = el('button', { className: 'todo-x', innerHTML: ico('x'), title: '删除',
+    const x = el('button', { className: 'todo-x', innerHTML: ico('x'), title: i18n('删除'),
       onclick: (e) => { e.stopPropagation(); row.classList.add('gone'); setTimeout(() => { b.items = b.items.filter(y => y !== it); save(); renderSoon(); }, 200); } });
     row.append(cb, tx, x); list.append(row);
   }
-  const add = el('input', { className: 'todo-add', placeholder: '＋ 添加待办，回车确认', onclick: stop,
+  const add = el('input', { className: 'todo-add', placeholder: i18n('＋ 添加待办，回车确认'), onclick: stop,
     onkeydown: (e) => { if (e.key === 'Enter' && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); todoFocus = b.id; save(); renderSoon(); } } });
   if (todoFocus === b.id) { todoFocus = null; setTimeout(() => add.focus(), 0); }
   const left = b.items.filter(x => !x.done).length, done = b.items.length - left;
   box.append(list, add);
-  if (b.items.length) box.append(el('div', { className: 'todo-foot' }, el('span', { textContent: left ? `还剩 ${left} 项` : '全部完成 🎉' }),
-    done ? el('button', { textContent: `清除已完成（${done}）`, onclick: (e) => { e.stopPropagation(); b.items = b.items.filter(x => !x.done); save(); renderSoon(); } }) : null));
+  if (b.items.length) box.append(el('div', { className: 'todo-foot' }, el('span', { textContent: left ? i18nf("还剩 {0} 项", left) : i18n('全部完成 🎉') }),
+    done ? el('button', { textContent: i18nf("清除已完成（{0}）", done), onclick: (e) => { e.stopPropagation(); b.items = b.items.filter(x => !x.done); save(); renderSoon(); } }) : null));
   return box;
 };
 
@@ -1197,14 +1275,14 @@ R.todo = (b) => {
 R.countdown = (b) => {
   const t = b.date ? new Date(b.date + 'T00:00') : null;
   const box = el('div', { className: 'cd' }, b.title ? el('div', { className: 'cd-title', textContent: b.title }) : null);
-  if (!t || isNaN(t)) { box.append(el('div', { className: 'empty', textContent: '在右侧选一个日期' })); return box; }
+  if (!t || isNaN(t)) { box.append(el('div', { className: 'empty', textContent: i18n('在右侧选一个日期') })); return box; }
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const n = Math.round((t - today) / 864e5);
   const num = (x, unit) => el('div', { className: 'cd-num', style: { fontSize: b.size + 'px' } }, String(x), el('small', { textContent: unit }));
-  if (n > 0) box.append(el('div', { className: 'cd-pre', textContent: '还有' }), num(n, '天'));
-  else if (n < 0) box.append(el('div', { className: 'cd-pre', textContent: '已经' }), num(-n, '天'));
-  else box.append(el('div', { className: 'cd-num', style: { fontSize: Math.round(b.size * 0.7) + 'px' }, textContent: '就是今天 🎉' }));
-  box.append(el('div', { className: 'cd-date', textContent: t.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }) }));
+  if (n > 0) box.append(el('div', { className: 'cd-pre', textContent: i18n('还有') }), num(n, i18n('天')));
+  else if (n < 0) box.append(el('div', { className: 'cd-pre', textContent: i18n('已经') }), num(-n, i18n('天')));
+  else box.append(el('div', { className: 'cd-num', style: { fontSize: Math.round(b.size * 0.7) + 'px' }, textContent: i18n('就是今天 🎉') }));
+  box.append(el('div', { className: 'cd-date', textContent: t.toLocaleDateString(LOCALE, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }) }));
   return box;
 };
 
@@ -1214,7 +1292,7 @@ R.bmcards = async (b) => {
   let fs = await topFolders();
   if (Array.isArray(b.folders) && b.folders.length) fs = b.folders.map(id => fs.find(f => f.id === id)).filter(Boolean);
   const grid = el('div', { className: 'bmc', style: { gridTemplateColumns: `repeat(${b.cols}, minmax(0, 1fr))` } });
-  if (!fs.length) { grid.append(el('div', { className: 'empty', textContent: '书签栏里没有文件夹' })); return grid; }
+  if (!fs.length) { grid.append(el('div', { className: 'empty', textContent: i18n('书签栏里没有文件夹') })); return grid; }
   for (const f of fs) {
     const [tree] = await BM.getSubTree(f.id);
     const links = [];
@@ -1225,8 +1303,8 @@ R.bmcards = async (b) => {
       el('div', { className: 'bmc-head' }, folderIcon(), el('span', { textContent: f.title }), el('small', { textContent: links.length })),
       ...shown.map(l => el('a', { href: l.url, title: (l.title || '') + '\n' + l.url, onclick: (e) => { if (editing) e.preventDefault(); } },
         smallIcon(l.url, l.title), el('span', { textContent: l.title || prettyUrl(l.url) }))));
-    if (!links.length) card.append(el('div', { className: 'empty', textContent: '空文件夹' }));
-    if (links.length > b.limit) card.append(el('button', { className: 'bmc-more', textContent: open ? '收起' : `还有 ${links.length - b.limit} 个…`,
+    if (!links.length) card.append(el('div', { className: 'empty', textContent: i18n('空文件夹') }));
+    if (links.length > b.limit) card.append(el('button', { className: 'bmc-more', textContent: open ? i18n('收起') : i18nf("还有 {0} 个…", links.length - b.limit),
       onclick: (e) => { e.stopPropagation(); cardOpen[b.id + f.id] = !open; renderSoon(); } }));
     grid.append(card);
   }
@@ -1234,7 +1312,7 @@ R.bmcards = async (b) => {
 };
 
 R.note = (b) => {
-  const ta = el('textarea', { value: b.text, rows: b.rows, placeholder: '写点什么…',
+  const ta = el('textarea', { value: b.text, rows: b.rows, placeholder: i18n('写点什么…'),
     oninput: () => { b.text = ta.value; save(); }, onclick: (e) => e.stopPropagation() });
   return el('div', { className: 'note' }, b.title ? el('h4', { textContent: b.title }) : null, ta);
 };
@@ -1261,7 +1339,7 @@ async function openMenu(nodeId, x, y, level, altX) {
   if (Array.isArray(nodeId)) nodeId = 'more';
   closeMenus(level);
   const m = el('div', { className: 'bm-menu', onclick: (e) => e.stopPropagation() });
-  if (!kids.length) m.append(el('div', { className: 'bm-item muted', textContent: '（空）' }));
+  if (!kids.length) m.append(el('div', { className: 'bm-item muted', textContent: i18n('（空）') }));
   for (const k of kids) {
     if (k.url) {
       m.append(el('a', { className: 'bm-item', href: k.url, title: (k.title || '') + '\n' + k.url, onmouseenter: () => { closeMenus(level + 1); $$('.bm-item.open', m).forEach(x => x.classList.remove('open')); } },
@@ -1306,7 +1384,7 @@ function fitBar(box) {
   btns.forEach(x => { x.hidden = false; });
   $('.bm-more', box)?.remove();
   if (box.scrollWidth <= box.clientWidth + 1) return;
-  const more = el('button', { className: 'bm-btn bm-more', title: '更多书签', textContent: '»' });
+  const more = el('button', { className: 'bm-btn bm-more', title: i18n('更多书签'), textContent: '»' });
   box.append(more);
   for (let i = btns.length - 1; i >= 0 && box.scrollWidth > box.clientWidth + 1; i--) btns[i].hidden = true;
   const rest = btns.filter(x => x.hidden).map(x => x._node);
@@ -1326,7 +1404,7 @@ R.link = (b) => el('a', { className: 'tb-link' + (b.look === 'pill' ? ' pill' : 
 const APPS_SVG = '<svg viewBox="0 0 24 24"><path d="M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>';
 function closeApps() { $$('.apps').forEach(p => p.remove()); }
 R.apps = (b) => {
-  const btn = el('button', { className: 'tb-icon', title: 'Google 应用', innerHTML: APPS_SVG });
+  const btn = el('button', { className: 'tb-icon', title: i18n('Google 应用'), innerHTML: APPS_SVG });
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const host = btn.closest('.node'), open = host.querySelector(':scope > .apps');
@@ -1346,11 +1424,300 @@ R.avatar = (b) => {
   if (src) face.onerror = () => face.replaceWith(avatarFace(b));
   const s = (b.size || 32) + 'px';
   face.style.width = s; face.style.height = s; face.style.fontSize = Math.round((b.size || 32) * 0.46) + 'px';
-  return el('a', { className: 'tb-avatar', href: b.href || '#', title: '账号', style: { width: `calc(${s} + 8px)`, height: `calc(${s} + 8px)` } }, face);
+  return el('a', { className: 'tb-avatar', href: b.href || '#', title: i18n('账号'), style: { width: `calc(${s} + 8px)`, height: `calc(${s} + 8px)` } }, face);
 };
 document.addEventListener('click', () => { closeMenus(0); closeApps(); });
 addEventListener('blur', () => closeMenus(0));
 addEventListener('resize', () => closeMenus(0));
+
+/* ---------- 日历 ---------- */
+const calShift = {};
+function parseEvents(s) {
+  const out = [];
+  for (const line of String(s || '').split('\n')) {
+    const m = line.trim().match(/^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})\s+(.+)$/);
+    if (m) out.push({ y: m[1] ? +m[1] : null, m: +m[2], d: +m[3], t: m[4].trim() });
+  }
+  return out;
+}
+const evOn = (evs, y, m, d) => evs.filter(e => (e.y === null || e.y === y) && e.m === m && e.d === d);
+R.calendar = (b) => {
+  const now = new Date(), sh = calShift[b.id] || 0;
+  const first = new Date(now.getFullYear(), now.getMonth() + sh, 1);
+  const Y = first.getFullYear(), M = first.getMonth();
+  const evs = parseEvents(b.events);
+  const box = el('div', { className: 'cal' });
+  const go = (d) => (e) => { e.stopPropagation(); calShift[b.id] = d === 0 ? 0 : sh + d; box.replaceWith(R.calendar(b)); };
+  box.append(el('div', { className: 'cal-head' },
+    el('strong', { textContent: first.toLocaleDateString(LOCALE, { year: 'numeric', month: 'long' }) }),
+    sh ? el('button', { className: 'cal-today', textContent: i18n('今天'), onclick: go(0) }) : null,
+    el('button', { innerHTML: ico('chevl'), title: i18n('上个月'), onclick: go(-1) }),
+    el('button', { innerHTML: ico('chevr'), title: i18n('下个月'), onclick: go(1) })));
+  const ws = +b.weekStart || 0;
+  // 2023-01-01 是星期日
+  const grid = el('div', { className: 'cal-grid' }, [...Array(7)].map((_, i) => el('span', { className: 'cal-wd', textContent: new Date(2023, 0, 1 + ((i + ws) % 7)).toLocaleDateString(LOCALE, { weekday: 'narrow' }) })));
+  const lead = (first.getDay() - ws + 7) % 7, days = new Date(Y, M + 1, 0).getDate();
+  for (let i = 0; i < lead; i++) grid.append(el('span'));
+  for (let d = 1; d <= days; d++) {
+    const ev = evOn(evs, Y, M + 1, d), wd = new Date(Y, M, d).getDay();
+    grid.append(el('span', { className: 'cal-d' + (sh === 0 && d === now.getDate() ? ' today' : '') + (ev.length ? ' ev' : '') + (wd === 0 || wd === 6 ? ' we' : ''), title: ev.map(e => e.t).join(' / '), textContent: d }));
+  }
+  box.append(grid);
+  if (b.upcoming && evs.length) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()), next = [];
+    for (let i = 0; i < 400 && next.length < b.upcoming; i++) {
+      const d = new Date(today); d.setDate(d.getDate() + i);
+      evOn(evs, d.getFullYear(), d.getMonth() + 1, d.getDate()).forEach(e => next.push([d, e.t, i]));
+    }
+    if (next.length) box.append(el('div', { className: 'cal-up' }, next.slice(0, b.upcoming).map(([d, t, i]) => el('div', {},
+      el('b', { textContent: t }), el('span', { textContent: i === 0 ? i18n('今天') : i === 1 ? i18n('明天') : i18nf('{0} 天后', i) }),
+      el('small', { textContent: d.toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' }) })))));
+  }
+  return box;
+};
+
+/* ---------- 新闻（RSS / Atom） ---------- */
+const RSS_TTL = 30 * 60e3;
+let rssStore = null;
+const rssLoading = {};
+async function rssGet(url) {
+  rssStore = rssStore || (await chrome.storage.local.get('rssCache')).rssCache || {};
+  const c = rssStore[url];
+  if (c && Date.now() - c.at < RSS_TTL) return c;
+  if (!rssLoading[url]) rssLoading[url] = (async () => {
+    try {
+      const r = await fetch(url, { cache: 'no-cache' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
+      if (doc.querySelector('parsererror')) throw new Error(i18n('不是 RSS / Atom 格式'));
+      const src = (doc.querySelector('channel > title, feed > title')?.textContent || new URL(url).hostname).trim();
+      const items = [...doc.querySelectorAll('item, entry')].slice(0, 40).map(it => {
+        const q = (s) => it.querySelector(s);
+        const ln = q('link[rel="alternate"]')?.getAttribute('href') || q('link[href]')?.getAttribute('href') || q('link')?.textContent || q('guid')?.textContent || '';
+        const dt = q('pubDate')?.textContent || q('published')?.textContent || q('updated')?.textContent || '';
+        return { t: (q('title')?.textContent || '').trim(), u: ln.trim(), d: (dt && Date.parse(dt)) || 0 };
+      }).filter(x => x.t && /^https?:/.test(x.u));
+      const rec = { at: Date.now(), src, items };
+      rssStore[url] = rec;
+      chrome.storage.local.set({ rssCache: rssStore });
+      return rec;
+    } catch (err) {
+      if (c) return c; // 拿不到新的就先用旧的
+      throw err;
+    } finally { delete rssLoading[url]; }
+  })();
+  return rssLoading[url];
+}
+const feedList = (b) => String(b.feeds || '').split('\n').map(s => s.trim()).filter(s => /^https?:\/\/\S+$/.test(s));
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60e3);
+  return m < 1 ? i18n('刚刚') : m < 60 ? i18nf('{0} 分钟前', m) : m < 1440 ? i18nf('{0} 小时前', Math.round(m / 60)) : i18nf('{0} 天前', Math.round(m / 1440));
+}
+R.rss = async (b) => {
+  const box = el('div', { className: 'rss' }, b.title ? el('h4', { textContent: b.title }) : null);
+  const feeds = feedList(b);
+  if (!feeds.length) { box.append(el('div', { className: 'empty', textContent: i18n('在右侧填写 RSS 地址，一行一个') })); return box; }
+  const origins = [...new Set(feeds.map(u => new URL(u).origin + '/*'))];
+  const allowed = chrome.permissions ? await chrome.permissions.contains({ origins }).catch(() => false) : true;
+  if (!allowed) {
+    box.append(el('div', { className: 'empty' },
+      el('p', { textContent: i18n('读取新闻需要你允许 Homebase 访问这些网站：') }),
+      el('p', { className: 'rss-origins', textContent: origins.map(o => o.replace('/*', '')).join('\n') }),
+      el('button', { className: 'hb-btn', textContent: i18n('允许读取'), onclick: async (e) => {
+        e.stopPropagation();
+        if (await chrome.permissions.request({ origins }).catch(() => false)) renderSoon();
+      } })));
+    return box;
+  }
+  const list = el('div', { className: 'rss-list' }, el('div', { className: 'wx-loading', textContent: i18n('正在获取新闻…') }));
+  box.append(list);
+  Promise.allSettled(feeds.map(rssGet)).then(rs => {
+    const items = rs.filter(r => r.status === 'fulfilled').flatMap(r => r.value.items.map(x => ({ ...x, s: r.value.src })));
+    if (feeds.length > 1) items.sort((a, z) => z.d - a.d);
+    const err = rs.find(r => r.status === 'rejected')?.reason;
+    list.replaceChildren(...items.slice(0, b.count).map(x => el('a', { className: 'rss-a', href: x.u },
+      el('span', { className: 'rss-t', textContent: x.t }),
+      b.meta ? el('small', { textContent: [feeds.length > 1 ? x.s : '', x.d ? ago(x.d) : ''].filter(Boolean).join(' · ') }) : null)));
+    if (!items.length) list.append(el('div', { className: 'empty', textContent: err ? i18n('新闻获取失败：') + (err.message || err) : i18n('没有内容') }));
+  });
+  return box;
+};
+
+/* ---------- 名言 ---------- */
+const QUOTES = {
+  zh: [
+    ['千里之行，始于足下。', '老子'], ['知人者智，自知者明。', '老子'], ['合抱之木，生于毫末；九层之台，起于累土。', '老子'],
+    ['学而不思则罔，思而不学则殆。', '孔子'], ['知之者不如好之者，好之者不如乐之者。', '孔子'], ['工欲善其事，必先利其器。', '孔子'],
+    ['三人行，必有我师焉。', '孔子'], ['敏而好学，不耻下问。', '孔子'], ['不积跬步，无以至千里。', '荀子'],
+    ['锲而舍之，朽木不折；锲而不舍，金石可镂。', '荀子'], ['业精于勤，荒于嬉；行成于思，毁于随。', '韩愈'],
+    ['博学之，审问之，慎思之，明辨之，笃行之。', '《中庸》'], ['天行健，君子以自强不息。', '《周易》'],
+    ['路漫漫其修远兮，吾将上下而求索。', '屈原'], ['纸上得来终觉浅，绝知此事要躬行。', '陆游'], ['山重水复疑无路，柳暗花明又一村。', '陆游'],
+    ['长风破浪会有时，直挂云帆济沧海。', '李白'], ['读书破万卷，下笔如有神。', '杜甫'], ['会当凌绝顶，一览众山小。', '杜甫'],
+    ['人生如逆旅，我亦是行人。', '苏轼'], ['竹杖芒鞋轻胜马，谁怕？一蓑烟雨任平生。', '苏轼'], ['行百里者半九十。', '《战国策》'],
+    ['少壮不努力，老大徒伤悲。', '《长歌行》'], ['宝剑锋从磨砺出，梅花香自苦寒来。', '《警世贤文》'],
+  ],
+  en: [
+    ['The journey of a thousand miles begins with one step.', 'Lao Tzu'], ['Well begun is half done.', 'Aristotle'],
+    ['Happiness depends upon ourselves.', 'Aristotle'], ['It is not that we have a short time to live, but that we waste a lot of it.', 'Seneca'],
+    ['Begin at once to live.', 'Seneca'], ['What stands in the way becomes the way.', 'Marcus Aurelius'],
+    ['Waste no more time arguing about what a good man should be. Be one.', 'Marcus Aurelius'], ['Dwell on the beauty of life.', 'Marcus Aurelius'],
+    ['No man ever steps in the same river twice.', 'Heraclitus'], ['Knowing is not enough; we must apply.', 'Goethe'],
+    ['He who has a why to live can bear almost any how.', 'Nietzsche'], ['What we achieve inwardly will change outer reality.', 'Plutarch'],
+    ['The best way out is always through.', 'Robert Frost'], ['Lost time is never found again.', 'Benjamin Franklin'],
+    ['Energy and persistence conquer all things.', 'Benjamin Franklin'], ['To be prepared is half the victory.', 'Cervantes'],
+    ['Act as if what you do makes a difference. It does.', 'William James'], ['Be not afraid of going slowly; be afraid only of standing still.', 'Chinese proverb'],
+    ['Little by little does the trick.', 'Aesop'], ['Nothing will come of nothing.', 'Shakespeare'],
+  ],
+};
+const quoteIdx = {};
+R.quote = (b) => {
+  const custom = String(b.custom || '').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const [q, a] = s.split(/\s+[—–-]{1,2}\s*/); return [q, a || '']; });
+  const pool = b.source === 'custom' && custom.length ? custom : (QUOTES[LANG] || QUOTES.zh);
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+  const i = quoteIdx[b.id] ?? (b.mode === 'daily' ? day : Math.floor(Math.random() * pool.length));
+  quoteIdx[b.id] = i;
+  const [q, a] = pool[((i % pool.length) + pool.length) % pool.length];
+  const box = el('figure', { className: 'quote', title: editing ? '' : i18n('点一下换一句'), onclick: () => { if (editing) return; quoteIdx[b.id] = i + 1; box.replaceWith(R.quote(b)); } },
+    el('blockquote', { textContent: q, style: { fontSize: b.size + 'px' } }),
+    b.author && a ? el('figcaption', { textContent: '— ' + a }) : null);
+  return box;
+};
+
+/* ---------- 世界时钟 ---------- */
+function tzMinutes(z, d) { // 这个时区比 UTC 快多少分钟
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: z, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(d);
+  const g = (k) => +p.find(x => x.type === k).value;
+  return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - Math.floor(d.getTime() / 6e4) * 6e4) / 6e4);
+}
+function tzLabel(z, d) {
+  const diff = tzMinutes(z, d) + d.getTimezoneOffset();
+  const local = d.getHours() * 60 + d.getMinutes() + diff;
+  const day = local >= 1440 ? i18n('明天') : local < 0 ? i18n('昨天') : '';
+  const h = Math.round(diff / 30) / 2;
+  return [diff === 0 ? i18n('本地时间') : i18nf('{0} 小时', (h > 0 ? '+' : '') + h), day].filter(Boolean).join(' · ');
+}
+R.worldclock = (b) => {
+  const rows = String(b.zones || '').split('\n').map(s => s.split('=').map(x => x.trim())).filter(([n, z]) => n && z);
+  const box = el('div', { className: 'wc' + (b.look === 'list' ? ' list' : '') });
+  for (const [n, z] of rows) {
+    let ok = true;
+    try { new Intl.DateTimeFormat('en', { timeZone: z }); } catch (_) { ok = false; }
+    box.append(el('div', { className: 'wc-i' }, el('span', { className: 'wc-n', textContent: n }),
+      ok ? el('span', { className: 'wc-t', dataset: { tz: z, h24: b.hour24 ? '1' : '0' } }) : el('small', { className: 'wc-d', textContent: i18nf('「{0}」不是有效的时区', z) }),
+      ok ? el('small', { className: 'wc-d' }) : null));
+  }
+  if (!rows.length) box.append(el('div', { className: 'empty', textContent: i18n('在右侧填写城市和时区') }));
+  return box;
+};
+function tickWorld(d) {
+  for (const x of $$('[data-tz]')) {
+    const z = x.dataset.tz;
+    x.textContent = d.toLocaleTimeString(LOCALE, { timeZone: z, hour: '2-digit', minute: '2-digit', hour12: x.dataset.h24 !== '1' });
+    if (x.nextElementSibling) x.nextElementSibling.textContent = tzLabel(z, d);
+  }
+}
+
+/* ---------- 今日专注 ---------- */
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+R.focus = (b) => {
+  const f = b.focus && b.focus.date === todayKey() && b.focus.text ? b.focus : null;
+  const box = el('div', { className: 'focus' });
+  if (!f) {
+    const inp = el('input', { className: 'focus-in', placeholder: i18n('写下来，回车确认'), onclick: (e) => e.stopPropagation(),
+      onkeydown: (e) => { if (e.key === 'Enter' && inp.value.trim()) { b.focus = { date: todayKey(), text: inp.value.trim(), done: false }; save(); renderSoon(); } } });
+    box.append(el('div', { className: 'focus-q', textContent: b.prompt, style: { fontSize: b.size + 'px' } }), inp);
+    return box;
+  }
+  box.append(el('div', { className: 'focus-k', textContent: i18n('今天') }),
+    el('div', { className: 'focus-row' + (f.done ? ' done' : '') },
+      el('button', { className: 'todo-cb' + (f.done ? ' on' : ''), innerHTML: ico('check'), title: f.done ? i18n('标为未完成') : i18n('完成'),
+        onclick: (e) => { e.stopPropagation(); f.done = !f.done; save(); renderSoon(); } }),
+      el('span', { className: 'focus-t', textContent: f.text, style: { fontSize: b.size + 'px' } }),
+      el('button', { className: 'focus-x', innerHTML: ico('x'), title: i18n('清除'), onclick: (e) => { e.stopPropagation(); b.focus = null; save(); renderSoon(); } })),
+    ...(f.done ? [el('div', { className: 'focus-ok', textContent: i18n('做到了，真棒 🎉') })] : []));
+  return box;
+};
+
+/* ================= 分页容器 ================= */
+let tabState = {};
+try { tabState = JSON.parse(localStorage.getItem('hbTabs') || '{}'); } catch (_) {}
+const tabPages = (n) => editing ? n.kids : n.kids.filter(k => !k.lay.hide);
+function tabActive(n) { const ps = tabPages(n); return Math.max(0, ps.findIndex(k => k.id === tabState[n.id])); }
+const pageBox = (name) => box(name, { disp: 'grid', cols: 12, gap: 20, cgap: 20, items: 'start', stack: true }, []);
+async function setTab(n, i) {
+  const pg = tabPages(n)[i]; if (!pg) return;
+  tabState[n.id] = pg.id;
+  try { localStorage.setItem('hbTabs', JSON.stringify(tabState)); } catch (_) {}
+  const old = $(`.node[data-id="${n.id}"]`), L = locate(n.id);
+  if (!old || !L) return render();
+  const nw = await nodeEl(n, L.p);
+  if (nw) { old.replaceWith(nw); nw.querySelector(':scope > .node')?.classList.add('tab-in'); tick(); }
+}
+/* 选中分页里某个模块时，切到它所在的那一页 */
+function revealInTabs(id) {
+  let L = locate(id), changed = false;
+  while (L?.p) {
+    if (L.p.type === 'tabs' && tabPages(L.p)[tabActive(L.p)] !== L.n) { tabState[L.p.id] = L.n.id; changed = true; }
+    L = locate(L.p.id);
+  }
+  return changed;
+}
+async function tabsEl(n) {
+  const w = el('div', { className: 'node box tabset' });
+  const ps = tabPages(n), ai = tabActive(n);
+  const bar = el('div', { className: `tabbar look-${n.look || 'pill'} ta-${n.tabAlign || 'center'}` },
+    ps.map((k, i) => el('button', { className: i === ai ? 'on' : '', textContent: n.look === 'dots' ? '' : nodeName(k), title: nodeName(k),
+      onclick: (e) => { e.stopPropagation(); if (i !== ai) setTab(n, i); } })));
+  let body = null;
+  if (ps[ai]) {
+    try { body = await nodeEl(ps[ai], n); }
+    catch (err) { body = el('div', { className: 'node block' }, el('div', { className: 'empty' }, i18nf('模块出错：{0}', err.message))); }
+  }
+  if (!ps.length) w.append(el('div', { className: 'box-empty' }, editing ? i18n('分页里还没有页面：在右侧点「添加一页」') : ''));
+  else if (n.place === 'bottom') w.append(...[body, bar].filter(Boolean));
+  else w.append(...[bar, body].filter(Boolean));
+  return w;
+}
+
+/* ================= 窄屏 ================= */
+let pvNarrow = false;
+function checkNarrow() { const p = $('#page'); if (p) document.documentElement.classList.toggle('narrow', p.clientWidth < (page.narrow || 720)); }
+new ResizeObserver(checkNarrow).observe($('#page'));
+
+/* ================= 我的模板 / 导出导入单个模块 ================= */
+let myTpl = [];
+function download(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function saveTpl(n) {
+  const node = clone(n); delete node.role;
+  myTpl.unshift({ id: uid(), name: nodeName(n), at: Date.now(), node });
+  chrome.storage.local.set({ myTpl });
+  toast(i18nf('已存为模板「{0}」，在「添加模块」里能找到', nodeName(n)));
+}
+function delTpl(id) { myTpl = myTpl.filter(x => x.id !== id); chrome.storage.local.set({ myTpl }); renderSide(); }
+function useTpl(x) { const n = norm(reId(clone(x.node))); if (n) addNode(n.type, n); }
+const exportNode = (n) => download(`homebase-${n.type}.json`, { app: 'Homebase', kind: 'module', v: 4, node: n });
+function importNode() {
+  pickFile('application/json,.json', async (file) => {
+    try {
+      const d = JSON.parse(await file.text());
+      const src = d.node || d.root || (d.type ? d : null);
+      const n = src && norm(reId(clone(src)));
+      if (!n) throw new Error(i18n('文件里没有 Homebase 模块'));
+      addNode(n.type, n);
+    } catch (err) { toast(i18n('导入失败：') + err.message); }
+  });
+}
+function tabTarget(n, mod) {
+  if (mod?.type === 'box') return n; // 拖进 / 加进来的是容器：当成新的一页
+  const pg = tabPages(n)[tabActive(n)] || n.kids[0];
+  if (pg?.kids) return pg;
+  if (pg) return n;
+  const p = pageBox(i18nf('页面 {0}', 1)); n.kids.push(p); return p;
+}
 
 /* ================= 整页渲染：模块树 → DOM ================= */
 let drag = null, hovEl = null;
@@ -1362,7 +1729,7 @@ async function render() {
   applyPage();
   let top;
   try { top = await nodeEl(root, null); }
-  catch (err) { top = el('div', { className: 'empty' }, `页面出错：${err.message}`); }
+  catch (err) { top = el('div', { className: 'empty' }, i18nf("页面出错：{0}", err.message)); }
   if (!window.__introDone) {
     window.__introDone = true;
     document.documentElement.classList.add('intro');
@@ -1440,19 +1807,23 @@ async function nodeEl(n, par) {
   if (n.lay.hide && !editing) return null;
   const T = TYPES[n.type];
   let w;
-  if (T.container) {
+  if (n.type === 'tabs') w = await tabsEl(n);
+  else if (T.container) {
     w = el('div', { className: 'node box' + (n.id === 'root' ? ' root' : '') });
+    w.classList.add(n.lay.disp === 'grid' ? 'g' : n.lay.dir === 'row' ? 'r' : 'c');
+    if (n.lay.stack) w.classList.add('stack');
     for (const k of n.kids) {
       try { const c = await nodeEl(k, n); if (c) w.append(c); }
-      catch (err) { w.append(el('div', { className: 'node block' }, el('div', { className: 'empty' }, `模块出错：${err.message}`))); }
+      catch (err) { w.append(el('div', { className: 'node block' }, el('div', { className: 'empty' }, i18nf("模块出错：{0}", err.message)))); }
     }
-    if (!n.kids.length) w.append(el('div', { className: 'box-empty' }, n.id === 'root' ? '页面是空的。点右下角「编辑」，在「结构」里添加模块。' : editing ? '空容器：把模块拖进来' : ''));
+    if (!n.kids.length) w.append(el('div', { className: 'box-empty' }, n.id === 'root' ? i18n('页面是空的。点右下角「编辑」，在「结构」里添加模块。') : editing ? i18n('空容器：把模块拖进来') : ''));
   } else {
     const inner = el('div', { className: 'inner' }, await R[n.type](n));
     w = el('div', { className: `node block al-${n.align || 'left'}` }, inner);
     w._inner = inner;
   }
-  w.dataset.id = n.id;
+  w.dataset.id = n.id; w.dataset.type = n.type;
+  if (n.lay.cls) w.classList.add(...String(n.lay.cls).split(/\s+/).filter(c => /^[\w-]+$/.test(c)));
   if (n.lay.card) { w.classList.add('boxed'); (w._inner || w).classList.add('glassy'); }
   if (n.lay.frost) w.classList.add('frost');
   if (n.lay.hide) w.classList.add('hid');
@@ -1468,7 +1839,7 @@ function editHooks(w, n, par) {
   w.addEventListener('click', (e) => { if (!editing) return; e.stopPropagation(); if (e.target.closest('.tools')) return; select(n.id); });
   if (n.id === 'root') return;
   const L = n.lay, free = L.pos === 'abs' || L.pos === 'fixed';
-  const handle = el('button', { className: 'handle', innerHTML: ico(free ? 'move' : 'grip'), title: free ? '按住拖动，改变位置' : '按住拖动，换位置或放进别的容器' });
+  const handle = el('button', { className: 'handle', innerHTML: ico(free ? 'move' : 'grip'), title: free ? i18n('按住拖动，改变位置') : i18n('按住拖动，换位置或放进别的容器') });
   handle.addEventListener('mousedown', (e) => {
     if (free) { e.preventDefault(); e.stopPropagation(); return freeMove(e, n, w); }
     w.draggable = true;
@@ -1476,9 +1847,9 @@ function editHooks(w, n, par) {
   handle.addEventListener('mouseup', () => { w.draggable = false; });
   w.append(el('div', { className: 'tools' },
     el('span', { className: 'label', textContent: nodeName(n) }), handle,
-    par && par.id !== 'root' ? el('button', { innerHTML: ico('up'), title: '选中外层容器', onclick: (e) => { e.stopPropagation(); select(par.id); } }) : null,
-    el('button', { innerHTML: ico('copy'), title: '复制', onclick: (e) => { e.stopPropagation(); dup(n.id); } }),
-    el('button', { className: 'danger', innerHTML: ico('trash'), title: '删除', onclick: (e) => { e.stopPropagation(); remove(n.id); } })));
+    par && par.id !== 'root' ? el('button', { innerHTML: ico('up'), title: i18n('选中外层容器'), onclick: (e) => { e.stopPropagation(); select(par.id); } }) : null,
+    el('button', { innerHTML: ico('copy'), title: i18n('复制'), onclick: (e) => { e.stopPropagation(); dup(n.id); } }),
+    el('button', { className: 'danger', innerHTML: ico('trash'), title: i18n('删除'), onclick: (e) => { e.stopPropagation(); remove(n.id); } })));
   w.addEventListener('dragstart', (e) => {
     if (drag?.kind === 'tile' || e.target !== w) return;
     e.stopPropagation();
@@ -1539,7 +1910,7 @@ $('#page').addEventListener('drop', (e) => {
 const commit = () => { save(); render(); renderSide(); };
 function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
 function markSel() { $$('.node.sel').forEach(x => x.classList.remove('sel')); if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t); }
-function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; markSel(); renderSide(); }
+function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; if (revealInTabs(id)) render(); else markSel(); renderSide(); }
 function dup(id) { const L = locate(id); if (!L?.p) return; const c = reId(clone(L.n)); L.p.kids.splice(L.i + 1, 0, c); selId = c.id; commit(); }
 function remove(id) { const L = locate(id); if (!L?.p) return; L.p.kids.splice(L.i, 1); if (selId && !locate(selId)) selId = null; commit(); }
 function moveBy(id, d) { const L = locate(id); if (!L?.p) return; const j = L.i + d; if (j < 0 || j >= L.p.kids.length) return; [L.p.kids[L.i], L.p.kids[j]] = [L.p.kids[j], L.p.kids[L.i]]; commit(); }
@@ -1548,7 +1919,8 @@ function moveNode(id, tid, zone) {
   const S = locate(id); if (!S?.p || contains(S.n, tid)) return;
   S.p.kids.splice(S.i, 1);
   const T = locate(tid);
-  if (zone === 'in' && T.n.kids) T.n.kids.push(S.n);
+  if (zone === 'in' && T.n.type === 'tabs') tabTarget(T.n, S.n).kids.push(S.n);
+  else if (zone === 'in' && T.n.kids) T.n.kids.push(S.n);
   else if (T.p) T.p.kids.splice(T.i + (zone === 'after' ? 1 : 0), 0, S.n);
   else root.kids.push(S.n);
   selId = id; commit();
@@ -1556,18 +1928,19 @@ function moveNode(id, tid, zone) {
 function wrapInBox(id) {
   const L = locate(id); if (!L?.p) return;
   const keep = { span: L.n.lay.span, w: L.n.lay.w, grow: L.n.lay.grow };
-  const b = box('容器', { ...keep, dir: 'col', items: 'stretch' }, [L.n]);
+  const b = box(i18n('容器'), { ...keep, dir: 'col', items: 'stretch' }, [L.n]);
   L.p.kids.splice(L.i, 1, b); selId = b.id; commit();
 }
 function unwrap(id) {
   const L = locate(id); if (!L?.p || !L.n.kids) return;
   L.p.kids.splice(L.i, 1, ...L.n.kids); selId = L.n.kids[0]?.id || L.p.id; commit();
 }
-function addNode(type) {
-  const n = type === 'box' ? box('容器', {}, []) : mk(type);
+function addNode(type, node) {
+  const n = node || (type === 'box' ? box(i18n('容器'), {}, []) : type === 'tabs' ? mk('tabs', { kids: [pageBox(i18nf('页面 {0}', 1)), pageBox(i18nf('页面 {0}', 2))] }) : mk(type));
   const S = selId && locate(selId);
   let host, idx;
-  if (S && S.n.kids) { host = S.n; idx = host.kids.length; }
+  if (S && S.n.type === 'tabs') { host = tabTarget(S.n, n); idx = host.kids.length; if (host === S.n) tabState[S.n.id] = n.id; }
+  else if (S && S.n.kids) { host = S.n; idx = host.kids.length; }
   else if (S?.p) { host = S.p; idx = S.i + 1; }
   else { host = findRole('main') || root; idx = host.kids.length; }
   host.kids.splice(idx, 0, n); selId = n.id; tab = 'block'; addOpen = false; commit();
@@ -1610,7 +1983,7 @@ function field(spec, obj, onChange) {
       ctl = el('div', { className: 'seg' }, spec.opts.map(([val, lab]) => el('button', { className: val == v ? 'on' : '', textContent: lab, onclick: (e) => { const t = e.currentTarget; [...t.parentNode.children].forEach(x => x.classList.toggle('on', x === t)); setTimeout(() => set(val), 140); } })));
       break;
     case 'toggle':
-      ctl = el('button', { className: 'sw' + (v ? ' on' : ''), title: v ? '开' : '关', onclick: (e) => { e.currentTarget.classList.toggle('on'); setTimeout(() => set(!v), 170); } });
+      ctl = el('button', { className: 'sw' + (v ? ' on' : ''), title: v ? i18n('开') : i18n('关'), onclick: (e) => { e.currentTarget.classList.toggle('on'); setTimeout(() => set(!v), 170); } });
       break;
     case 'select':
       ctl = el('select', { onchange: (e) => set(e.target.value) }, spec.opts.map(([val, lab]) => el('option', { value: val, textContent: lab, selected: val === v })));
@@ -1628,15 +2001,15 @@ function field(spec, obj, onChange) {
       const c = el('input', { type: 'color', value: v || '#888888', oninput: () => set(c.value, true) });
       ctl = el('div', { className: 'colorrow' }, c,
         spec.swatches ? spec.swatches.map(s => el('button', { className: 'swatch' + ((v || '').toLowerCase() === s.toLowerCase() ? ' on' : ''), title: s, style: { background: s }, onclick: () => set(s) })) : null,
-        spec.clear && v ? el('button', { className: 'mini', title: '恢复默认', innerHTML: ico('reset'), onclick: () => set('') }) : null);
+        spec.clear && v ? el('button', { className: 'mini', title: i18n('恢复默认'), innerHTML: ico('reset'), onclick: () => set('') }) : null);
       break;
     }
     case 'cvar': {
       const scope = spec.scope || document.documentElement;
       const cur = v || resolveColor(spec.k, scope);
-      const val = el('span', { className: 'val' + (v ? '' : ' def'), textContent: v ? v : '默认' });
+      const val = el('span', { className: 'val' + (v ? '' : ' def'), textContent: v ? v : i18n('默认') });
       const c = el('input', { type: 'color', value: cur, oninput: () => { val.textContent = c.value; val.classList.remove('def'); set(c.value, true); } });
-      ctl = el('div', { className: 'cv' }, c, val, v ? el('button', { className: 'mini', title: '恢复默认', innerHTML: ico('reset'), onclick: () => { delete obj[spec.k]; onChange(spec, false); } }) : null);
+      ctl = el('div', { className: 'cv' }, c, val, v ? el('button', { className: 'mini', title: i18n('恢复默认'), innerHTML: ico('reset'), onclick: () => { delete obj[spec.k]; onChange(spec, false); } }) : null);
       break;
     }
     case 'date':
@@ -1646,7 +2019,7 @@ function field(spec, obj, onChange) {
       const cur = Array.isArray(v) ? v : [];
       ctl = el('div', { className: 'fchips' });
       topFolders().then(fs => ctl.replaceChildren(
-        el('button', { className: 'fchip' + (cur.length ? '' : ' on'), textContent: '全部', onclick: () => set([]) }),
+        el('button', { className: 'fchip' + (cur.length ? '' : ' on'), textContent: i18n('全部'), onclick: () => set([]) }),
         ...fs.map(f => el('button', { className: 'fchip' + (cur.includes(f.id) ? ' on' : ''), textContent: f.title,
           onclick: () => set(cur.includes(f.id) ? cur.filter(x => x !== f.id) : [...cur, f.id]) }))));
       break;
@@ -1657,7 +2030,7 @@ function field(spec, obj, onChange) {
     case 'len': {
       // 长度：自动 / 填满 / 数字 + 单位
       const units = spec.fill === false ? ['auto', 'px', '%', 'vh'] : ['auto', 'fill', 'px', '%', 'vh'];
-      const lab = { auto: spec.autoLabel || '自动', fill: '填满', px: 'px', '%': '%', vh: 'vh' };
+      const lab = { auto: spec.autoLabel || i18n('自动'), fill: i18n('填满'), px: 'px', '%': '%', vh: 'vh' };
       const m = String(v || 'auto').match(/^(-?[\d.]+)(px|%|vh)$/);
       const unit = m ? m[2] : (v === 'fill' ? 'fill' : 'auto');
       const num = el('input', { type: 'number', value: m ? m[1] : '', placeholder: '—', disabled: !m,
@@ -1675,48 +2048,55 @@ function field(spec, obj, onChange) {
       const cur = Array.isArray(v) ? v : null;
       const shown = cur || spec.def || [0, 0, 0, 0];
       const parse = (s) => s.trim() === 'auto' && spec.auto ? 'auto' : (+s || 0);
-      const ins = ['上', '右', '下', '左'].map((t, i) => el('label', {}, el('input', { type: 'text', value: shown[i], placeholder: t,
+      const ins = [i18n('上'), i18n('右'), i18n('下'), i18n('左')].map((t, i) => el('label', {}, el('input', { type: 'text', value: shown[i], placeholder: t,
         oninput: () => set(ins.map(l => parse(l.firstChild.value)), true), onchange: () => set(ins.map(l => parse(l.firstChild.value))) }), el('small', { textContent: t })));
       ctl = el('div', { className: 'box4' + (cur ? '' : ' def') }, ins,
-        spec.def && cur ? el('button', { className: 'mini', title: '恢复默认', innerHTML: ico('reset'), onclick: () => set(null) }) : null);
+        spec.def && cur ? el('button', { className: 'mini', title: i18n('恢复默认'), innerHTML: ico('reset'), onclick: () => set(null) }) : null);
       break;
     }
     case 'anchor':
       ctl = el('div', { className: 'anchor9' }, ['tl', 'tc', 'tr', 'cl', 'cc', 'cr', 'bl', 'bc', 'br'].map(a =>
-        el('button', { className: a === v ? 'on' : '', title: { tl: '左上', tc: '上中', tr: '右上', cl: '左中', cc: '正中', cr: '右中', bl: '左下', bc: '下中', br: '右下' }[a], onclick: () => set(a) })));
+        el('button', { className: a === v ? 'on' : '', title: { tl: i18n('左上'), tc: i18n('上中'), tr: i18n('右上'), cl: i18n('左中'), cc: i18n('正中'), cr: i18n('右中'), bl: i18n('左下'), bc: i18n('下中'), br: i18n('右下') }[a], onclick: () => set(a) })));
       break;
     case 'textarea':
-      ctl = el('textarea', { value: v, oninput: (e) => set(e.target.value, true) });
+      ctl = el('textarea', { value: v ?? '', placeholder: spec.ph || '', className: spec.mono ? 'mono' : '', spellcheck: !spec.mono, oninput: (e) => set(e.target.value, true) });
       break;
     default:
       ctl = el('input', { type: 'text', value: v ?? '', placeholder: spec.ph || '', oninput: (e) => set(e.target.value, true) });
   }
-  return el('div', { className: 'f' }, el('span', { textContent: spec.label }), ctl);
+  return el('div', { className: 'f' + (spec.wide ? ' wide' : '') }, el('span', { textContent: spec.label }), ctl);
 }
 
 const PAGE_FIELDS = [
-  ['外观', [
-    { k: 'mode', label: '配色', t: 'seg', opts: [['tint', '主题色'], ['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] },
-    { k: 'tint', label: '主题色', t: 'color', swatches: ['#199da9', '#3a6df0', '#0f9d58', '#e8710a', '#c2185b', '#7e57c2', '#5f6368'], when: p => p.mode === 'tint' },
-    { k: 'accent', label: '强调色', t: 'color', swatches: SWATCHES },
-    { k: 'font', label: '字体', t: 'select', opts: Object.entries(FONTS).map(([k, v]) => [k, v[0]]) },
-    { k: 'radius', label: '圆角', t: 'range', min: 0, max: 28, unit: 'px' },
-    { k: 'glass', label: '毛玻璃卡片', t: 'toggle' },
+  [i18n('外观'), [
+    { k: 'mode', label: i18n('配色'), t: 'seg', opts: [['tint', i18n('主题色')], ['auto', i18n('跟随系统')], ['light', i18n('浅色')], ['dark', i18n('深色')]] },
+    { k: 'tint', label: i18n('主题色'), t: 'color', swatches: ['#199da9', '#3a6df0', '#0f9d58', '#e8710a', '#c2185b', '#7e57c2', '#5f6368'], when: p => p.mode === 'tint' },
+    { k: 'accent', label: i18n('强调色'), t: 'color', swatches: SWATCHES },
+    { k: 'font', label: i18n('字体'), t: 'select', opts: Object.entries(FONTS).map(([k, v]) => [k, v[0]]) },
+    { k: 'radius', label: i18n('圆角'), t: 'range', min: 0, max: 28, unit: 'px' },
+    { k: 'glass', label: i18n('毛玻璃卡片'), t: 'toggle' },
   ]],
-  ['背景', [
-    { k: 'bgType', label: '类型', t: 'seg', opts: [['theme', '默认'], ['color', '纯色'], ['gradient', '渐变'], ['image', '图片']] },
-    { k: 'bgColor', label: '颜色', t: 'color', when: p => p.bgType === 'color' || p.bgType === 'gradient' },
-    { k: 'bgColor2', label: '渐变到', t: 'color', when: p => p.bgType === 'gradient' },
-    { k: 'bgAngle', label: '渐变角度', t: 'range', min: 0, max: 360, step: 5, unit: '°', when: p => p.bgType === 'gradient' },
-    { k: 'dim', label: '压暗', t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' },
-    { k: 'blur', label: '模糊', t: 'range', min: 0, max: 30, unit: 'px', when: p => p.bgType === 'image' },
+  [i18n('背景'), [
+    { k: 'bgType', label: i18n('类型'), t: 'seg', opts: [['theme', i18n('默认')], ['color', i18n('纯色')], ['gradient', i18n('渐变')], ['image', i18n('图片')]] },
+    { k: 'bgColor', label: i18n('颜色'), t: 'color', when: p => p.bgType === 'color' || p.bgType === 'gradient' },
+    { k: 'bgColor2', label: i18n('渐变到'), t: 'color', when: p => p.bgType === 'gradient' },
+    { k: 'bgAngle', label: i18n('渐变角度'), t: 'range', min: 0, max: 360, step: 5, unit: '°', when: p => p.bgType === 'gradient' },
+    { k: 'dim', label: i18n('压暗'), t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' },
+    { k: 'blur', label: i18n('模糊'), t: 'range', min: 0, max: 30, unit: 'px', when: p => p.bgType === 'image' },
   ]],
-  ['其他', [
-    { k: 'title', label: '标签页标题', t: 'text' },
-    { k: 'hideFab', label: '隐藏编辑按钮', t: 'toggle' },
-    { k: 'linkTarget', label: '点击网站 / 书签', t: 'seg', opts: [['new', '新标签页'], ['same', '当前标签页']] },
-    { k: 'searchTarget', label: '搜索结果', t: 'seg', opts: [['same', '当前标签页'], ['new', '新标签页']] },
-    { k: 'iconSrc', label: '缺图标时', t: 'seg', render: true, opts: [['local', '用字母'], ['site', '向网站获取'], ['google', '再用 Google']] },
+  [i18n('窄屏'), [
+    { k: 'narrow', label: i18n('页面窄于'), t: 'range', min: 480, max: 1200, step: 20, unit: 'px' },
+  ]],
+  [i18n('自定义 CSS'), [
+    { k: 'css', label: '', t: 'textarea', mono: true, wide: true, ph: i18n('/* 例如 */\n[data-type="clock"] .clock { letter-spacing: 4px }\n.my-card { border-radius: 0 }') },
+  ]],
+  [i18n('其他'), [
+    { k: 'lang', label: i18n('界面语言'), t: 'seg', reload: true, opts: [['auto', i18n('跟随浏览器')], ['zh', '中文'], ['en', 'English']] },
+    { k: 'title', label: i18n('标签页标题'), t: 'text' },
+    { k: 'hideFab', label: i18n('隐藏编辑按钮'), t: 'toggle' },
+    { k: 'linkTarget', label: i18n('点击网站 / 书签'), t: 'seg', opts: [['new', i18n('新标签页')], ['same', i18n('当前标签页')]] },
+    { k: 'searchTarget', label: i18n('搜索结果'), t: 'seg', opts: [['same', i18n('当前标签页')], ['new', i18n('新标签页')]] },
+    { k: 'iconSrc', label: i18n('缺图标时'), t: 'seg', render: true, opts: [['local', i18n('用字母')], ['site', i18n('向网站获取')], ['google', i18n('再用 Google')]] },
   ]],
 ];
 
@@ -1727,9 +2107,9 @@ function blockColorFields(b, ch) {
   b.colors = b.colors || {};
   const scope = $(`.node[data-id="${b.id}"]`) || document.documentElement;
   return [
-    el('h5', { textContent: b.kids ? '颜色（影响容器里的所有模块）' : '颜色（只影响这个模块）' }),
+    el('h5', { textContent: b.kids ? i18n('颜色（影响容器里的所有模块）') : i18n('颜色（只影响这个模块）') }),
     ...keys.map(k => field({ k, label: CV[k][0], t: 'cvar', scope }, b.colors, ch)),
-    Object.keys(b.colors).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: '恢复默认颜色', onclick: () => { b.colors = {}; ch({}, false); } })) : null,
+    Object.keys(b.colors).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('恢复默认颜色'), onclick: () => { b.colors = {}; ch({}, false); } })) : null,
   ];
 }
 
@@ -1738,50 +2118,53 @@ function layFields(n, par) {
   const L = n.lay, pl = par?.lay, isRoot = n.id === 'root', out = L.pos === 'abs' || L.pos === 'fixed';
   const F = [];
   const H = (t) => F.push({ h: t });
-  if (n.kids) {
-    H('排列子模块');
-    F.push({ k: 'disp', label: '排列方式', t: 'seg', opts: [['flex', '弹性（行 / 列）'], ['grid', '网格']] });
+  if (n.type === 'tabs') { H(i18n('排列子模块')); F.push({ k: 'gap', label: i18n('标签和内容间距'), t: 'range', min: 0, max: 60, unit: 'px' }); }
+  else if (n.kids) {
+    H(i18n('排列子模块'));
+    F.push({ k: 'disp', label: i18n('排列方式'), t: 'seg', opts: [['flex', i18n('弹性（行 / 列）')], ['grid', i18n('网格')]] });
     if (L.disp !== 'grid') {
-      F.push({ k: 'dir', label: '方向', t: 'seg', opts: [['row', '横排 →'], ['col', '竖排 ↓']] });
-      F.push({ k: 'justify', label: L.dir === 'row' ? '水平分布' : '垂直分布', t: 'seg', opts: [['start', '起点'], ['center', '居中'], ['end', '终点'], ['between', '两端'], ['around', '均分']] });
-      F.push({ k: 'items', label: L.dir === 'row' ? '垂直对齐' : '水平对齐', t: 'seg', opts: [['start', '起点'], ['center', '居中'], ['end', '终点'], ['stretch', '拉伸']] });
-      F.push({ k: 'wrap', label: '放不下时换行', t: 'toggle' });
-      F.push({ k: 'gap', label: '间距', t: 'range', min: 0, max: 80, unit: 'px' });
+      F.push({ k: 'dir', label: i18n('方向'), t: 'seg', opts: [['row', i18n('横排 →')], ['col', i18n('竖排 ↓')]] });
+      F.push({ k: 'justify', label: L.dir === 'row' ? i18n('水平分布') : i18n('垂直分布'), t: 'seg', opts: [['start', i18n('起点')], ['center', i18n('居中')], ['end', i18n('终点')], ['between', i18n('两端')], ['around', i18n('均分')]] });
+      F.push({ k: 'items', label: L.dir === 'row' ? i18n('垂直对齐') : i18n('水平对齐'), t: 'seg', opts: [['start', i18n('起点')], ['center', i18n('居中')], ['end', i18n('终点')], ['stretch', i18n('拉伸')]] });
+      F.push({ k: 'wrap', label: i18n('放不下时换行'), t: 'toggle' });
+      F.push({ k: 'gap', label: i18n('间距'), t: 'range', min: 0, max: 80, unit: 'px' });
     } else {
-      F.push({ k: 'cols', label: '列数', t: 'range', min: 1, max: 12, unit: ' 列' });
-      F.push({ k: 'gap', label: '行间距', t: 'range', min: 0, max: 80, unit: 'px' });
-      F.push({ k: 'cgap', label: '列间距', t: 'range', min: 0, max: 80, unit: 'px' });
-      F.push({ k: 'items', label: '格子里对齐', t: 'seg', opts: [['start', '顶部'], ['center', '居中'], ['end', '底部'], ['stretch', '拉伸']] });
+      F.push({ k: 'cols', label: i18n('列数'), t: 'range', min: 1, max: 12, unit: i18n(' 列') });
+      F.push({ k: 'gap', label: i18n('行间距'), t: 'range', min: 0, max: 80, unit: 'px' });
+      F.push({ k: 'cgap', label: i18n('列间距'), t: 'range', min: 0, max: 80, unit: 'px' });
+      F.push({ k: 'items', label: i18n('格子里对齐'), t: 'seg', opts: [['start', i18n('顶部')], ['center', i18n('居中')], ['end', i18n('底部')], ['stretch', i18n('拉伸')]] });
     }
   }
+  if (n.kids && n.type !== 'tabs' && !isRoot) F.push({ k: 'stack', label: i18n('窄屏时竖排'), t: 'toggle' });
   if (!isRoot) {
-    H('定位');
-    F.push({ k: 'pos', label: '定位方式', t: 'seg', opts: [['flow', '跟随排列'], ['sticky', '吸顶'], ['abs', '绝对'], ['fixed', '固定']] });
-    if (L.pos === 'sticky') F.push({ k: 'y', label: '距离顶部', t: 'num', min: 0 });
+    H(i18n('定位'));
+    F.push({ k: 'pos', label: i18n('定位方式'), t: 'seg', opts: [['flow', i18n('跟随排列')], ['sticky', i18n('吸顶')], ['abs', i18n('绝对')], ['fixed', i18n('固定')]] });
+    if (L.pos === 'sticky') F.push({ k: 'y', label: i18n('距离顶部'), t: 'num', min: 0 });
     if (out) {
-      F.push({ k: 'anchor', label: L.pos === 'abs' ? '贴着父容器的' : '贴着窗口的', t: 'anchor' });
-      F.push({ k: 'x', label: '水平偏移', t: 'num' }, { k: 'y', label: '垂直偏移', t: 'num' });
+      F.push({ k: 'anchor', label: L.pos === 'abs' ? i18n('贴着父容器的') : i18n('贴着窗口的'), t: 'anchor' });
+      F.push({ k: 'x', label: i18n('水平偏移'), t: 'num' }, { k: 'y', label: i18n('垂直偏移'), t: 'num' });
     }
-    if (L.pos !== 'flow') F.push({ k: 'z', label: '层级', t: 'range', min: 0, max: 100, zero: '默认' });
+    if (L.pos !== 'flow') F.push({ k: 'z', label: i18n('层级'), t: 'range', min: 0, max: 100, zero: i18n('默认') });
   }
-  H('尺寸');
-  F.push({ k: 'w', label: '宽度', t: 'len' }, { k: 'h', label: '高度', t: 'len' });
-  F.push({ k: 'maxW', label: '最大宽度', t: 'len', fill: false, autoLabel: '不限', blank: true });
-  F.push({ k: 'minH', label: '最小高度', t: 'len', fill: false, autoLabel: '不限', blank: true });
-  if (pl?.disp === 'grid' && !out) F.push({ k: 'span', label: '占几列', t: 'range', min: 1, max: pl.cols || 12, unit: ` / ${pl.cols || 12}` }, { k: 'rspan', label: '占几行', t: 'range', min: 1, max: 6 });
+  H(i18n('尺寸'));
+  F.push({ k: 'w', label: i18n('宽度'), t: 'len' }, { k: 'h', label: i18n('高度'), t: 'len' });
+  F.push({ k: 'maxW', label: i18n('最大宽度'), t: 'len', fill: false, autoLabel: i18n('不限'), blank: true });
+  F.push({ k: 'minH', label: i18n('最小高度'), t: 'len', fill: false, autoLabel: i18n('不限'), blank: true });
+  if (pl?.disp === 'grid' && !out) F.push({ k: 'span', label: i18n('占几列'), t: 'range', min: 1, max: pl.cols || 12, unit: ` / ${pl.cols || 12}` }, { k: 'rspan', label: i18n('占几行'), t: 'range', min: 1, max: 6 });
   if (pl?.disp === 'flex' && !out) {
-    if (L.w !== 'fill') F.push({ k: 'grow', label: '占满剩余空间', t: 'seg', opts: [[0, '否'], [1, '是']] });
-    F.push({ k: 'self', label: '自身对齐', t: 'seg', opts: [['auto', '跟随'], ['start', '起点'], ['center', '居中'], ['end', '终点'], ['stretch', '拉伸']] });
+    if (L.w !== 'fill') F.push({ k: 'grow', label: i18n('占满剩余空间'), t: 'seg', opts: [[0, i18n('否')], [1, i18n('是')]] });
+    F.push({ k: 'self', label: i18n('自身对齐'), t: 'seg', opts: [['auto', i18n('跟随')], ['start', i18n('起点')], ['center', i18n('居中')], ['end', i18n('终点')], ['stretch', i18n('拉伸')]] });
   }
-  if (pl?.disp === 'grid' && !out) F.push({ k: 'self', label: '格子里对齐', t: 'seg', opts: [['auto', '跟随'], ['start', '顶部'], ['center', '居中'], ['end', '底部'], ['stretch', '拉伸']] });
-  H('间距');
-  if (!isRoot) F.push({ k: 'm', label: '外边距', t: 'box4', auto: true });
-  F.push({ k: 'p', label: '内边距', t: 'box4', def: L.card && !n.kids ? [16, 18, 16, 18] : [0, 0, 0, 0] });
-  if (!isRoot) F.push({ k: 'center', label: '水平居中', t: 'toggle' });
-  H('外观');
-  F.push({ k: 'card', label: '卡片背景', t: 'toggle' });
-  if (n.kids && !isRoot) F.push({ k: 'frost', label: '滚动时磨砂底', t: 'toggle' });
-  if (!isRoot) F.push({ k: 'hide', label: '隐藏', t: 'toggle' });
+  if (pl?.disp === 'grid' && !out) F.push({ k: 'self', label: i18n('格子里对齐'), t: 'seg', opts: [['auto', i18n('跟随')], ['start', i18n('顶部')], ['center', i18n('居中')], ['end', i18n('底部')], ['stretch', i18n('拉伸')]] });
+  H(i18n('间距'));
+  if (!isRoot) F.push({ k: 'm', label: i18n('外边距'), t: 'box4', auto: true });
+  F.push({ k: 'p', label: i18n('内边距'), t: 'box4', def: L.card && !n.kids ? [16, 18, 16, 18] : [0, 0, 0, 0] });
+  if (!isRoot) F.push({ k: 'center', label: i18n('水平居中'), t: 'toggle' });
+  H(i18n('外观'));
+  F.push({ k: 'card', label: i18n('卡片背景'), t: 'toggle' });
+  if (n.kids && !isRoot) F.push({ k: 'frost', label: i18n('滚动时磨砂底'), t: 'toggle' });
+  if (!isRoot) F.push({ k: 'hide', label: i18n('隐藏'), t: 'toggle' });
+  F.push({ k: 'cls', label: i18n('CSS 类名'), t: 'text', ph: i18n('给自定义 CSS 用') });
   return F;
 }
 
@@ -1789,11 +2172,11 @@ function layFields(n, par) {
 let addOpen = false, treeDrag = null;
 function treeEl(n, par, depth = 0) {
   const T = TYPES[n.type];
-  const extra = n.type === 'shortcuts' ? ({ list: '快捷方式', top: '最常访问' }[n.source] || n.folder || '书签栏') : n.type === 'text' ? (n.text || '').slice(0, 10)
-    : n.kids ? (n.lay.disp === 'grid' ? `网格 ${n.lay.cols} 列` : n.lay.dir === 'row' ? '横排' : '竖排') : '';
+  const extra = n.type === 'shortcuts' ? ({ list: i18n('快捷方式'), top: i18n('最常访问') }[n.source] || n.folder || i18n('书签栏')) : n.type === 'text' ? (n.text || '').slice(0, 10)
+    : n.type === 'tabs' ? i18nf('{0} 页', n.kids.length) : n.kids ? (n.lay.disp === 'grid' ? i18nf("网格 {0} 列", n.lay.cols) : n.lay.dir === 'row' ? i18n('横排') : i18n('竖排')) : '';
   const row = el('div', { className: 'tr' + (selId === n.id ? ' on' : '') + (n.lay.hide ? ' hid' : ''), draggable: n.id !== 'root' },
     typeIco(n.type), el('span', { className: 'nm', textContent: nodeName(n) }), extra ? el('small', { textContent: extra }) : null,
-    n.id !== 'root' ? el('button', { className: 'eye', title: n.lay.hide ? '显示' : '隐藏', innerHTML: ico(n.lay.hide ? 'eyeoff' : 'eye'),
+    n.id !== 'root' ? el('button', { className: 'eye', title: n.lay.hide ? i18n('显示') : i18n('隐藏'), innerHTML: ico(n.lay.hide ? 'eyeoff' : 'eye'),
       onclick: (e) => { e.stopPropagation(); n.lay.hide = !n.lay.hide; commit(); } }) : null);
   row.dataset.id = n.id;
   row.onclick = () => select(n.id);
@@ -1820,24 +2203,29 @@ function renderSide() {
   const body = $('#sideBody'), keepScroll = body.dataset.tab === tab ? body.scrollTop : 0;
   body.replaceChildren(); body.dataset.tab = tab;
   const put = (...xs) => body.append(...xs.flat().filter(x => x != null));
-  const pageChange = (spec, live) => { save(); applyPage(); if (spec.render) { iconMemo.clear(); renderSoon(); } if (!live) renderSide(); };
+  const pageChange = (spec, live) => { if (spec.reload) return switchLang(page.lang); save(); applyPage(); if (spec.render) { iconMemo.clear(); renderSoon(); } if (!live) renderSide(); };
 
   if (tab === 'page') {
     const main = findRole('main');
-    put(el('h5', { textContent: '布局模板' }),
-      el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: n, onclick: () => {
+    put(el('h5', { textContent: i18n('布局模板') }),
+      el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: i18n(n), onclick: () => {
         const host = findRole('main') || root; host.kids = PRESETS[n](); selId = null; commit();
       } }))),
-      el('p', { className: 'hint', textContent: '套用模板只替换「主体」容器里的模块，顶栏、背景和配色不变。' }));
-    if (main) put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: '调整主体的宽度和间距 ›', onclick: () => select(main.id) })));
+      el('p', { className: 'hint', textContent: i18n('套用模板只替换「主体」容器里的模块，顶栏、背景和配色不变。') }));
+    if (main) put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('调整主体的宽度和间距 ›'), onclick: () => select(main.id) })));
     for (const [g, fs] of PAGE_FIELDS) {
       put(el('h5', { textContent: g }));
       for (const s of fs) if (!s.when || s.when(page)) put(field(s, page, pageChange));
-      if (g === '背景' && page.bgType === 'image') {
+      if (g === i18n('窄屏')) put(el('p', { className: 'hint', textContent: i18n('页面宽度小于这个值时（分屏、小窗口），勾了「窄屏时竖排」的容器会把里面的模块排成一列。') }),
+        el('div', { className: 'btns pv' }, el('button', { className: 'b' + (pvNarrow ? ' on' : ''), textContent: pvNarrow ? i18n('退出窄屏预览') : i18n('窄屏预览'), onclick: () => {
+          pvNarrow = !pvNarrow; document.documentElement.classList.toggle('pv-narrow', pvNarrow); setTimeout(checkNarrow, 50); renderSide();
+        } })));
+      if (g === i18n('自定义 CSS')) put(el('p', { className: 'hint', textContent: i18n('每个模块都带 data-type（类型）和 data-id；也可以在模块的「外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。') }));
+      if (g === i18n('背景') && page.bgType === 'image') {
         put(el('div', { className: 'btns' },
-          el('button', { className: 'b', textContent: bgImage ? '更换图片' : '选择图片…', onclick: pickImage }),
-          bgImage ? el('button', { className: 'b danger', textContent: '移除图片', onclick: () => { bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide(); } }) : null));
-        if (!bgImage) put(el('p', { className: 'hint', textContent: '图片只存在这台电脑上，不会上传。' }));
+          el('button', { className: 'b', textContent: bgImage ? i18n('更换图片') : i18n('选择图片…'), onclick: pickImage }),
+          bgImage ? el('button', { className: 'b danger', textContent: i18n('移除图片'), onclick: () => { bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide(); } }) : null));
+        if (!bgImage) put(el('p', { className: 'hint', textContent: i18n('图片只存在这台电脑上，不会上传。') }));
       }
     }
   }
@@ -1847,27 +2235,35 @@ function renderSide() {
     const n = S?.n, par = S?.p;
     // 添加模块
     put(el('div', { className: 'addbar' },
-      el('button', { className: 'b' + (addOpen ? ' on' : ''), onclick: () => { addOpen = !addOpen; renderSide(); } }, icoEl('plus'), '添加模块'),
-      el('small', { textContent: !n ? '加到「主体」末尾' : n.kids ? `加到「${nodeName(n)}」里面` : `加到「${nodeName(n)}」后面` })));
-    if (addOpen) put(el('div', { className: 'typegrid' }, Object.entries(TYPES).map(([k, t]) => el('button', { className: 'b', onclick: () => addNode(k) }, typeIco(k), el('span', { className: 'tn', textContent: t.name }), el('small', { textContent: t.desc })))));
+      el('button', { className: 'b' + (addOpen ? ' on' : ''), onclick: () => { addOpen = !addOpen; renderSide(); } }, icoEl('plus'), i18n('添加模块')),
+      el('small', { textContent: !n ? i18n('加到「主体」末尾') : n.kids ? i18nf("加到「{0}」里面", nodeName(n)) : i18nf("加到「{0}」后面", nodeName(n)) })));
+    if (addOpen) put(el('div', { className: 'typegrid' }, Object.entries(TYPES).map(([k, t]) => el('button', { className: 'b', onclick: () => addNode(k) }, typeIco(k), el('span', { className: 'tn', textContent: t.name }), el('small', { textContent: t.desc })))),
+      myTpl.length ? el('h5', { textContent: i18n('我的模板') }) : null,
+      myTpl.length ? el('div', { className: 'tpl-list' }, myTpl.map(x => el('div', { className: 'tpl', title: i18n('点击插入'), onclick: () => useTpl(x) }, typeIco(x.node.type),
+        el('span', { className: 'nm', textContent: x.name }), el('small', { textContent: new Date(x.at).toLocaleDateString(LOCALE) }),
+        el('button', { className: 'mini', title: i18n('删除模板'), innerHTML: ico('trash'), onclick: (e) => { e.stopPropagation(); delTpl(x.id); } })))) : null,
+      el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('从文件导入模块…'), onclick: importNode })));
     // 结构树
-    put(el('h5', { textContent: '结构' }), el('ul', { className: 'tree' }, treeEl(root, null)),
-      !n ? el('p', { className: 'hint', textContent: '点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。' }) : null);
+    put(el('h5', { textContent: i18n('结构') }), el('ul', { className: 'tree' }, treeEl(root, null)),
+      !n ? el('p', { className: 'hint', textContent: i18n('点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。') }) : null);
     if (n) {
       const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
       const T = TYPES[n.type];
       put(el('div', { className: 'selhead' }, typeIco(n.type), el('strong', { textContent: nodeName(n) }),
-        par ? el('button', { className: 'mini', title: '选中外层容器', innerHTML: ico('up'), onclick: () => select(par.id) }) : null,
-        n.id !== 'root' ? el('button', { className: 'mini', title: '上移', innerHTML: ico('arrowup'), onclick: () => moveBy(n.id, -1) }) : null,
-        n.id !== 'root' ? el('button', { className: 'mini', title: '下移', innerHTML: ico('arrowdown'), onclick: () => moveBy(n.id, 1) }) : null,
-        n.id !== 'root' ? el('button', { className: 'mini', title: '包进一个新容器', innerHTML: ico('wrap'), onclick: () => wrapInBox(n.id) }) : null,
-        n.kids && n.id !== 'root' ? el('button', { className: 'mini', title: '拆开容器（保留里面的模块）', innerHTML: ico('unwrap'), onclick: () => unwrap(n.id) }) : null,
-        n.id !== 'root' ? el('button', { className: 'mini', title: '复制', innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
-        n.id !== 'root' ? el('button', { className: 'mini danger', title: '删除', innerHTML: ico('trash'), onclick: () => remove(n.id) }) : null));
+        par ? el('button', { className: 'mini', title: i18n('选中外层容器'), innerHTML: ico('up'), onclick: () => select(par.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: i18n('上移'), innerHTML: ico('arrowup'), onclick: () => moveBy(n.id, -1) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: i18n('下移'), innerHTML: ico('arrowdown'), onclick: () => moveBy(n.id, 1) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: i18n('包进一个新容器'), innerHTML: ico('wrap'), onclick: () => wrapInBox(n.id) }) : null,
+        n.kids && n.id !== 'root' ? el('button', { className: 'mini', title: i18n('拆开容器（保留里面的模块）'), innerHTML: ico('unwrap'), onclick: () => unwrap(n.id) }) : null,
+        el('button', { className: 'mini', title: i18n('存为我的模板'), innerHTML: ico('star'), onclick: () => saveTpl(n) }),
+        el('button', { className: 'mini', title: i18n('导出成文件'), innerHTML: ico('download'), onclick: () => exportNode(n) }),
+        n.id !== 'root' ? el('button', { className: 'mini', title: i18n('复制'), innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini danger', title: i18n('删除'), innerHTML: ico('trash'), onclick: () => remove(n.id) }) : null));
       const content = [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
-      if (content.length && n.id !== 'root') put(el('h5', { textContent: '内容' }), content.map(s => field(s, n, ch)));
-      if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? '更换头像' : '选择图片…', onclick: pickAvatar })));
-      if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? '「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。' : n.source === 'bookmarks' ? '在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。' : '「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。' }));
+      if (content.length && n.id !== 'root') put(el('h5', { textContent: i18n('内容') }), content.map(s => field(s, n, ch)));
+      if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
+      if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
+      if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。') }));
       for (const s of layFields(n, par)) put(s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
       put(blockColorFields(n, ch));
     }
@@ -1876,41 +2272,41 @@ function renderSide() {
   if (tab === 'colors') {
     page.colors = page.colors || {};
     const cch = (spec, live) => { save(); applyPage(); if (!live) renderSide(); };
-    put(el('p', { className: 'hint', style: { marginTop: '14px' }, textContent: '这里改的是整页的颜色。显示「默认」的项跟随上面的配色方案；单个模块或容器还可以在「结构」里另外设置自己的颜色。' }),
-      el('h5', { textContent: '强调色' }), field({ k: 'accent', label: '强调色', t: 'color', swatches: SWATCHES }, page, cch));
+    put(el('p', { className: 'hint', style: { marginTop: '14px' }, textContent: i18n('这里改的是整页的颜色。显示「默认」的项跟随上面的配色方案；单个模块或容器还可以在「结构」里另外设置自己的颜色。') }),
+      el('h5', { textContent: i18n('强调色') }), field({ k: 'accent', label: i18n('强调色'), t: 'color', swatches: SWATCHES }, page, cch));
     for (const [g, keys] of CV_GROUPS) {
       put(el('h5', { textContent: g }), keys.map(k => field({ k, label: CV[k][0], t: 'cvar' }, page.colors, cch)));
     }
     let armed = false;
-    const reset = el('button', { className: 'b danger', textContent: '所有颜色恢复默认', onclick: () => {
-      if (!armed) { armed = true; reset.textContent = '再点一次确认'; setTimeout(() => { armed = false; reset.textContent = '所有颜色恢复默认'; }, 3000); return; }
+    const reset = el('button', { className: 'b danger', textContent: i18n('所有颜色恢复默认'), onclick: () => {
+      if (!armed) { armed = true; reset.textContent = i18n('再点一次确认'); setTimeout(() => { armed = false; reset.textContent = i18n('所有颜色恢复默认'); }, 3000); return; }
       page.colors = {}; walk(root, n => { n.colors = {}; }); commit();
     } });
-    put(el('h5', { textContent: '重置' }), el('div', { className: 'btns' }, reset));
+    put(el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset));
   }
 
   if (tab === 'more') {
     let armed = false;
-    const reset = el('button', { className: 'b danger', textContent: '恢复默认', onclick: () => {
-      if (!armed) { armed = true; reset.textContent = '再点一次确认'; setTimeout(() => { armed = false; reset.textContent = '恢复默认'; }, 3000); return; }
+    const reset = el('button', { className: 'b danger', textContent: i18n('恢复默认'), onclick: () => {
+      if (!armed) { armed = true; reset.textContent = i18n('再点一次确认'); setTimeout(() => { armed = false; reset.textContent = i18n('恢复默认'); }, 3000); return; }
       page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
       chrome.storage.local.remove('bgImage'); save(); render(); renderSide();
     } });
     put(
-      el('h5', { textContent: '备份与迁移' }),
+      el('h5', { textContent: i18n('备份与迁移') }),
       el('div', { className: 'btns' },
-        el('button', { className: 'b', textContent: '导出配置', onclick: exportCfg }),
-        el('button', { className: 'b', textContent: '导入配置…', onclick: importCfg })),
-      el('p', { className: 'hint', textContent: '导出的文件包含布局、配色、便签、待办和背景图，可以在别的电脑上导入。' }),
-      el('h5', { textContent: '同步' }),
-      field({ k: 'sync', label: '跟随账号同步', t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
-      el('p', { className: 'hint', textContent: '打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。' + (syncErr ? '　上次同步失败：' + syncErr : '') }),
-      el('h5', { textContent: '重置' }), el('div', { className: 'btns' }, reset),
-      el('h5', { textContent: '关于' }),
+        el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
+        el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg })),
+      el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办和背景图，可以在别的电脑上导入。') }),
+      el('h5', { textContent: i18n('同步') }),
+      field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
+      el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') + (syncErr ? i18n('　上次同步失败：') + syncErr : '') }),
+      el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset),
+      el('h5', { textContent: i18n('关于') }),
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
-        el('strong', { textContent: 'Homebase' }), el('small', { textContent: `版本 ${chrome.runtime.getManifest?.().version || ''} · 点工具栏上的图标可以把当前网页加到主页` }))),
-      el('h5', { textContent: '快捷键' }),
-      el('p', { className: 'hint', textContent: '/ ：跳到搜索框　　⌘Z / ⇧⌘Z：撤销 / 重做（编辑时）　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全' }));
+        el('strong', { textContent: 'Homebase' }), el('small', { textContent: i18nf("版本 {0} · 点工具栏上的图标可以把当前网页加到主页", chrome.runtime.getManifest?.().version || '') }))),
+      el('h5', { textContent: i18n('快捷键') }),
+      el('p', { className: 'hint', textContent: i18n('/ ：跳到搜索框　　⌘Z / ⇧⌘Z：撤销 / 重做（编辑时）　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全') }));
   }
 }
 const TAB_ICON = { page: 'layout', block: 'blocks', colors: 'palette', more: 'more' };
@@ -1949,12 +2345,12 @@ function pickImage() {
     shrinkImage(file, screen.width * dpr, screen.height * dpr).then(url => {
       bgImage = url; page.bgType = 'image'; chrome.storage.local.set({ bgImage }); save(); applyPage(); renderSide();
       const after = Math.round(url.length * 0.75);
-      if (after < file.size * 0.9) toast(`背景图已压缩：${kb(file.size)} → ${kb(after)}`);
+      if (after < file.size * 0.9) toast(i18nf("背景图已压缩：{0} → {1}", kb(file.size), kb(after)));
     });
   });
 }
 function exportCfg() {
-  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 4, page, root, bgImage }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 4, page, root, bgImage, myTpl }, null, 1)], { type: 'application/json' });
   const a = el('a', { href: URL.createObjectURL(blob), download: 'homebase-config.json' });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1962,12 +2358,13 @@ function importCfg() {
   pickFile('application/json,.json', async (file) => {
     try {
       const d = JSON.parse(await file.text());
-      if (!adoptLayout(d)) throw new Error('不是 Homebase 的配置文件');
+      if (!adoptLayout(d)) throw new Error(i18n('不是 Homebase 的配置文件'));
       bgImage = d.bgImage || '';
       bgImage ? chrome.storage.local.set({ bgImage }) : chrome.storage.local.remove('bgImage');
+      if (Array.isArray(d.myTpl)) { myTpl = d.myTpl; chrome.storage.local.set({ myTpl }); }
       selId = null; commit();
     } catch (err) {
-      $('#sideBody').prepend(el('p', { className: 'hint', style: { color: '#d93025' }, textContent: '导入失败：' + err.message }));
+      $('#sideBody').prepend(el('p', { className: 'hint', style: { color: '#d93025' }, textContent: i18n('导入失败：') + err.message }));
     }
   });
 }
@@ -1986,6 +2383,7 @@ function swapSide() { const sb = $('#sideBody'); sb.classList.remove('swap'); vo
 
 /* ================= 编辑模式开关 ================= */
 function setEditing(on) {
+  if (!on && pvNarrow) { pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); setTimeout(checkNarrow, 50); }
   editing = on;
   document.body.classList.toggle('editing', on);
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
@@ -2038,7 +2436,13 @@ window.addEventListener('click', (e) => {
 
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage']).then(async ({ layout, bgImage: img, cfg, avatarImage: av }) => {
+function switchLang(l) {
+  try { localStorage.setItem('hbLang', l || 'auto'); } catch (_) {}
+  flushSave();
+  setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
+}
+window.hbTranslateDom?.(document.body);
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
@@ -2058,6 +2462,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage']).then(async
     else if (has(layout) && (!remote || remote.savedAt < (layout.savedAt || 0))) setTimeout(pushSync, 3000);
   }
   avatarImage = av || '';
+  myTpl = Array.isArray(tp) ? tp : [];
   const fresh = !has(layout) && !cfg;
   if (has(layout) && adoptLayout(layout)) {
     savedAt = layout.savedAt || 0;
@@ -2079,6 +2484,9 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage']).then(async
   }
   bgImage = img || '';
   lastSnap = snap(); updateUndoBtns();
+  // 另一台电脑上改了界面语言，同步过来后跟着换
+  let cur = 'auto'; try { cur = localStorage.getItem('hbLang') || 'auto'; } catch (_) {}
+  if ((page.lang || 'auto') !== cur) { try { localStorage.setItem('hbLang', page.lang || 'auto'); } catch (_) {} if (!sessionStorage.hbLangReload) { sessionStorage.hbLangReload = 1; return location.reload(); } }
   await loadIconStore().catch(() => {});
   render();
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname); setTimeout(() => setEditing(true), 150); }

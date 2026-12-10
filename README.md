@@ -11,7 +11,9 @@
 ## Features
 
 - **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z.
-- **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, weather, countdown, logo and free text, plus the bookmark bar, links, the Google apps menu and your avatar. Layout presets get you started.
+- **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, focus of the day, weather, calendar, news (RSS / Atom), quotes, world clock, countdown, logo and free text, plus the bookmark bar, links, the Google apps menu and your avatar.
+- **Tabs, templates and custom CSS.** Put several pages of modules in a tabs container. Save any container as a template or export it to a file. Style anything with your own CSS.
+- **English and Chinese.** The interface follows your browser language, or pick one in Edit → Page → Other. Layout presets get you started.
 - **Everything is a module, laid out like a web page.** Containers arrange their children as a row, a column or a grid. Every module has its own position (in flow, sticky, absolute or fixed), size, margin and padding. A layer tree in the editor lets you nest, reorder and hide modules.
 - **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type, plus your recent searches taken from Chrome history. Hiding an entry never deletes your Chrome history.
 - **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
@@ -50,6 +52,7 @@ The zip is written to `dist/homebase-<version>.zip`.
 | `activeTab` | Let the toolbar popup read the current page's title and URL when you click it |
 | Search suggestion hosts | Typing suggestions from the search engine you choose |
 | `open-meteo.com` | Weather module |
+| Optional: any site (`https://*/*`) | Asked for per site, only when you add an RSS feed to the news module |
 
 Everything stays in your browser. See [PRIVACY.md](PRIVACY.md).
 
@@ -59,9 +62,14 @@ Everything stays in your browser. See [PRIVACY.md](PRIVACY.md).
 extension/   the extension itself (load this folder in Chrome)
   index.html, app.js, style.css, boot.js   new tab page
   popup.html, popup.js, popup.css          toolbar popup
+  i18n.js, i18n-en.js                      interface language; English strings keyed by the Chinese text
+  _locales/                                extension name and description per language
   icons/                                   extension icons
 scripts/     packaging
+store/       Chrome Web Store listing copy and screenshots
 ```
+
+To translate the interface into another language, add a file like `i18n-en.js` that maps each Chinese string to its translation, and load it in `index.html` and `popup.html`.
 
 No build step and no dependencies: plain HTML, CSS and JavaScript.
 
@@ -76,7 +84,9 @@ No build step and no dependencies: plain HTML, CSS and JavaScript.
 Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展。
 
 - 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做。
-- 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、天气、倒计时、标志、文字，以及书签栏、链接、Google 应用菜单、头像。
+- 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、今日专注、天气、日历、新闻（RSS / Atom）、名言、世界时钟、倒计时、标志、文字，以及书签栏、链接、Google 应用菜单、头像。
+- 分页、模板和自定义 CSS：分页容器里可以放好几页模块；任何容器都能存成模板或导出成文件；还能写自己的 CSS。
+- 中英双语：界面跟随浏览器语言，也可以在「编辑 › 页面 › 其他」里切换。
 - 所有东西都是模块，布局像网页：容器可以横排、竖排或网格排列子模块；每个模块都能设定位（跟随 / 吸顶 / 绝对 / 固定）、尺寸、外边距和内边距。编辑器里的「结构」树可以嵌套、排序、隐藏模块。
 - 搜索框可以切换搜索引擎，有打字联想和最近搜索（从 Chrome 浏览记录里读取；删除只是隐藏，不会动你的浏览记录）。
 - 完整的书签栏和下拉菜单，放不下的收进「»」。

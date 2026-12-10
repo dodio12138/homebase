@@ -1,0 +1,101 @@
+# Chrome Web Store listing
+
+Copy and answers for the store's submission form. Screenshots are in `store/screenshots/` (1280×800).
+
+## Basics
+
+- **Name:** Homebase
+- **Category:** Productivity
+- **Languages:** English, Chinese (Simplified)
+
+## Short description (≤ 132 characters)
+
+**English**
+
+> A new tab page you edit visually: nest modules in rows, columns and grids, restyle every color, add sites from the toolbar.
+
+**中文**
+
+> 可视化编辑的新标签页：模块横排、竖排、网格随意嵌套，颜色随心改，工具栏一键把网页加到主页。
+
+## Detailed description
+
+**English**
+
+Homebase replaces the new tab page with one you build yourself, right on the page.
+
+Everything is a module, laid out like a web page:
+• Containers arrange their modules as a row, a column or a grid, and can be nested.
+• Every module has its own position (in flow, sticky, absolute or fixed), size, margin and padding.
+• Tabs let you keep several pages of modules and switch between them.
+• A layer tree shows the whole page, so you can drag to reorder, nest and hide.
+• Narrow windows stack modules into one column automatically.
+
+Modules:
+Clock, search box (history and suggestions), site shortcuts, bookmark folders, bookmark cards, bookmarks bar, notes, to-do list, focus of the day, weather, calendar, news (RSS / Atom), quotes, world clock, countdown, text, links, the Google apps menu and your avatar.
+
+Make it yours:
+• Themes, a tint color, fonts, corner radius, frosted cards, background colors, gradients or your own image.
+• Every color can be changed for the whole page or for a single module.
+• Custom CSS for anything else.
+• Save any container as a template, or export it as a file to share.
+• Undo and redo, export and import, and optional sync through your Chrome account.
+
+Private by design:
+No account, no ads, no tracking, no analytics. Your layout stays in Chrome's storage. News feeds are fetched only from sites you allow. Open source under the MIT license.
+
+**中文**
+
+Homebase 把新标签页换成你自己搭的主页，直接在页面上编辑。
+
+所有东西都是模块，布局像网页：
+• 容器可以把模块横排、竖排或排成网格，还能一层套一层。
+• 每个模块都能单独设定位（跟随、吸顶、绝对、固定）、尺寸、外边距和内边距。
+• 分页：放好几页内容，点标签切换。
+• 结构树显示整页，拖动就能排序、嵌套、隐藏。
+• 窗口变窄时，模块自动排成一列。
+
+模块：
+时钟、搜索框（历史和联想）、网站图标、书签文件夹、书签卡片、书签栏、便签、待办、今日专注、天气、日历、新闻（RSS / Atom）、名言、世界时钟、倒计时、文字、链接、Google 应用菜单和头像。
+
+随你打扮：
+• 主题色、字体、圆角、毛玻璃卡片、纯色 / 渐变 / 自己的图片做背景。
+• 每种颜色都能整页改，也能只改一个模块。
+• 还可以写自定义 CSS。
+• 任何容器都能存成模板，或导出成文件分享。
+• 撤销重做、导出导入，可选通过 Chrome 账号同步。
+
+隐私：
+不用注册、没有广告、不追踪、不统计。布局只存在 Chrome 的存储里；新闻只从你允许的网站读取。开源，MIT 许可证。
+
+## Single purpose
+
+Replaces the new tab page with a customizable start page.
+
+## Permission justifications
+
+| Permission | Why it is needed |
+|---|---|
+| `bookmarks` | Show the bookmarks bar, bookmark folders and bookmark cards, and let the user edit a bookmark folder that backs a shortcuts module. |
+| `favicon` | Show site icons for shortcuts and bookmarks from Chrome's own favicon cache. |
+| `storage`, `unlimitedStorage` | Save the layout, notes, to-dos and the background image on this computer; optional sync of the layout through the user's Chrome account. |
+| `topSites` | Fill the shortcuts module with the user's most visited sites on first run and in the "Most visited" mode. |
+| `history` | Offer recent searches from the user's browsing history in the search box. |
+| `activeTab` | The toolbar popup reads the current tab's title and URL so the user can add it to the start page. |
+| Host permissions (Google, Bing, Baidu, DuckDuckGo suggest APIs) | Search suggestions while typing, from the engine the user picked. |
+| Host permissions (open-meteo.com) | Weather module. Only the city name the user entered is sent. |
+| Optional host permissions (`https://*/*`, `http://*/*`) | Requested at runtime, per site, only when the user adds an RSS feed and clicks "Allow". Used solely to download that feed. |
+
+## Data usage (privacy practices form)
+
+- Does not collect or transmit personal data. Nothing is sent to the developer.
+- Network requests go only to: the search-suggestion service the user picked, open-meteo.com for weather, and RSS feed URLs the user entered.
+- Privacy policy: see `PRIVACY.md` in the repository.
+
+## Release checklist
+
+1. `scripts/package.sh` → `dist/homebase-<version>.zip`.
+2. Upload the zip in the Chrome Web Store developer dashboard.
+3. Paste the descriptions above for both languages; upload `store/screenshots/*.png`.
+4. Fill in permission justifications and data usage from the tables above.
+5. The same zip also works for Microsoft Edge Add-ons.
