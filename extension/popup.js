@@ -4,7 +4,9 @@ const norm = (u) => { try { const x = new URL(u); x.hash = ''; return x.href.rep
 $('#ver').textContent = 'v' + chrome.runtime.getManifest().version;
 
 let layout = null, tab = null;
-const target = () => layout?.blocks?.find(b => b.type === 'shortcuts' && (b.source || 'list') === 'list');
+// v4 布局是一棵模块树（root.kids…），旧版是 blocks 数组
+function allNodes(L) { const out = []; const w = (n) => { out.push(n); (n.kids || []).forEach(w); }; if (L?.root) w(L.root); else (L?.blocks || []).forEach(b => out.push(b)); return out; }
+const target = () => allNodes(layout).find(b => b.type === 'shortcuts' && (b.source || 'list') === 'list');
 const indexOf = () => (target()?.links || []).findIndex(l => norm(l.url) === norm(tab.url));
 
 function paint() {
@@ -13,7 +15,7 @@ function paint() {
   if (!target()) {
     btn.disabled = true; btn.querySelector('span').textContent = '添加到主页';
     note.hidden = false;
-    note.textContent = layout ? '主页上还没有「快捷方式」模块：编辑布局 → 模块 → 添加「网站图标」。' : '先打开一次新标签页，再来添加。';
+    note.textContent = layout ? '主页上还没有「快捷方式」模块：编辑布局 → 结构 → 添加模块 →「网站图标」。' : '先打开一次新标签页，再来添加。';
     return;
   }
   btn.disabled = false;

@@ -1,4 +1,4 @@
-/* 我的主页 v2 —— 可视化编辑的新标签页 */
+/* Homebase v4 —— 可视化编辑的新标签页：整页是一棵模块树 */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BM = chrome.bookmarks;
@@ -120,23 +120,37 @@ const ICONS = {
   cards: '<path d="M7 4h10a1.5 1.5 0 0 1 1.5 1.5V20l-6.5-4-6.5 4V5.5A1.5 1.5 0 0 1 7 4z"/>',
   logo: '<path d="M4 18 9 6l5 12M6 14h6M16 9.5h4M16 13.5h4M16 17.5h4"/>',
   text: '<path d="M5 6.5V5h14v1.5M12 5v14M9.5 19h5"/>',
+  move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+  up: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v4"/>',
+  arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  arrowdown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  wrap: '<rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke-dasharray="3 2.5"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  unwrap: '<path d="M3.5 8V6.5a3 3 0 0 1 3-3H8M16 3.5h1.5a3 3 0 0 1 3 3V8M20.5 16v1.5a3 3 0 0 1-3 3H16M8 20.5H6.5a3 3 0 0 1-3-3V16"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M4 4l16 16M9.9 5.7A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.6M6.4 7.3A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5c1.5 0 2.9-.4 4.1-1"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
+  apps9: '<circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/>',
+  user: '<circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.3 3.6-5 6.5-5s5.3 1.7 6.5 5"/>',
+  boxes: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><rect x="6.5" y="7" width="5" height="10" rx="1.2"/><rect x="13.5" y="7" width="4" height="4" rx="1.2"/><rect x="13.5" y="13" width="4" height="4" rx="1.2"/>',
+  bookmark: '<path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
 };
 const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const icoEl = (n, cls = '') => el('span', { className: cls, innerHTML: ico(n) });
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
 const DEFAULT_PAGE = {
-  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, width: 880, top: 12, gap: 28, glass: false,
+  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false,
   bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
   hideFab: false, title: '新标签页',
-  topbar: { show: true, bookmarks: true, gmail: true, images: true, apps: true, avatar: true, avatarType: 'letter', avatarUrl: '', letter: '' },
 };
 const PERSON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.3 3.6-5 6.5-5s5.3 1.7 6.5 5"/></svg>';
-const avatarSrc = () => { const t = page.topbar; return t.avatarType === 'custom' ? avatarImage : t.avatarType === 'url' ? (t.avatarUrl || '').trim() : ''; };
-const avatarFace = () => { const l = (page.topbar.letter || '').trim().slice(0, 1); return l ? el('span', { textContent: l }) : el('span', { className: 'person', innerHTML: PERSON_SVG }); };
+const avatarSrc = (n) => !n ? '' : n.avatarType === 'custom' ? avatarImage : n.avatarType === 'url' ? (n.avatarUrl || '').trim() : '';
+const avatarFace = (n) => { const l = (n?.letter || '').trim().slice(0, 1); return l ? el('span', { textContent: l }) : el('span', { className: 'person', innerHTML: PERSON_SVG }); };
+const firstAvatar = () => { let a = null; walk(root, n => { if (!a && n.type === 'avatar') a = n; }); return a; };
 const GP = 'https://www.gstatic.com/images/branding/product/2x/';
 /* Google 应用：用官方图标（这些网站自己的 /favicon.ico 有的返回网页、有的 404，文档/表格/幻灯片还都是同一个图标） */
 const GOOGLE_APPS = [
@@ -148,7 +162,7 @@ const GOOGLE_APPS = [
   ['新闻', 'https://news.google.com/', GP + 'google_news_48dp.png'], ['Play', 'https://play.google.com/', GP + 'play_prism_48dp.png'], ['地球', 'https://earth.google.com/', GP + 'earth_48dp.png'],
 ];
 function appIcon(n, u, ic) {
-  const src = ic === 'avatar' ? (avatarSrc() || GP + 'avatar_square_blue_48dp.png')
+  const src = ic === 'avatar' ? (avatarSrc(firstAvatar()) || GP + 'avatar_square_blue_48dp.png')
     : ic === 'calendar' ? `https://ssl.gstatic.com/calendar/images/dynamiclogo_2020q4/calendar_${new Date().getDate()}_2x.png` : ic;
   const backup = ic === 'avatar' ? GP + 'avatar_square_blue_48dp.png' : ic === 'calendar' ? GP + 'calendar_2020q4_48dp.png' : '';
   const img = el('img', { src, alt: '', referrerPolicy: 'no-referrer', className: ic === 'avatar' ? 'round' : '' });
@@ -156,17 +170,27 @@ function appIcon(n, u, ic) {
   return img;
 }
 
-/* 每种模块的默认值和可调项 */
-const COMMON = [
-  { k: 'width', label: '宽度', t: 'seg', opts: [[4, '1/3'], [6, '1/2'], [8, '2/3'], [12, '整行']] },
-  { k: 'align', label: '对齐', t: 'seg', opts: [['left', '左'], ['center', '中'], ['right', '右']] },
-  { k: 'boxed', label: '卡片背景', t: 'toggle' },
-  { k: 'mt', label: '上方留白', t: 'range', min: 0, max: 160, unit: 'px' },
-];
+/* 每种模块的默认值和可调项
+   v4：页面是一棵模块树。容器（box）里放子模块，容器用 flex / grid 排列子模块；
+   每个模块的 lay 里是它在父容器里的定位、尺寸、间距（像网页的 CSS 盒模型）。 */
+const ALIGN_FIELD = { k: 'align', label: '内容对齐', t: 'seg', opts: [['left', '左'], ['center', '中'], ['right', '右']] };
+const LAY_DEF = {
+  // 在父容器里
+  pos: 'flow', anchor: 'tl', x: 0, y: 0, z: 0,
+  w: 'auto', h: 'auto', maxW: '', minH: '', span: 12, rspan: 1, grow: 0, self: 'auto',
+  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false,
+  // 作为容器
+  disp: 'flex', dir: 'col', wrap: false, justify: 'start', items: 'stretch', gap: 12, cgap: null, cols: 12,
+};
+/* 新建模块时的布局默认值 */
+const TYPE_LAY = {
+  note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
+  box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12 },
+};
 const TYPES = {
   clock: {
     name: '时钟', desc: '时间、日期、问候语',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, size: 64, hour24: true, seconds: false, showDate: true, greeting: true },
+    def: { align: 'center', size: 64, hour24: true, seconds: false, showDate: true, greeting: true },
     fields: [
       { k: 'size', label: '字号', t: 'range', min: 24, max: 160, unit: 'px' },
       { k: 'hour24', label: '24 小时制', t: 'toggle' },
@@ -177,7 +201,7 @@ const TYPES = {
   },
   search: {
     name: '搜索框', desc: '搜索或直接输入网址',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, engine: 'google', custom: '', maxWidth: 600, height: 50, placeholder: '搜索或输入网址', showEngine: true, engineIcon: true, history: true, histCount: 8, recentCount: 0, suggest: true, suggestSrc: 'auto' },
+    def: { align: 'center', engine: 'google', custom: '', maxWidth: 600, height: 50, placeholder: '搜索或输入网址', showEngine: true, engineIcon: true, history: true, histCount: 8, recentCount: 0, suggest: true, suggestSrc: 'auto' },
     fields: [
       { k: 'engine', label: '搜索引擎', t: 'select', opts: Object.entries(ENGINES).map(([k, v]) => [k, v[0]]) },
       { k: 'custom', label: '搜索网址', t: 'text', ph: 'https://example.com/?q=%s', when: b => b.engine === 'custom' },
@@ -195,7 +219,7 @@ const TYPES = {
   },
   shortcuts: {
     name: '网站图标', desc: '快捷方式、书签或最常访问',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, source: 'list', links: DEFAULT_LINKS, folder: '', title: '', sub: false, limit: 0, iconSize: 52, tileW: 96, cols: 0, style: 'card', names: true },
+    def: { align: 'center', source: 'list', links: DEFAULT_LINKS, folder: '', title: '', sub: false, limit: 0, iconSize: 52, tileW: 96, cols: 0, style: 'card', names: true },
     fields: [
       { k: 'source', label: '网站来源', t: 'seg', opts: [['list', '快捷方式'], ['bookmarks', '书签'], ['top', '最常访问']] },
       { k: 'folder', label: '书签文件夹', t: 'folder', when: b => b.source === 'bookmarks' },
@@ -211,14 +235,14 @@ const TYPES = {
   },
   folders: {
     name: '书签文件夹', desc: '一排按钮，点开看里面的链接',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, exclude: '' },
+    def: { align: 'center', exclude: '' },
     fields: [
       { k: 'exclude', label: '不显示', t: 'text', ph: '文件夹名，用逗号隔开' },
     ],
   },
   note: {
     name: '便签', desc: '随手记，自动保存',
-    def: { width: 6, align: 'left', boxed: true, mt: 0, title: '便签', text: '', rows: 6 },
+    def: { align: 'left', title: '便签', text: '', rows: 6 },
     fields: [
       { k: 'title', label: '标题', t: 'text' },
       { k: 'rows', label: '高度', t: 'range', min: 2, max: 30, unit: '行' },
@@ -226,7 +250,7 @@ const TYPES = {
   },
   weather: {
     name: '天气', desc: '当前天气和未来几天',
-    def: { width: 6, align: 'left', boxed: true, mt: 0, city: '', days: 4, unit: 'c', detail: true },
+    def: { align: 'left', city: '', days: 4, unit: 'c', detail: true },
     fields: [
       { k: 'city', label: '城市', t: 'text', ph: '例如：伦敦、上海、Tokyo' },
       { k: 'days', label: '预报天数', t: 'range', min: 0, max: 6, unit: ' 天', zero: '不显示' },
@@ -236,7 +260,7 @@ const TYPES = {
   },
   todo: {
     name: '待办', desc: '可以打勾的清单',
-    def: { width: 6, align: 'left', boxed: true, mt: 0, title: '待办', items: [], hideDone: false },
+    def: { align: 'left', title: '待办', items: [], hideDone: false },
     fields: [
       { k: 'title', label: '标题', t: 'text' },
       { k: 'hideDone', label: '隐藏已完成', t: 'toggle' },
@@ -244,7 +268,7 @@ const TYPES = {
   },
   countdown: {
     name: '倒计时', desc: '距离某天还有几天 / 已经几天',
-    def: { width: 4, align: 'center', boxed: true, mt: 0, title: '新年', date: `${new Date().getFullYear() + 1}-01-01`, size: 48 },
+    def: { align: 'center', title: '新年', date: `${new Date().getFullYear() + 1}-01-01`, size: 48 },
     fields: [
       { k: 'title', label: '名称', t: 'text' },
       { k: 'date', label: '日期', t: 'date' },
@@ -253,7 +277,7 @@ const TYPES = {
   },
   bmcards: {
     name: '书签卡片', desc: '把书签文件夹铺成卡片',
-    def: { width: 12, align: 'left', boxed: false, mt: 0, folders: [], cols: 3, limit: 8 },
+    def: { align: 'left', folders: [], cols: 3, limit: 8 },
     fields: [
       { k: 'folders', label: '文件夹', t: 'folders' },
       { k: 'cols', label: '每行卡片', t: 'range', min: 1, max: 6, unit: ' 张' },
@@ -262,7 +286,7 @@ const TYPES = {
   },
   logo: {
     name: 'Google 标志', desc: '搜索框上方的彩色标志',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, size: 88, tone: 'color', l1: '#4285F4', l2: '#EA4335', l3: '#FBBC05', l4: '#4285F4', l5: '#34A853', l6: '#EA4335', mono: '' },
+    def: { align: 'center', size: 88, tone: 'color', l1: '#4285F4', l2: '#EA4335', l3: '#FBBC05', l4: '#4285F4', l5: '#34A853', l6: '#EA4335', mono: '' },
     fields: [
       { k: 'size', label: '大小', t: 'range', min: 32, max: 160, unit: 'px' },
       { k: 'tone', label: '颜色', t: 'seg', opts: [['color', '彩色'], ['mono', '单色']] },
@@ -272,7 +296,7 @@ const TYPES = {
   },
   text: {
     name: '文字', desc: '一句话、标语或标题',
-    def: { width: 12, align: 'center', boxed: false, mt: 0, text: '今天也要加油', size: 20, weight: 400, color: '' },
+    def: { align: 'center', text: '今天也要加油', size: 20, weight: 400, color: '' },
     fields: [
       { k: 'text', label: '内容', t: 'textarea' },
       { k: 'size', label: '字号', t: 'range', min: 12, max: 96, unit: 'px' },
@@ -280,44 +304,143 @@ const TYPES = {
       { k: 'color', label: '颜色', t: 'color', clear: true },
     ],
   },
+  box: {
+    name: '容器', desc: '装其他模块，按行、列或网格排列', container: true,
+    def: { name: '' },
+    fields: [{ k: 'name', label: '名称', t: 'text', ph: '例如：顶栏、侧栏' }],
+  },
+  bmbar: {
+    name: '书签栏', desc: '书签栏上的文件夹和链接',
+    def: { align: 'left' },
+    fields: [],
+  },
+  link: {
+    name: '链接', desc: '一个文字链接或按钮',
+    def: { align: 'left', text: '链接', url: 'https://', look: 'text' },
+    fields: [
+      { k: 'text', label: '文字', t: 'text' },
+      { k: 'url', label: '网址', t: 'text', ph: 'https://' },
+      { k: 'look', label: '样式', t: 'seg', opts: [['text', '文字'], ['pill', '按钮'], ['icon', '图标 + 文字']] },
+    ],
+  },
+  apps: {
+    name: '应用菜单', desc: '九宫格按钮，点开是 Google 应用',
+    def: { align: 'left' },
+    fields: [],
+  },
+  avatar: {
+    name: '头像', desc: '圆形头像，点击打开账号页',
+    def: { align: 'left', avatarType: 'letter', avatarUrl: '', letter: '', href: 'https://myaccount.google.com/', size: 32 },
+    fields: [
+      { k: 'avatarType', label: '头像图片', t: 'seg', opts: [['url', '图片链接'], ['custom', '自己上传'], ['letter', '文字']] },
+      { k: 'avatarUrl', label: '图片链接', t: 'text', ph: 'https://…', when: b => b.avatarType === 'url' },
+      { k: 'letter', label: '头像文字', t: 'text', ph: '不填显示人像图标', when: b => b.avatarType === 'letter' },
+      { k: 'href', label: '点击打开', t: 'text', ph: 'https://' },
+      { k: 'size', label: '大小', t: 'range', min: 20, max: 72, unit: 'px' },
+    ],
+  },
 };
-const mk = (type, extra = {}) => ({ id: uid(), type, ...clone(TYPES[type].def), ...extra });
+/* ================= 模块树 ================= */
+/* 补全默认值；不认识的模块丢掉 */
+function norm(n) {
+  const T = TYPES[n?.type]; if (!T) return null;
+  const o = { ...clone(T.def), ...n, id: n.id || uid() };
+  o.lay = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}), ...(n.lay || {}) };
+  if (T.container) o.kids = (n.kids || []).map(norm).filter(Boolean); else delete o.kids;
+  return o;
+}
+const mk = (type, extra = {}, lay = {}) => norm({ type, ...extra, lay: { ...(TYPE_LAY[type] || {}), ...lay } });
+const box = (name, lay, kids, extra = {}) => norm({ type: 'box', name, ...extra, lay: { ...TYPE_LAY.box, ...lay }, kids });
+function walk(n, fn, par = null) { fn(n, par); (n.kids || []).forEach(k => walk(k, fn, n)); }
+function locate(id, from) { let r = null; walk(from || root, (n, p) => { if (!r && n.id === id) r = { n, p, i: p ? p.kids.indexOf(n) : -1 }; }); return r; }
+function findRole(role) { let r = null; walk(root, n => { if (!r && n.role === role) r = n; }); return r; }
+function contains(a, id) { let f = false; walk(a, n => { if (n.id === id) f = true; }); return f; }
+function reId(n) { walk(n, x => { x.id = uid(); delete x.role; }); return n; }
+const nodeName = (n) => n.id === 'root' ? '页面' : (n.name || (n.type === 'link' ? n.text : '') || TYPES[n.type].name);
 
+/* 旧版（v3 及以前）的模块 → 新的节点 */
+function fromOld(b) {
+  if (!TYPES[b?.type]) return null;
+  const { width = 12, mt = 0, boxed = false, ...rest } = b;
+  return norm({ ...rest, lay: { ...(TYPE_LAY[b.type] || {}), span: width, m: [mt, 0, 0, 0], card: !!boxed } });
+}
+function headerBox(tb = {}) {
+  const t = { bookmarks: true, gmail: true, images: true, apps: true, avatar: true, avatarType: 'letter', avatarUrl: '', letter: '', ...tb };
+  if (t.avatarType === 'google') t.avatarType = 'url';
+  const right = [];
+  if (t.gmail) right.push(mk('link', { text: 'Gmail', url: 'https://mail.google.com/mail/' }));
+  if (t.images) right.push(mk('link', { text: '图片', url: 'https://www.google.com/imghp' }));
+  if (t.apps) right.push(mk('apps'));
+  if (t.avatar) right.push(mk('avatar', { avatarType: t.avatarType, avatarUrl: t.avatarUrl || '', letter: t.letter || '' }));
+  const kids = [];
+  if (t.bookmarks) kids.push(mk('bmbar', {}, { w: 'fill', grow: 1 }));
+  kids.push(box('右侧', { dir: 'row', wrap: false, items: 'center', gap: 4, m: [0, 0, 0, 'auto'] }, right));
+  return box('顶栏', { pos: 'sticky', y: 0, z: 20, dir: 'row', wrap: false, items: 'center', justify: 'start', gap: 16, p: [6, 14, 6, 14], frost: true }, kids, { role: 'header' });
+}
+function mainBox(kids, o = {}) {
+  return box('主体', { disp: 'grid', cols: 12, gap: o.gap ?? 28, cgap: 20, items: 'start', maxW: o.maxW || '880px', center: true, p: [o.top ?? 50, 24, 90, 24] }, kids, { role: 'main' });
+}
+const rootBox = (kids) => norm({ id: 'root', type: 'box', name: '页面', role: 'root', lay: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 0, minH: '100vh' }, kids });
+
+/* 布局模板：只替换「主体」里的模块，顶栏保留 */
+const P = (type, extra = {}) => fromOld({ type, ...clone(TYPES[type].def), ...extra });
 const PRESETS = {
   'Chrome 风格': () => [
-    mk('logo', { mt: 30 }),
-    mk('search', { maxWidth: 584, height: 46, showEngine: false, placeholder: '在 Google 中搜索，或输入网址' }),
-    mk('shortcuts', { style: 'circle', iconSize: 48, tileW: 112, cols: 5, mt: 8 }),
+    P('logo', { mt: 30 }),
+    P('search', { maxWidth: 584, height: 46, showEngine: false, placeholder: '在 Google 中搜索，或输入网址' }),
+    P('shortcuts', { style: 'circle', iconSize: 48, tileW: 112, cols: 5, mt: 8 }),
   ],
-  '居中经典': () => [mk('clock'), mk('search'), mk('shortcuts'), mk('folders')],
-  '极简': () => [mk('clock', { size: 96, mt: 60 }), mk('search', { maxWidth: 520 })],
+  '居中经典': () => [P('clock'), P('search'), P('shortcuts'), P('folders')],
+  '极简': () => [P('clock', { size: 96, mt: 60 }), P('search', { maxWidth: 520 })],
   '左右分栏': () => [
-    mk('clock', { width: 6, align: 'left', size: 56 }),
-    mk('search', { width: 6, align: 'right', mt: 24, maxWidth: 420 }),
-    mk('shortcuts', { width: 8, align: 'left', boxed: true, title: '快捷方式' }),
-    mk('note', { width: 4 }),
-    mk('folders', { align: 'left' }),
+    P('clock', { width: 6, align: 'left', size: 56 }),
+    P('search', { width: 6, align: 'right', mt: 24, maxWidth: 420 }),
+    P('shortcuts', { width: 8, align: 'left', boxed: true, title: '快捷方式' }),
+    P('note', { width: 4, boxed: true }),
+    P('folders', { align: 'left' }),
   ],
   '卡片仪表盘': () => [
-    mk('text', { text: '你好', size: 30, weight: 600, align: 'left', width: 8 }),
-    mk('clock', { width: 4, align: 'right', size: 32, greeting: false }),
-    mk('search', { maxWidth: 1000 }),
-    mk('shortcuts', { width: 8, boxed: true, align: 'left', title: '快捷方式', iconSize: 44, tileW: 84 }),
-    mk('note', { width: 4, rows: 9 }),
-    mk('folders', { boxed: true, align: 'left' }),
+    P('text', { text: '你好', size: 30, weight: 600, align: 'left', width: 8 }),
+    P('clock', { width: 4, align: 'right', size: 32, greeting: false }),
+    P('search', { maxWidth: 1000 }),
+    P('shortcuts', { width: 8, boxed: true, align: 'left', title: '快捷方式', iconSize: 44, tileW: 84 }),
+    P('note', { width: 4, rows: 9, boxed: true }),
+    P('folders', { boxed: true, align: 'left' }),
   ],
 };
+const defaultTree = () => rootBox([headerBox(), mainBox(PRESETS['Chrome 风格']())]);
+
+/* 任何版本的布局 → { page, root } */
+function toV4(L) {
+  if (!L) return null;
+  if (L.root) {
+    const r = norm(L.root); if (!r) return null;
+    r.id = 'root'; r.role = 'root';
+    return { page: { ...clone(DEFAULT_PAGE), ...(L.page || {}) }, root: r };
+  }
+  if (!Array.isArray(L.blocks)) return null;
+  const p = { ...(L.page || {}) };
+  const tb = { show: true, ...(p.topbar || {}) };
+  const kids = [];
+  if (tb.show !== false) kids.push(headerBox(tb));
+  const top = Math.max(0, Math.round((p.top ?? 12) * 8.6) - (tb.show !== false ? 52 : 0));
+  kids.push(mainBox(L.blocks.map(fromOld).filter(Boolean), { maxW: (p.width || 880) + 'px', gap: p.gap ?? 28, top }));
+  delete p.topbar; delete p.width; delete p.top; delete p.gap;
+  if (p.netIcons) p.iconSrc = 'google'; delete p.netIcons;
+  return { page: { ...clone(DEFAULT_PAGE), ...p }, root: rootBox(kids) };
+}
 
 /* ================= 状态 ================= */
 let page = clone(DEFAULT_PAGE);
-let blocks = PRESETS['Chrome 风格']();
+let root = defaultTree();
 let bgImage = '';
 let editing = false, selId = null, tab = 'page';
 const openFolder = {};
 
 let saveT = null, lastSnap = null, undoStack = [], redoStack = [], savedAt = 0;
-const snap = () => JSON.stringify({ page, blocks });
-function writeLocal() { savedAt = Date.now(); chrome.storage.local.set({ layout: { page, blocks, savedAt } }); queueSync(); }
+const snap = () => JSON.stringify({ page, root });
+const layoutObj = () => ({ v: 4, page, root, savedAt });
+function writeLocal() { savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj() }); queueSync(); }
 function flushSave() {
   clearTimeout(saveT); saveT = null;
   const s = snap();
@@ -330,8 +453,8 @@ function flushSave() {
 }
 function restoreSnap(s) {
   const o = JSON.parse(s);
-  page = o.page; blocks = o.blocks; lastSnap = s;
-  if (selId && !blocks.some(b => b.id === selId)) selId = null;
+  page = o.page; root = o.root; lastSnap = s;
+  if (selId && !locate(selId)) selId = null;
   writeLocal(); render(); renderSide(); updateUndoBtns();
 }
 function undo() { if (saveT) flushSave(); const s = undoStack.pop(); if (!s) return toast('没有可以撤销的了'); redoStack.push(lastSnap); restoreSnap(s); toast('已撤销'); }
@@ -357,7 +480,7 @@ function queueSync() {
 }
 async function pushSync() {
   if (page.sync === false || !chrome.storage.sync) return;
-  const s = JSON.stringify({ page, blocks }).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const s = JSON.stringify({ v: 4, page, root }).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const parts = [];
   for (let i = 0; i < s.length; i += SYNC_CHUNK) parts.push(s.slice(i, i + SYNC_CHUNK));
   const o = { syncMeta: { n: parts.length, savedAt: savedAt || Date.now() } };
@@ -377,26 +500,27 @@ async function pullSync() {
     let s = '';
     for (let i = 0; i < m.n; i++) { if (typeof all['sync_' + i] !== 'string') return null; s += all['sync_' + i]; }
     const o = JSON.parse(s);
-    return Array.isArray(o.blocks) ? { ...o, savedAt: m.savedAt } : null;
+    return (o.root || Array.isArray(o.blocks)) ? { ...o, savedAt: m.savedAt } : null;
   } catch (_) { return null; }
 }
 function adoptLayout(L) {
-  page = { ...clone(DEFAULT_PAGE), ...L.page };
-  page.topbar = { ...clone(DEFAULT_PAGE.topbar), ...(L.page?.topbar || {}) };
-  blocks = L.blocks.filter(b => TYPES[b.type]).map(b => ({ ...clone(TYPES[b.type].def), ...b }));
+  const v = toV4(L); if (!v) return false;
+  page = v.page; root = v.root;
+  if (selId && !locate(selId)) selId = null;
+  return true;
 }
 chrome.storage.onChanged?.addListener((ch, area) => {
   const L = ch.layout?.newValue;
   if (area !== 'local' || !L || !(L.savedAt > savedAt) || editing) return;
-  adoptLayout(L); savedAt = L.savedAt; lastSnap = snap(); render(); queueSync();
+  if (adoptLayout(L)) { savedAt = L.savedAt; lastSnap = snap(); render(); queueSync(); }
 });
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false || editing) return;
   if (ch.syncMeta.newValue.savedAt <= savedAt) return;
   pullSync().then(L => {
-    if (!L || L.savedAt <= savedAt || editing) return;
-    adoptLayout(L); savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = [];
-    chrome.storage.local.set({ layout: { page, blocks, savedAt } }); render();
+    if (!L || L.savedAt <= savedAt || editing || !adoptLayout(L)) return;
+    savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = [];
+    chrome.storage.local.set({ layout: layoutObj() }); render();
   });
 });
 
@@ -427,9 +551,6 @@ function applyPage() {
   }
   s.setProperty('--accent', page.accent);
   s.setProperty('--radius', page.radius + 'px');
-  s.setProperty('--width', page.width + 'px');
-  s.setProperty('--top', page.top + 'vh');
-  s.setProperty('--gap', page.gap + 'px');
   s.setProperty('--font', FONTS[page.font]?.[1] || FONTS.system[1]);
   for (const k of Object.keys(CV)) if (!TINT_VARS.includes(k)) s.removeProperty(k);
   for (const [k, v] of Object.entries(page.colors || {})) if (v) s.setProperty(k, v);
@@ -1127,7 +1248,7 @@ R.logo = (b) => {
 R.text = (b) => el('div', { className: 'txt', textContent: b.text, style: { fontSize: b.size + 'px', fontWeight: b.weight, color: b.color || '' } });
 
 /* ================= 顶栏（Gmail、图片、应用、头像） ================= */
-let appsOpen = false, avatarImage = '', folderAnim = null;
+let avatarImage = '', folderAnim = null;
 const FOLDER_SVG = '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
 const folderIcon = () => { const s = el('span', { className: 'fi' }); s.innerHTML = FOLDER_SVG; return s; };
 let menus = [];
@@ -1195,121 +1316,263 @@ function fitBar(box) {
 }
 addEventListener('scroll', () => document.documentElement.classList.toggle('scrolled', scrollY > 4), { passive: true });
 let fitT = null;
-addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(() => fitBar($('.tb-left')), 80); });
-function renderTopbar() {
-  const t = page.topbar, bar = $('#topbar');
-  bar.hidden = !t.show;
-  if (!t.show) return;
-  const left = el('div', { className: 'tb-left' });
-  if (t.bookmarks) fillBookmarkBar(left);
-  const kids = [];
-  if (t.gmail) kids.push(el('a', { className: 'tb-link', href: 'https://mail.google.com/mail/', textContent: 'Gmail' }));
-  if (t.images) kids.push(el('a', { className: 'tb-link', href: 'https://www.google.com/imghp', textContent: '图片' }));
-  if (t.apps) {
-    const btn = el('button', { className: 'tb-icon', title: 'Google 应用', onclick: (e) => { e.stopPropagation(); appsOpen = !appsOpen; renderTopbar(); } });
-    btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>';
-    kids.push(btn);
-  }
-  if (t.avatar) {
-    const src = avatarSrc();
-    const face = src ? el('img', { src, alt: '', referrerPolicy: 'no-referrer' }) : avatarFace();
-    if (src) face.onerror = () => face.replaceWith(avatarFace());
-    kids.push(el('a', { className: 'tb-avatar', href: 'https://myaccount.google.com/', title: 'Google 账号' }, face));
-  }
-  bar.replaceChildren(left, el('div', { className: 'tb-right' }, kids));
-  if (appsOpen && t.apps) {
-    bar.append(el('div', { className: 'apps glassy', onclick: (e) => e.stopPropagation() },
-      GOOGLE_APPS.map(([n, u, ic]) => el('a', { href: u, className: 'app' },
-        appIcon(n, u, ic), el('span', { textContent: n })))));
-  }
-}
-document.addEventListener('click', () => { closeMenus(0); if (appsOpen) { appsOpen = false; renderTopbar(); } });
+const fitBars = () => $$('.tb-left').forEach(fitBar);
+addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitBars, 80); });
+
+/* 顶栏里的东西现在都是普通模块：书签栏、链接、应用菜单、头像 */
+R.bmbar = (b) => { const box = el('div', { className: 'tb-left' }); fillBookmarkBar(box); return box; };
+R.link = (b) => el('a', { className: 'tb-link' + (b.look === 'pill' ? ' pill' : ''), href: b.url || '#' },
+  b.look === 'icon' && /^https?:/.test(b.url || '') ? smallIcon(b.url, b.text) : null, el('span', { textContent: b.text || b.url }));
+const APPS_SVG = '<svg viewBox="0 0 24 24"><path d="M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>';
+function closeApps() { $$('.apps').forEach(p => p.remove()); }
+R.apps = (b) => {
+  const btn = el('button', { className: 'tb-icon', title: 'Google 应用', innerHTML: APPS_SVG });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const host = btn.closest('.node'), open = host.querySelector(':scope > .apps');
+    closeApps(); closeMenus(0);
+    if (open) return;
+    const panel = el('div', { className: 'apps glassy', onclick: (ev) => ev.stopPropagation() },
+      GOOGLE_APPS.map(([n, u, ic]) => el('a', { href: u, className: 'app' }, appIcon(n, u, ic), el('span', { textContent: n }))));
+    host.append(panel);
+    const r = panel.getBoundingClientRect();
+    if (r.left < 8) Object.assign(panel.style, { left: '0', right: 'auto' });
+  });
+  return btn;
+};
+R.avatar = (b) => {
+  const src = avatarSrc(b);
+  const face = src ? el('img', { src, alt: '', referrerPolicy: 'no-referrer' }) : avatarFace(b);
+  if (src) face.onerror = () => face.replaceWith(avatarFace(b));
+  const s = (b.size || 32) + 'px';
+  face.style.width = s; face.style.height = s; face.style.fontSize = Math.round((b.size || 32) * 0.46) + 'px';
+  return el('a', { className: 'tb-avatar', href: b.href || '#', title: '账号', style: { width: `calc(${s} + 8px)`, height: `calc(${s} + 8px)` } }, face);
+};
+document.addEventListener('click', () => { closeMenus(0); closeApps(); });
 addEventListener('blur', () => closeMenus(0));
 addEventListener('resize', () => closeMenus(0));
 
-/* ================= 整页渲染 ================= */
-let drag = null;
+/* ================= 整页渲染：模块树 → DOM ================= */
+let drag = null, hovEl = null;
 let renderT = null, rendering = false, again = false;
 function renderSoon() { clearTimeout(renderT); renderT = setTimeout(render, 30); }
 async function render() {
   if (rendering) { again = true; return; }
   rendering = true;
   applyPage();
-  const nodes = [];
-  for (const b of blocks) {
-    try { nodes.push(await blockEl(b)); }
-    catch (err) { nodes.push(el('div', { className: 'block', style: { gridColumn: 'span 12' } }, el('div', { className: 'empty' }, `模块出错：${err.message}`))); }
-  }
-  if (!blocks.length) nodes.push(el('div', { className: 'empty', style: { gridColumn: 'span 12', textAlign: 'center' } }, '页面是空的。点右下角「编辑」，在「模块」里添加内容。'));
+  let top;
+  try { top = await nodeEl(root, null); }
+  catch (err) { top = el('div', { className: 'empty' }, `页面出错：${err.message}`); }
   if (!window.__introDone) {
     window.__introDone = true;
     document.documentElement.classList.add('intro');
     setTimeout(() => document.documentElement.classList.remove('intro'), 1400);
   }
-  $('#page').replaceChildren(...nodes);
-  renderTopbar();
+  $('#page').replaceChildren(top);
+  hovEl = null;
+  if (editing && selId) toolsIn($(`.node[data-id="${selId}"]`));
   tick();
   rendering = false;
   if (again) { again = false; render(); }
 }
 
-async function blockEl(b) {
-  const inner = el('div', { className: 'inner' }, await R[b.type](b));
-  const wrap = el('div', {
-    className: `block al-${b.align}${b.boxed ? ' boxed' : ''}${editing && selId === b.id ? ' sel' : ''}`,
-    style: { gridColumn: `span ${b.width}`, marginTop: (b.mt || 0) + 'px' },
-    onclick: () => { if (editing) select(b.id); },
-  }, inner);
-  wrap.dataset.id = b.id;
-  for (const [k, v] of Object.entries(b.colors || {})) if (v) wrap.style.setProperty(k, v);
-  if (b.boxed) inner.classList.add('glassy');
-  if (editing) {
-    const handle = el('button', { className: 'handle', innerHTML: ico('grip'), title: '按住拖动换位置',
-      onmousedown: () => { wrap.draggable = true; }, onmouseup: () => { wrap.draggable = false; } });
-    wrap.append(el('div', { className: 'tools' }, el('span', { className: 'label', textContent: TYPES[b.type].name }), handle,
-      el('button', { innerHTML: ico('sliders'), title: '设置', onclick: (e) => { e.stopPropagation(); select(b.id); } }),
-      el('button', { innerHTML: ico('copy'), title: '复制', onclick: (e) => { e.stopPropagation(); dup(b.id); } }),
-      el('button', { className: 'danger', innerHTML: ico('trash'), title: '删除', onclick: (e) => { e.stopPropagation(); remove(b.id); } })));
-    wrap.addEventListener('dragstart', (e) => { if (drag?.kind === 'tile') return; drag = { kind: 'block', id: b.id }; e.dataTransfer.effectAllowed = 'move'; wrap.style.opacity = '.4'; });
-    wrap.addEventListener('dragend', () => { wrap.draggable = false; wrap.style.opacity = ''; drag = null; clearDrop(); });
+/* 长度：'auto' | 'fill' | '320px' | '50%' | '20vh' */
+const lenCss = (v) => (!v || v === 'auto' || v === 'fill') ? '' : v;
+const px = (v) => v === 'auto' ? 'auto' : (+v || 0) + 'px';
+const FLEX = { start: 'flex-start', center: 'center', end: 'flex-end', between: 'space-between', around: 'space-around', stretch: 'stretch' };
+function applyAnchor(s, L) {
+  const a = L.anchor || 'tl', v = a[0], h = a[1];
+  const edit = L.pos === 'fixed' ? ' + var(--edit-pad, 0px)' : '';
+  Object.assign(s, { left: '', right: '', top: '', bottom: '', transform: '' });
+  const tf = [];
+  if (h === 'l') s.left = L.x + 'px';
+  else if (h === 'r') s.right = `calc(${L.x}px${edit})`;
+  else { s.left = `calc(50% + ${L.x}px)`; tf.push('translateX(-50%)'); }
+  if (v === 't') s.top = L.y + 'px';
+  else if (v === 'b') s.bottom = L.y + 'px';
+  else { s.top = `calc(50% + ${L.y}px)`; tf.push('translateY(-50%)'); }
+  s.transform = tf.join(' ');
+}
+function applyLay(w, n, par) {
+  const L = n.lay, s = w.style, pl = par?.lay, out = L.pos === 'abs' || L.pos === 'fixed';
+  const inRow = pl && pl.disp === 'flex' && pl.dir === 'row', inCol = pl && pl.disp === 'flex' && pl.dir === 'col';
+  // 尺寸
+  if (L.w === 'fill') { if (inRow && !out) { s.flex = `${L.grow || 1} 1 0`; s.minWidth = '0'; } else s.width = '100%'; }
+  else if (lenCss(L.w)) s.width = L.w;
+  if (L.h === 'fill') { if (inCol && !out) s.flex = '1 1 0'; else s.height = '100%'; }
+  else if (lenCss(L.h)) s.height = L.h;
+  if (lenCss(L.maxW)) s.maxWidth = L.maxW;
+  if (lenCss(L.minH)) s.minHeight = L.minH;
+  // 外边距
+  const m = L.m || [0, 0, 0, 0];
+  s.margin = m.map(px).join(' ');
+  if (L.center) { s.marginLeft = 'auto'; s.marginRight = 'auto'; }
+  // 在父容器里
+  if (pl?.disp === 'grid' && !out) {
+    s.gridColumn = `span ${Math.max(1, Math.min(L.span || 12, pl.cols || 12))}`;
+    if (L.rspan > 1) s.gridRow = `span ${L.rspan}`;
   }
-  return wrap;
+  if (pl?.disp === 'flex' && L.grow && L.w !== 'fill') s.flexGrow = L.grow;
+  if (L.self && L.self !== 'auto') s.alignSelf = FLEX[L.self];
+  // 定位
+  if (L.pos === 'sticky') { s.position = 'sticky'; s.top = L.y + 'px'; s.zIndex = L.z || 10; }
+  else if (out) { s.position = L.pos === 'abs' ? 'absolute' : 'fixed'; applyAnchor(s, L); s.zIndex = L.z || 5; }
+  else if (L.z) s.zIndex = L.z;
+  // 内边距：卡片模块加在卡片里面
+  if (L.p) (w._inner && L.card ? w._inner : w).style.padding = L.p.map(px).join(' ');
+  // 作为容器：怎么排子模块
+  if (n.kids) {
+    s.display = L.disp === 'grid' ? 'grid' : 'flex';
+    if (L.disp === 'grid') {
+      s.gridTemplateColumns = `repeat(${L.cols || 12}, minmax(0, 1fr))`;
+      s.rowGap = L.gap + 'px'; s.columnGap = (L.cgap ?? L.gap) + 'px';
+      s.alignItems = FLEX[L.items] || 'stretch';
+    } else {
+      s.flexDirection = L.dir === 'row' ? 'row' : 'column';
+      s.flexWrap = L.wrap ? 'wrap' : 'nowrap';
+      s.justifyContent = FLEX[L.justify] || 'flex-start';
+      s.alignItems = FLEX[L.items] || 'stretch';
+      s.gap = L.gap + 'px';
+    }
+  }
+}
+async function nodeEl(n, par) {
+  if (n.lay.hide && !editing) return null;
+  const T = TYPES[n.type];
+  let w;
+  if (T.container) {
+    w = el('div', { className: 'node box' + (n.id === 'root' ? ' root' : '') });
+    for (const k of n.kids) {
+      try { const c = await nodeEl(k, n); if (c) w.append(c); }
+      catch (err) { w.append(el('div', { className: 'node block' }, el('div', { className: 'empty' }, `模块出错：${err.message}`))); }
+    }
+    if (!n.kids.length) w.append(el('div', { className: 'box-empty' }, n.id === 'root' ? '页面是空的。点右下角「编辑」，在「结构」里添加模块。' : editing ? '空容器：把模块拖进来' : ''));
+  } else {
+    const inner = el('div', { className: 'inner' }, await R[n.type](n));
+    w = el('div', { className: `node block al-${n.align || 'left'}` }, inner);
+    w._inner = inner;
+  }
+  w.dataset.id = n.id;
+  if (n.lay.card) { w.classList.add('boxed'); (w._inner || w).classList.add('glassy'); }
+  if (n.lay.frost) w.classList.add('frost');
+  if (n.lay.hide) w.classList.add('hid');
+  for (const [k, v] of Object.entries(n.colors || {})) if (v) w.style.setProperty(k, v);
+  applyLay(w, n, par);
+  if (editing) editHooks(w, n, par);
+  return w;
 }
 
-/* 模块拖动 */
-function clearDrop() { $$('.drop-before,.drop-after,.drop-top,.drop-bottom').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-top', 'drop-bottom')); }
-function dropPos(target, e) {
-  const r = target.getBoundingClientRect();
-  const full = r.width > $('#page').clientWidth * 0.8;
-  return full ? (e.clientY < r.top + r.height / 2 ? 'top' : 'bottom') : (e.clientX < r.left + r.width / 2 ? 'before' : 'after');
+/* ================= 编辑：选中、工具条、拖动 ================= */
+function editHooks(w, n, par) {
+  if (selId === n.id) w.classList.add('sel');
+  w.addEventListener('click', (e) => { if (!editing) return; e.stopPropagation(); if (e.target.closest('.tools')) return; select(n.id); });
+  if (n.id === 'root') return;
+  const L = n.lay, free = L.pos === 'abs' || L.pos === 'fixed';
+  const handle = el('button', { className: 'handle', innerHTML: ico(free ? 'move' : 'grip'), title: free ? '按住拖动，改变位置' : '按住拖动，换位置或放进别的容器' });
+  handle.addEventListener('mousedown', (e) => {
+    if (free) { e.preventDefault(); e.stopPropagation(); return freeMove(e, n, w); }
+    w.draggable = true;
+  });
+  handle.addEventListener('mouseup', () => { w.draggable = false; });
+  w.append(el('div', { className: 'tools' },
+    el('span', { className: 'label', textContent: nodeName(n) }), handle,
+    par && par.id !== 'root' ? el('button', { innerHTML: ico('up'), title: '选中外层容器', onclick: (e) => { e.stopPropagation(); select(par.id); } }) : null,
+    el('button', { innerHTML: ico('copy'), title: '复制', onclick: (e) => { e.stopPropagation(); dup(n.id); } }),
+    el('button', { className: 'danger', innerHTML: ico('trash'), title: '删除', onclick: (e) => { e.stopPropagation(); remove(n.id); } })));
+  w.addEventListener('dragstart', (e) => {
+    if (drag?.kind === 'tile' || e.target !== w) return;
+    e.stopPropagation();
+    drag = { kind: 'node', id: n.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
+    setTimeout(() => w.classList.add('dragging'), 0);
+  });
+  w.addEventListener('dragend', () => { w.draggable = false; w.classList.remove('dragging'); drag = null; clearDrop(); });
 }
+/* 绝对 / 固定定位的模块：直接拖到想要的位置 */
+function freeMove(e, n, w) {
+  const L = n.lay, sx = e.clientX, sy = e.clientY, x0 = L.x, y0 = L.y;
+  const kx = L.anchor[1] === 'r' ? -1 : 1, ky = L.anchor[0] === 'b' ? -1 : 1;
+  w.classList.add('moving');
+  const mv = (ev) => { L.x = Math.round(x0 + (ev.clientX - sx) * kx); L.y = Math.round(y0 + (ev.clientY - sy) * ky); applyAnchor(w.style, L); };
+  const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); w.classList.remove('moving'); save(); renderSide(); };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up);
+}
+/* 只给鼠标下最里层的模块加悬停框 */
+$('#page').addEventListener('mouseover', (e) => {
+  if (!editing) return;
+  const t = e.target.closest('.node');
+  if (t === hovEl) return;
+  hovEl?.classList.remove('hov'); hovEl = t;
+  if (!t) return;
+  t.classList.add('hov'); toolsIn(t);
+});
+$('#page').addEventListener('mouseleave', () => { hovEl?.classList.remove('hov'); hovEl = null; });
+
+/* 拖放：放在目标前面 / 后面，或者放进容器里面 */
+function clearDrop() { $$('.dz-before,.dz-after,.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in', 'ax-x', 'ax-y')); }
+function dropZone(t, tn, e) {
+  const r = t.getBoundingClientRect(), L = locate(tn.id);
+  const pl = L.p?.lay;
+  const axis = !pl ? 'y' : pl.disp === 'grid' ? (r.width > t.parentElement.clientWidth * 0.8 ? 'y' : 'x') : pl.dir === 'row' ? 'x' : 'y';
+  const pos = axis === 'x' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+  if (tn.kids && (tn.id === 'root' || (pos > 0.22 && pos < 0.78))) return { zone: 'in', axis };
+  return { zone: pos < 0.5 ? 'before' : 'after', axis };
+}
+function showDrop(t, z) { clearDrop(); t.classList.add('dz-' + z.zone, 'ax-' + z.axis); }
 $('#page').addEventListener('dragover', (e) => {
-  if (drag?.kind !== 'block') return;
+  if (drag?.kind !== 'node') return;
+  const t = e.target.closest('.node'); if (!t) return;
+  const tn = locate(t.dataset.id)?.n;
+  const S = locate(drag.id)?.n;
+  if (!tn || !S || contains(S, tn.id)) { clearDrop(); return; }
   e.preventDefault();
-  const t = e.target.closest('.block'); clearDrop();
-  if (!t || t.dataset.id === drag.id) return;
-  t.classList.add('drop-' + dropPos(t, e));
+  showDrop(t, dropZone(t, tn, e));
 });
 $('#page').addEventListener('drop', (e) => {
-  if (drag?.kind !== 'block') return;
+  if (drag?.kind !== 'node') return;
   e.preventDefault();
-  const t = e.target.closest('.block'); clearDrop();
-  if (!t || t.dataset.id === drag.id) return;
-  const pos = dropPos(t, e);
-  const from = blocks.findIndex(x => x.id === drag.id);
-  const [m] = blocks.splice(from, 1);
-  let to = blocks.findIndex(x => x.id === t.dataset.id);
-  if (pos === 'after' || pos === 'bottom') to++;
-  blocks.splice(to, 0, m);
-  save(); render(); renderSide();
+  const t = e.target.closest('.node'); clearDrop();
+  const tn = t && locate(t.dataset.id)?.n; if (!tn) return;
+  moveNode(drag.id, tn.id, dropZone(t, tn, e).zone);
 });
 
 /* 模块操作 */
-function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; $$('.block').forEach(x => x.classList.toggle('sel', x.dataset.id === id)); renderSide(); }
-function dup(id) { const i = blocks.findIndex(x => x.id === id); const c = { ...clone(blocks[i]), id: uid() }; blocks.splice(i + 1, 0, c); selId = c.id; save(); render(); renderSide(); }
-function remove(id) { blocks = blocks.filter(x => x.id !== id); if (selId === id) selId = null; save(); render(); renderSide(); }
-function moveBy(id, d) { const i = blocks.findIndex(x => x.id === id), j = i + d; if (j < 0 || j >= blocks.length) return; [blocks[i], blocks[j]] = [blocks[j], blocks[i]]; save(); render(); renderSide(); }
-function addBlock(type) { const b = mk(type); const i = selId ? blocks.findIndex(x => x.id === selId) + 1 : blocks.length; blocks.splice(i, 0, b); selId = b.id; tab = 'block'; save(); render(); renderSide(); setTimeout(() => $(`.block[data-id="${b.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80); }
+const commit = () => { save(); render(); renderSide(); };
+function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
+function markSel() { $$('.node.sel').forEach(x => x.classList.remove('sel')); if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t); }
+function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; markSel(); renderSide(); }
+function dup(id) { const L = locate(id); if (!L?.p) return; const c = reId(clone(L.n)); L.p.kids.splice(L.i + 1, 0, c); selId = c.id; commit(); }
+function remove(id) { const L = locate(id); if (!L?.p) return; L.p.kids.splice(L.i, 1); if (selId && !locate(selId)) selId = null; commit(); }
+function moveBy(id, d) { const L = locate(id); if (!L?.p) return; const j = L.i + d; if (j < 0 || j >= L.p.kids.length) return; [L.p.kids[L.i], L.p.kids[j]] = [L.p.kids[j], L.p.kids[L.i]]; commit(); }
+function moveNode(id, tid, zone) {
+  if (id === tid || id === 'root') return;
+  const S = locate(id); if (!S?.p || contains(S.n, tid)) return;
+  S.p.kids.splice(S.i, 1);
+  const T = locate(tid);
+  if (zone === 'in' && T.n.kids) T.n.kids.push(S.n);
+  else if (T.p) T.p.kids.splice(T.i + (zone === 'after' ? 1 : 0), 0, S.n);
+  else root.kids.push(S.n);
+  selId = id; commit();
+}
+function wrapInBox(id) {
+  const L = locate(id); if (!L?.p) return;
+  const keep = { span: L.n.lay.span, w: L.n.lay.w, grow: L.n.lay.grow };
+  const b = box('容器', { ...keep, dir: 'col', items: 'stretch' }, [L.n]);
+  L.p.kids.splice(L.i, 1, b); selId = b.id; commit();
+}
+function unwrap(id) {
+  const L = locate(id); if (!L?.p || !L.n.kids) return;
+  L.p.kids.splice(L.i, 1, ...L.n.kids); selId = L.n.kids[0]?.id || L.p.id; commit();
+}
+function addNode(type) {
+  const n = type === 'box' ? box('容器', {}, []) : mk(type);
+  const S = selId && locate(selId);
+  let host, idx;
+  if (S && S.n.kids) { host = S.n; idx = host.kids.length; }
+  else if (S?.p) { host = S.p; idx = S.i + 1; }
+  else { host = findRole('main') || root; idx = host.kids.length; }
+  host.kids.splice(idx, 0, n); selId = n.id; tab = 'block'; addOpen = false; commit();
+  setTimeout(() => $(`.node[data-id="${n.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+}
 
 /* ================= 网站添加 / 修改弹窗 ================= */
 let tileSave = null;
@@ -1388,6 +1651,40 @@ function field(spec, obj, onChange) {
           onclick: () => set(cur.includes(f.id) ? cur.filter(x => x !== f.id) : [...cur, f.id]) }))));
       break;
     }
+    case 'num':
+      ctl = el('input', { type: 'number', value: v ?? 0, step: spec.step || 1, min: spec.min, max: spec.max, oninput: (e) => set(+e.target.value || 0, true), onchange: (e) => set(+e.target.value || 0) });
+      break;
+    case 'len': {
+      // 长度：自动 / 填满 / 数字 + 单位
+      const units = spec.fill === false ? ['auto', 'px', '%', 'vh'] : ['auto', 'fill', 'px', '%', 'vh'];
+      const lab = { auto: spec.autoLabel || '自动', fill: '填满', px: 'px', '%': '%', vh: 'vh' };
+      const m = String(v || 'auto').match(/^(-?[\d.]+)(px|%|vh)$/);
+      const unit = m ? m[2] : (v === 'fill' ? 'fill' : 'auto');
+      const num = el('input', { type: 'number', value: m ? m[1] : '', placeholder: '—', disabled: !m,
+        oninput: () => { if (num.value !== '') set(num.value + sel.value, true); }, onchange: () => { if (num.value !== '') set(num.value + sel.value); } });
+      const sel = el('select', { onchange: () => {
+        const u = sel.value;
+        if (u === 'auto' || u === 'fill') return set(spec.blank && u === 'auto' ? '' : u);
+        set((num.value || (u === 'px' ? 320 : u === '%' ? 100 : 50)) + u);
+      } }, units.map(u => el('option', { value: u, textContent: lab[u], selected: u === unit })));
+      ctl = el('div', { className: 'len' }, num, sel);
+      break;
+    }
+    case 'box4': {
+      // 上 右 下 左，可以写 auto
+      const cur = Array.isArray(v) ? v : null;
+      const shown = cur || spec.def || [0, 0, 0, 0];
+      const parse = (s) => s.trim() === 'auto' && spec.auto ? 'auto' : (+s || 0);
+      const ins = ['上', '右', '下', '左'].map((t, i) => el('label', {}, el('input', { type: 'text', value: shown[i], placeholder: t,
+        oninput: () => set(ins.map(l => parse(l.firstChild.value)), true), onchange: () => set(ins.map(l => parse(l.firstChild.value))) }), el('small', { textContent: t })));
+      ctl = el('div', { className: 'box4' + (cur ? '' : ' def') }, ins,
+        spec.def && cur ? el('button', { className: 'mini', title: '恢复默认', innerHTML: ico('reset'), onclick: () => set(null) }) : null);
+      break;
+    }
+    case 'anchor':
+      ctl = el('div', { className: 'anchor9' }, ['tl', 'tc', 'tr', 'cl', 'cc', 'cr', 'bl', 'bc', 'br'].map(a =>
+        el('button', { className: a === v ? 'on' : '', title: { tl: '左上', tc: '上中', tr: '右上', cl: '左中', cc: '正中', cr: '右中', bl: '左下', bc: '下中', br: '右下' }[a], onclick: () => set(a) })));
+      break;
     case 'textarea':
       ctl = el('textarea', { value: v, oninput: (e) => set(e.target.value, true) });
       break;
@@ -1398,11 +1695,6 @@ function field(spec, obj, onChange) {
 }
 
 const PAGE_FIELDS = [
-  ['布局', [
-    { k: 'width', label: '内容宽度', t: 'range', min: 480, max: 1600, step: 20, unit: 'px' },
-    { k: 'top', label: '顶部距离', t: 'range', min: 0, max: 40, unit: 'vh' },
-    { k: 'gap', label: '模块间距', t: 'range', min: 4, max: 80, unit: 'px' },
-  ]],
   ['外观', [
     { k: 'mode', label: '配色', t: 'seg', opts: [['tint', '主题色'], ['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']] },
     { k: 'tint', label: '主题色', t: 'color', swatches: ['#199da9', '#3a6df0', '#0f9d58', '#e8710a', '#c2185b', '#7e57c2', '#5f6368'], when: p => p.mode === 'tint' },
@@ -1419,7 +1711,6 @@ const PAGE_FIELDS = [
     { k: 'dim', label: '压暗', t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' },
     { k: 'blur', label: '模糊', t: 'range', min: 0, max: 30, unit: 'px', when: p => p.bgType === 'image' },
   ]],
-  ['顶栏', null],
   ['其他', [
     { k: 'title', label: '标签页标题', t: 'text' },
     { k: 'hideFab', label: '隐藏编辑按钮', t: 'toggle' },
@@ -1429,48 +1720,118 @@ const PAGE_FIELDS = [
   ]],
 ];
 
+const EXTRA_CV = { bmbar: ['--bm-bg', '--bm-fg', '--folder-fg', '--menu-bg', '--menu-fg'], link: ['--topbar-fg'], apps: ['--topbar-fg', '--menu-bg', '--menu-fg'], avatar: ['--accent'], box: [] };
 function blockColorFields(b, ch) {
-  const keys = [...new Set([...(BLOCK_CV[b.type] || []), ...(b.boxed ? ['--card', '--line'] : [])])];
+  const keys = [...new Set([...(BLOCK_CV[b.type] || EXTRA_CV[b.type] || []), ...(b.lay.card ? ['--card', '--line'] : []), ...(b.lay.frost ? ['--topbar-bg'] : [])])].filter(k => CV[k]);
   if (!keys.length) return null;
   b.colors = b.colors || {};
-  const scope = $(`.block[data-id="${b.id}"]`) || document.documentElement;
+  const scope = $(`.node[data-id="${b.id}"]`) || document.documentElement;
   return [
-    el('h5', { textContent: '颜色（只影响这个模块）' }),
+    el('h5', { textContent: b.kids ? '颜色（影响容器里的所有模块）' : '颜色（只影响这个模块）' }),
     ...keys.map(k => field({ k, label: CV[k][0], t: 'cvar', scope }, b.colors, ch)),
-    Object.keys(b.colors).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: '这个模块恢复默认颜色', onclick: () => { b.colors = {}; ch({}, false); } })) : null,
+    Object.keys(b.colors).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: '恢复默认颜色', onclick: () => { b.colors = {}; ch({}, false); } })) : null,
   ];
 }
+
+/* ---------- 布局属性（像 CSS 一样） ---------- */
+function layFields(n, par) {
+  const L = n.lay, pl = par?.lay, isRoot = n.id === 'root', out = L.pos === 'abs' || L.pos === 'fixed';
+  const F = [];
+  const H = (t) => F.push({ h: t });
+  if (n.kids) {
+    H('排列子模块');
+    F.push({ k: 'disp', label: '排列方式', t: 'seg', opts: [['flex', '弹性（行 / 列）'], ['grid', '网格']] });
+    if (L.disp !== 'grid') {
+      F.push({ k: 'dir', label: '方向', t: 'seg', opts: [['row', '横排 →'], ['col', '竖排 ↓']] });
+      F.push({ k: 'justify', label: L.dir === 'row' ? '水平分布' : '垂直分布', t: 'seg', opts: [['start', '起点'], ['center', '居中'], ['end', '终点'], ['between', '两端'], ['around', '均分']] });
+      F.push({ k: 'items', label: L.dir === 'row' ? '垂直对齐' : '水平对齐', t: 'seg', opts: [['start', '起点'], ['center', '居中'], ['end', '终点'], ['stretch', '拉伸']] });
+      F.push({ k: 'wrap', label: '放不下时换行', t: 'toggle' });
+      F.push({ k: 'gap', label: '间距', t: 'range', min: 0, max: 80, unit: 'px' });
+    } else {
+      F.push({ k: 'cols', label: '列数', t: 'range', min: 1, max: 12, unit: ' 列' });
+      F.push({ k: 'gap', label: '行间距', t: 'range', min: 0, max: 80, unit: 'px' });
+      F.push({ k: 'cgap', label: '列间距', t: 'range', min: 0, max: 80, unit: 'px' });
+      F.push({ k: 'items', label: '格子里对齐', t: 'seg', opts: [['start', '顶部'], ['center', '居中'], ['end', '底部'], ['stretch', '拉伸']] });
+    }
+  }
+  if (!isRoot) {
+    H('定位');
+    F.push({ k: 'pos', label: '定位方式', t: 'seg', opts: [['flow', '跟随排列'], ['sticky', '吸顶'], ['abs', '绝对'], ['fixed', '固定']] });
+    if (L.pos === 'sticky') F.push({ k: 'y', label: '距离顶部', t: 'num', min: 0 });
+    if (out) {
+      F.push({ k: 'anchor', label: L.pos === 'abs' ? '贴着父容器的' : '贴着窗口的', t: 'anchor' });
+      F.push({ k: 'x', label: '水平偏移', t: 'num' }, { k: 'y', label: '垂直偏移', t: 'num' });
+    }
+    if (L.pos !== 'flow') F.push({ k: 'z', label: '层级', t: 'range', min: 0, max: 100, zero: '默认' });
+  }
+  H('尺寸');
+  F.push({ k: 'w', label: '宽度', t: 'len' }, { k: 'h', label: '高度', t: 'len' });
+  F.push({ k: 'maxW', label: '最大宽度', t: 'len', fill: false, autoLabel: '不限', blank: true });
+  F.push({ k: 'minH', label: '最小高度', t: 'len', fill: false, autoLabel: '不限', blank: true });
+  if (pl?.disp === 'grid' && !out) F.push({ k: 'span', label: '占几列', t: 'range', min: 1, max: pl.cols || 12, unit: ` / ${pl.cols || 12}` }, { k: 'rspan', label: '占几行', t: 'range', min: 1, max: 6 });
+  if (pl?.disp === 'flex' && !out) {
+    if (L.w !== 'fill') F.push({ k: 'grow', label: '占满剩余空间', t: 'seg', opts: [[0, '否'], [1, '是']] });
+    F.push({ k: 'self', label: '自身对齐', t: 'seg', opts: [['auto', '跟随'], ['start', '起点'], ['center', '居中'], ['end', '终点'], ['stretch', '拉伸']] });
+  }
+  if (pl?.disp === 'grid' && !out) F.push({ k: 'self', label: '格子里对齐', t: 'seg', opts: [['auto', '跟随'], ['start', '顶部'], ['center', '居中'], ['end', '底部'], ['stretch', '拉伸']] });
+  H('间距');
+  if (!isRoot) F.push({ k: 'm', label: '外边距', t: 'box4', auto: true });
+  F.push({ k: 'p', label: '内边距', t: 'box4', def: L.card && !n.kids ? [16, 18, 16, 18] : [0, 0, 0, 0] });
+  if (!isRoot) F.push({ k: 'center', label: '水平居中', t: 'toggle' });
+  H('外观');
+  F.push({ k: 'card', label: '卡片背景', t: 'toggle' });
+  if (n.kids && !isRoot) F.push({ k: 'frost', label: '滚动时磨砂底', t: 'toggle' });
+  if (!isRoot) F.push({ k: 'hide', label: '隐藏', t: 'toggle' });
+  return F;
+}
+
+/* ---------- 结构树（图层） ---------- */
+let addOpen = false, treeDrag = null;
+function treeEl(n, par, depth = 0) {
+  const T = TYPES[n.type];
+  const extra = n.type === 'shortcuts' ? ({ list: '快捷方式', top: '最常访问' }[n.source] || n.folder || '书签栏') : n.type === 'text' ? (n.text || '').slice(0, 10)
+    : n.kids ? (n.lay.disp === 'grid' ? `网格 ${n.lay.cols} 列` : n.lay.dir === 'row' ? '横排' : '竖排') : '';
+  const row = el('div', { className: 'tr' + (selId === n.id ? ' on' : '') + (n.lay.hide ? ' hid' : ''), draggable: n.id !== 'root' },
+    typeIco(n.type), el('span', { className: 'nm', textContent: nodeName(n) }), extra ? el('small', { textContent: extra }) : null,
+    n.id !== 'root' ? el('button', { className: 'eye', title: n.lay.hide ? '显示' : '隐藏', innerHTML: ico(n.lay.hide ? 'eyeoff' : 'eye'),
+      onclick: (e) => { e.stopPropagation(); n.lay.hide = !n.lay.hide; commit(); } }) : null);
+  row.dataset.id = n.id;
+  row.onclick = () => select(n.id);
+  row.addEventListener('mouseenter', () => $(`.node[data-id="${n.id}"]`)?.classList.add('peek'));
+  row.addEventListener('mouseleave', () => $$('.node.peek').forEach(x => x.classList.remove('peek')));
+  row.addEventListener('dragstart', (e) => { treeDrag = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id); });
+  row.addEventListener('dragend', () => { treeDrag = null; $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in')); });
+  const zoneOf = (e) => { const r = row.getBoundingClientRect(), k = (e.clientY - r.top) / r.height; return n.id === 'root' ? 'in' : n.kids && k > 0.25 && k < 0.75 ? 'in' : k < 0.5 ? 'before' : 'after'; };
+  row.addEventListener('dragover', (e) => {
+    if (!treeDrag || treeDrag === n.id || contains(locate(treeDrag).n, n.id)) return;
+    e.preventDefault();
+    $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in'));
+    row.classList.add('dz-' + zoneOf(e));
+  });
+  row.addEventListener('drop', (e) => { if (!treeDrag) return; e.preventDefault(); const id = treeDrag; treeDrag = null; moveNode(id, n.id, zoneOf(e)); });
+  const li = el('li', {}, row);
+  if (n.kids?.length) li.append(el('ul', {}, n.kids.map(k => treeEl(k, n, depth + 1))));
+  return li;
+}
+
 function renderSide() {
   if (!editing) return;
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  const body = $('#sideBody'); body.replaceChildren();
+  const body = $('#sideBody'), keepScroll = body.dataset.tab === tab ? body.scrollTop : 0;
+  body.replaceChildren(); body.dataset.tab = tab;
   const put = (...xs) => body.append(...xs.flat().filter(x => x != null));
-  const pageChange = (spec, live) => { save(); applyPage(); if (spec.render) { iconMemo.clear(); renderSoon(); renderTopbar(); } if (!live) renderSide(); };
+  const pageChange = (spec, live) => { save(); applyPage(); if (spec.render) { iconMemo.clear(); renderSoon(); } if (!live) renderSide(); };
 
   if (tab === 'page') {
+    const main = findRole('main');
     put(el('h5', { textContent: '布局模板' }),
-      el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: n, onclick: () => { blocks = PRESETS[n](); selId = null; save(); render(); } }))),
-      el('p', { className: 'hint', textContent: '套用模板会替换当前所有模块（背景和配色不变），便签内容也会清空。' }));
+      el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: n, onclick: () => {
+        const host = findRole('main') || root; host.kids = PRESETS[n](); selId = null; commit();
+      } }))),
+      el('p', { className: 'hint', textContent: '套用模板只替换「主体」容器里的模块，顶栏、背景和配色不变。' }));
+    if (main) put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: '调整主体的宽度和间距 ›', onclick: () => select(main.id) })));
     for (const [g, fs] of PAGE_FIELDS) {
       put(el('h5', { textContent: g }));
-      if (g === '顶栏') {
-        const t = page.topbar;
-        const tch = (spec, live) => { save(); renderTopbar(); if (!live) renderSide(); };
-        const TF = [
-          { k: 'show', label: '显示顶栏', t: 'toggle' },
-          { k: 'bookmarks', label: '书签栏', t: 'toggle', when: x => x.show },
-          { k: 'gmail', label: 'Gmail', t: 'toggle', when: x => x.show },
-          { k: 'images', label: '图片', t: 'toggle', when: x => x.show },
-          { k: 'apps', label: '应用菜单', t: 'toggle', when: x => x.show },
-          { k: 'avatar', label: '头像', t: 'toggle', when: x => x.show },
-          { k: 'avatarType', label: '头像图片', t: 'seg', opts: [['url', '图片链接'], ['custom', '自己上传'], ['letter', '文字']], when: x => x.show && x.avatar },
-          { k: 'avatarUrl', label: '图片链接', t: 'text', ph: 'https://…', when: x => x.show && x.avatar && x.avatarType === 'url' },
-          { k: 'letter', label: '头像文字', t: 'text', ph: '不填显示人像图标', when: x => x.show && x.avatar && x.avatarType === 'letter' },
-        ];
-        for (const s of TF) if (!s.when || s.when(t)) put(field(s, t, tch));
-        if (t.show && t.avatar && t.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? '更换头像' : '选择图片…', onclick: pickAvatar })));
-        continue;
-      }
       for (const s of fs) if (!s.when || s.when(page)) put(field(s, page, pageChange));
       if (g === '背景' && page.bgType === 'image') {
         put(el('div', { className: 'btns' },
@@ -1482,36 +1843,40 @@ function renderSide() {
   }
 
   if (tab === 'block') {
-    const b = blocks.find(x => x.id === selId);
-    if (!b) {
-      put(el('h5', { textContent: '添加模块' }),
-        el('div', { className: 'typegrid' }, Object.entries(TYPES).map(([k, t]) => el('button', { className: 'b', onclick: () => addBlock(k) }, typeIco(k), el('span', { className: 'tn', textContent: t.name }), el('small', { textContent: t.desc })))),
-        el('h5', { textContent: '页面上的模块（点击设置）' }),
-        el('ul', { className: 'blist' }, blocks.map((x, i) => el('li', { onclick: () => select(x.id) }, typeIco(x.type), TYPES[x.type].name, el('small', { textContent: x.type === 'shortcuts' ? ({ list: '我的快捷方式', top: '最常访问' }[x.source] || x.folder) : x.type === 'text' ? x.text.slice(0, 8) : '' })))),
-        el('p', { className: 'hint', textContent: '也可以直接点页面上的模块来选中它；按住模块上方的「⠿ 拖动」可以换位置。' }));
-    } else {
+    const S = selId && locate(selId);
+    const n = S?.n, par = S?.p;
+    // 添加模块
+    put(el('div', { className: 'addbar' },
+      el('button', { className: 'b' + (addOpen ? ' on' : ''), onclick: () => { addOpen = !addOpen; renderSide(); } }, icoEl('plus'), '添加模块'),
+      el('small', { textContent: !n ? '加到「主体」末尾' : n.kids ? `加到「${nodeName(n)}」里面` : `加到「${nodeName(n)}」后面` })));
+    if (addOpen) put(el('div', { className: 'typegrid' }, Object.entries(TYPES).map(([k, t]) => el('button', { className: 'b', onclick: () => addNode(k) }, typeIco(k), el('span', { className: 'tn', textContent: t.name }), el('small', { textContent: t.desc })))));
+    // 结构树
+    put(el('h5', { textContent: '结构' }), el('ul', { className: 'tree' }, treeEl(root, null)),
+      !n ? el('p', { className: 'hint', textContent: '点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。' }) : null);
+    if (n) {
       const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
-      put(
-        el('div', { className: 'btns', style: { justifyContent: 'space-between', marginTop: '12px' } },
-          el('button', { className: 'b', textContent: '‹ 所有模块', onclick: () => { selId = null; $$('.block.sel').forEach(x => x.classList.remove('sel')); renderSide(); } }),
-          el('strong', { textContent: TYPES[b.type].name, style: { alignSelf: 'center' } })),
-        el('h5', { textContent: '位置与大小' }), COMMON.map(s => field(s, b, ch)),
-        el('h5', { textContent: '内容' }), TYPES[b.type].fields.filter(s => !s.when || s.when(b)).map(s => field(s, b, ch)),
-        b.type === 'shortcuts' ? el('p', { className: 'hint', textContent: b.source === 'top' ? '「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。' : b.source === 'bookmarks' ? '在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。' : '「我的快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。' }) : null,
-        blockColorFields(b, ch),
-        el('h5', { textContent: '操作' }),
-        el('div', { className: 'btns' },
-          el('button', { className: 'b', textContent: '上移', onclick: () => moveBy(b.id, -1) }),
-          el('button', { className: 'b', textContent: '下移', onclick: () => moveBy(b.id, 1) }),
-          el('button', { className: 'b', textContent: '复制', onclick: () => dup(b.id) }),
-          el('button', { className: 'b danger', textContent: '删除', onclick: () => remove(b.id) })));
+      const T = TYPES[n.type];
+      put(el('div', { className: 'selhead' }, typeIco(n.type), el('strong', { textContent: nodeName(n) }),
+        par ? el('button', { className: 'mini', title: '选中外层容器', innerHTML: ico('up'), onclick: () => select(par.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: '上移', innerHTML: ico('arrowup'), onclick: () => moveBy(n.id, -1) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: '下移', innerHTML: ico('arrowdown'), onclick: () => moveBy(n.id, 1) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: '包进一个新容器', innerHTML: ico('wrap'), onclick: () => wrapInBox(n.id) }) : null,
+        n.kids && n.id !== 'root' ? el('button', { className: 'mini', title: '拆开容器（保留里面的模块）', innerHTML: ico('unwrap'), onclick: () => unwrap(n.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: '复制', innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini danger', title: '删除', innerHTML: ico('trash'), onclick: () => remove(n.id) }) : null));
+      const content = [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
+      if (content.length && n.id !== 'root') put(el('h5', { textContent: '内容' }), content.map(s => field(s, n, ch)));
+      if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? '更换头像' : '选择图片…', onclick: pickAvatar })));
+      if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? '「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。' : n.source === 'bookmarks' ? '在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。' : '「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。' }));
+      for (const s of layFields(n, par)) put(s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
+      put(blockColorFields(n, ch));
     }
   }
 
   if (tab === 'colors') {
     page.colors = page.colors || {};
     const cch = (spec, live) => { save(); applyPage(); if (!live) renderSide(); };
-    put(el('p', { className: 'hint', style: { marginTop: '14px' }, textContent: '这里改的是整页的颜色。显示「默认」的项跟随上面的配色方案；单个模块还可以在「模块」里另外设置自己的颜色。' }),
+    put(el('p', { className: 'hint', style: { marginTop: '14px' }, textContent: '这里改的是整页的颜色。显示「默认」的项跟随上面的配色方案；单个模块或容器还可以在「结构」里另外设置自己的颜色。' }),
       el('h5', { textContent: '强调色' }), field({ k: 'accent', label: '强调色', t: 'color', swatches: SWATCHES }, page, cch));
     for (const [g, keys] of CV_GROUPS) {
       put(el('h5', { textContent: g }), keys.map(k => field({ k, label: CV[k][0], t: 'cvar' }, page.colors, cch)));
@@ -1519,7 +1884,7 @@ function renderSide() {
     let armed = false;
     const reset = el('button', { className: 'b danger', textContent: '所有颜色恢复默认', onclick: () => {
       if (!armed) { armed = true; reset.textContent = '再点一次确认'; setTimeout(() => { armed = false; reset.textContent = '所有颜色恢复默认'; }, 3000); return; }
-      page.colors = {}; blocks.forEach(b => { b.colors = {}; }); save(); render(); renderSide();
+      page.colors = {}; walk(root, n => { n.colors = {}; }); commit();
     } });
     put(el('h5', { textContent: '重置' }), el('div', { className: 'btns' }, reset));
   }
@@ -1528,7 +1893,7 @@ function renderSide() {
     let armed = false;
     const reset = el('button', { className: 'b danger', textContent: '恢复默认', onclick: () => {
       if (!armed) { armed = true; reset.textContent = '再点一次确认'; setTimeout(() => { armed = false; reset.textContent = '恢复默认'; }, 3000); return; }
-      page = clone(DEFAULT_PAGE); blocks = PRESETS['Chrome 风格'](); bgImage = ''; selId = null;
+      page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
       chrome.storage.local.remove('bgImage'); save(); render(); renderSide();
     } });
     put(
@@ -1539,7 +1904,7 @@ function renderSide() {
       el('p', { className: 'hint', textContent: '导出的文件包含布局、配色、便签、待办和背景图，可以在别的电脑上导入。' }),
       el('h5', { textContent: '同步' }),
       field({ k: 'sync', label: '跟随账号同步', t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
-      el('p', { className: 'hint', textContent: '打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号，并从同样的位置（文稿 › 我的主页）加载这个扩展。' + (syncErr ? '　上次同步失败：' + syncErr : '') }),
+      el('p', { className: 'hint', textContent: '打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。' + (syncErr ? '　上次同步失败：' + syncErr : '') }),
       el('h5', { textContent: '重置' }), el('div', { className: 'btns' }, reset),
       el('h5', { textContent: '关于' }),
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
@@ -1575,7 +1940,7 @@ async function shrinkImage(file, needW, needH, q = 0.86) {
 const kb = (n) => n > 1e6 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
 function pickAvatar() {
   pickFile('image/*', (file) => {
-    shrinkImage(file, 160, 160).then(url => { avatarImage = url; chrome.storage.local.set({ avatarImage }); renderTopbar(); renderSide(); });
+    shrinkImage(file, 160, 160).then(url => { avatarImage = url; chrome.storage.local.set({ avatarImage }); render(); renderSide(); });
   });
 }
 function pickImage() {
@@ -1589,7 +1954,7 @@ function pickImage() {
   });
 }
 function exportCfg() {
-  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 2, page, blocks, bgImage }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 4, page, root, bgImage }, null, 1)], { type: 'application/json' });
   const a = el('a', { href: URL.createObjectURL(blob), download: 'homebase-config.json' });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1597,13 +1962,10 @@ function importCfg() {
   pickFile('application/json,.json', async (file) => {
     try {
       const d = JSON.parse(await file.text());
-      if (!Array.isArray(d.blocks)) throw new Error('不是 Homebase 的配置文件');
-      page = { ...clone(DEFAULT_PAGE), ...d.page };
-      page.topbar = { ...clone(DEFAULT_PAGE.topbar), ...(d.page?.topbar || {}) };
-      blocks = d.blocks.filter(b => TYPES[b.type]).map(b => ({ ...clone(TYPES[b.type].def), ...b, id: b.id || uid() }));
+      if (!adoptLayout(d)) throw new Error('不是 Homebase 的配置文件');
       bgImage = d.bgImage || '';
       bgImage ? chrome.storage.local.set({ bgImage }) : chrome.storage.local.remove('bgImage');
-      selId = null; save(); render(); renderSide();
+      selId = null; commit();
     } catch (err) {
       $('#sideBody').prepend(el('p', { className: 'hint', style: { color: '#d93025' }, textContent: '导入失败：' + err.message }));
     }
@@ -1627,7 +1989,7 @@ function setEditing(on) {
   editing = on;
   document.body.classList.toggle('editing', on);
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
-  setTimeout(() => fitBar($('.tb-left')), 320);
+  setTimeout(fitBars, 320);
   if (!on) selId = null;
   render(); renderSide();
 }
@@ -1640,6 +2002,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches?.('textarea, select, [contenteditable=true], [contenteditable=plaintext-only], input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file])');
   if (mod && !e.altKey && e.key.toLowerCase() === 'z' && editing && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y' && editing && !typing) { e.preventDefault(); redo(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && editing && !typing && selId && selId !== 'root') { e.preventDefault(); remove(selId); return; }
   if (e.key === '/' && !mod && !typing && $('#modal').hidden) {
     const inp = $('.search input');
     if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
@@ -1651,7 +2014,8 @@ document.addEventListener('keydown', (e) => {
   if (!$('#modal').hidden) closeModal();
   else if (editing) setEditing(false);
 });
-$('#page').addEventListener('click', (e) => { if (editing && !e.target.closest('.block')) { selId = null; $$('.block.sel').forEach(x => x.classList.remove('sel')); renderSide(); } });
+// 编辑时点页面上的链接不跳转，只选中模块
+$('#page').addEventListener('click', (e) => { if (editing && e.target.closest('a[href]')) e.preventDefault(); }, true);
 
 /* ================= 链接打开方式 ================= */
 function openUrl(url, where) {
@@ -1675,42 +2039,40 @@ window.addEventListener('click', (e) => {
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
 chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage']).then(async ({ layout, bgImage: img, cfg, avatarImage: av }) => {
+  const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
-  if (!layout?.blocks && !cfg) {
+  if (!has(layout) && !cfg) {
     const d = await fetch('import.local.json').then(r => r.ok ? r.json() : null).catch(() => null);
-    if (d && Array.isArray(d.blocks)) {
-      layout = { page: d.page, blocks: d.blocks, savedAt: Date.now() };
+    if (has(d)) {
+      layout = { ...d, savedAt: Date.now() };
       if (d.bgImage) { img = d.bgImage; chrome.storage.local.set({ bgImage: img }); }
       if (d.avatarImage) { av = d.avatarImage; chrome.storage.local.set({ avatarImage: av }); }
       if (Array.isArray(d.searchHist)) chrome.storage.local.set({ searchHist: d.searchHist });
+      delete layout.bgImage; delete layout.avatarImage; delete layout.searchHist;
       chrome.storage.local.set({ layout });
     }
   }
   if (layout?.page?.sync !== false) {
     const remote = await pullSync();
-    if (remote && remote.savedAt > (layout?.savedAt || 0)) { layout = remote; setTimeout(() => chrome.storage.local.set({ layout: { page, blocks, savedAt } }), 0); }
-    else if (layout?.blocks && (!remote || remote.savedAt < (layout.savedAt || 0))) setTimeout(pushSync, 3000);
+    if (remote && remote.savedAt > (layout?.savedAt || 0)) layout = remote;
+    else if (has(layout) && (!remote || remote.savedAt < (layout.savedAt || 0))) setTimeout(pushSync, 3000);
   }
-  savedAt = layout?.savedAt || 0;
   avatarImage = av || '';
-  if (layout?.blocks) {
-    page = { ...clone(DEFAULT_PAGE), ...layout.page };
-    page.topbar = { ...clone(DEFAULT_PAGE.topbar), ...(layout.page?.topbar || {}) };
-    if (!layout.page?.v23) { Object.assign(page, { mode: 'tint', tint: '#199da9', accent: '#199da9', bgType: 'theme', v23: true }); setTimeout(save, 0); }
-    blocks = layout.blocks.filter(b => TYPES[b.type]).map(b => ({ ...clone(TYPES[b.type].def), ...b, ...(b.type === 'shortcuts' && !b.source ? { source: 'list', links: clone(DEFAULT_LINKS) } : {}) }));
-    blocks.forEach(b => { if (b.type === 'search' && !b.v28) { b.recentCount = 0; b.v28 = true; } });
-    if (layout.savedAt) savedAt = layout.savedAt;
-    if (page.topbar.avatarType === 'google') page.topbar.avatarType = 'url';
-    if (page.netIcons) page.iconSrc = 'google';
-    delete page.netIcons;
+  const fresh = !has(layout) && !cfg;
+  if (has(layout) && adoptLayout(layout)) {
+    savedAt = layout.savedAt || 0;
+    if (!layout.page?.v23) { Object.assign(page, { mode: 'tint', tint: '#199da9', accent: '#199da9', bgType: 'theme', v23: true }); }
+    if (!layout.root) setTimeout(save, 0); // 旧格式：迁移后马上存成新格式
   } else if (cfg) { // 从第一版迁移
-    blocks = [mk('clock'), mk('search'), mk('shortcuts', { source: 'bookmarks', folder: cfg.folder || '' })];
-    if (cfg.showFolders !== false) blocks.push(mk('folders', { exclude: cfg.folder || '' }));
+    const kids = [P('clock'), P('search'), P('shortcuts', { source: 'bookmarks', folder: cfg.folder || '' })];
+    if (cfg.showFolders !== false) kids.push(P('folders', { exclude: cfg.folder || '' }));
+    root = rootBox([headerBox(), mainBox(kids)]);
+    setTimeout(save, 0);
   }
-  if (!layout?.blocks && !cfg && chrome.topSites) {
+  if (fresh && chrome.topSites) {
     try {
       const top = (await chrome.topSites.get()).filter(t => /^https?:/.test(t.url)).slice(0, 10);
-      const sb = blocks.find(b => b.type === 'shortcuts' && b.source === 'list');
+      let sb = null; walk(root, n => { if (!sb && n.type === 'shortcuts' && n.source === 'list') sb = n; });
       if (sb && top.length) sb.links = top.map(t => ({ title: (t.title || new URL(t.url).hostname).split(/ [-–—|·] /)[0].slice(0, 24), url: t.url }));
       setTimeout(save, 0);
     } catch (_) {}

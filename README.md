@@ -11,7 +11,8 @@
 ## Features
 
 - **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z.
-- **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, weather, countdown, logo and free text. Layout presets get you started.
+- **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, weather, countdown, logo and free text, plus the bookmark bar, links, the Google apps menu and your avatar. Layout presets get you started.
+- **Everything is a module, laid out like a web page.** Containers arrange their children as a row, a column or a grid. Every module has its own position (in flow, sticky, absolute or fixed), size, margin and padding. A layer tree in the editor lets you nest, reorder and hide modules.
 - **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type, plus your recent searches taken from Chrome history. Hiding an entry never deletes your Chrome history.
 - **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
@@ -75,7 +76,8 @@ No build step and no dependencies: plain HTML, CSS and JavaScript.
 Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展。
 
 - 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做。
-- 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、天气、倒计时、标志、文字。
+- 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、天气、倒计时、标志、文字，以及书签栏、链接、Google 应用菜单、头像。
+- 所有东西都是模块，布局像网页：容器可以横排、竖排或网格排列子模块；每个模块都能设定位（跟随 / 吸顶 / 绝对 / 固定）、尺寸、外边距和内边距。编辑器里的「结构」树可以嵌套、排序、隐藏模块。
 - 搜索框可以切换搜索引擎，有打字联想和最近搜索（从 Chrome 浏览记录里读取；删除只是隐藏，不会动你的浏览记录）。
 - 完整的书签栏和下拉菜单，放不下的收进「»」。
 - 配色、背景、每个部件的颜色都能改。
