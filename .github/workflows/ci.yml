@@ -1,0 +1,52 @@
+# 每次推送和拉取请求都跑：发布检查、单元测试、无头 Chrome 场景测试、打包（HB-015，说明见 docs/RELEASE.md）
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: 发布检查（Manifest、权限说明、翻译、敏感信息）
+        run: node scripts/check.mjs
+
+      - name: 单元测试
+        run: node --test 'tests/unit/*.test.mjs'
+
+      - name: 安装中文字体
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+
+      - name: 场景测试（无头 Chrome）
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          "$CHROME" --version
+          node tests/run.mjs
+
+      - name: 打包并检查 zip
+        run: bash scripts/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebase-extension
+          path: dist/*.zip
+          retention-days: 14
+

@@ -29,6 +29,8 @@ export async function launch({ headless = true } = {}) {
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
     '--disable-background-networking', '--disable-component-update', '--disable-default-apps',
     '--mute-audio', '--lang=zh-CN', '--window-size=1280,800',
+    // Linux 的 CI 机器上 Chrome 的沙箱用不了（Ubuntu 24.04 限制了非特权用户命名空间），只在 CI 里关掉
+    ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
     ...(headless ? ['--headless=new'] : []), 'about:blank',
   ];
   const proc = spawn(exe, args, { stdio: 'ignore' });

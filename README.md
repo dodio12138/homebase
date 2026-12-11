@@ -42,7 +42,7 @@ To build a zip for the Chrome Web Store:
 ./scripts/package.sh
 ```
 
-The zip is written to `dist/homebase-<version>.zip`.
+The zip is written to `dist/homebase-<version>.zip`. Only files tracked by git go in, and the script then checks the zip: no private config, no tests or docs, no keys or personal data. `node scripts/check.mjs` runs the same source checks on their own (manifest, permission docs, translations, secrets). GitHub Actions runs these checks, the unit tests and the headless Chrome tests on every push. Details: [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Permissions
 
@@ -70,7 +70,8 @@ extension/   the extension itself (load this folder in Chrome)
   i18n.js, i18n-en.js                      interface language; English strings keyed by the Chinese text
   _locales/                                extension name and description per language
   icons/                                   extension icons
-scripts/     packaging
+scripts/     packaging and release checks
+tests/       unit and headless Chrome tests (see tests/README.md)
 store/       Chrome Web Store listing copy and screenshots
 ```
 
