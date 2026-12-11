@@ -589,5 +589,11 @@ window.HB_EN = {
 "可在「页面 › 其他 › 背景右击」里改回": "Change it back in Page › Other › Right-click on background",
 "右击改用浏览器菜单": "Use browser menu here",
 "可在这个模块的「外观 › 右击菜单」里改回": "Change it back in this module's Appearance › Right-click menu",
-"保存的布局无法读取，先显示默认布局；原数据已备份": "Your saved layout couldn't be read. Showing the default layout; the original data was backed up."
+"保存的布局无法读取，先显示默认布局；原数据已备份": "Your saved layout couldn't be read. Showing the default layout; the original data was backed up.",
+"另一个标签页同时改了布局，那一份已存为副本": "Another tab changed the layout at the same time. Its version was saved as a copy.",
+"另一台设备同时改了布局，那一份已存为副本": "Another device changed the layout at the same time. Its version was saved as a copy.",
+"布局在另一台设备上更新了，这里没同步的改动已存为副本": "The layout was updated on another device. Your unsynced changes here were saved as a copy.",
+"换成那一份": "Use that version",
+"换回我的": "Switch back to mine",
+"那一份无法读取": "That version couldn't be read"
 };

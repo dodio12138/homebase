@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { launch } from './lib/cdp.mjs';
 import { startServer, TESTS } from './lib/server.mjs';
 import { openHomebase } from './lib/hb.mjs';
+import { SCENARIOS } from './lib/scenarios.mjs';
 
 const args = process.argv.slice(2);
 const UPDATE = args.includes('--update');
@@ -165,10 +166,17 @@ try {
       fails = await Promise.race([page.eval(EDITOR), sleep(60000).then(async () => ['超时，停在：' + await page.eval('window.__edStep').catch(() => '?')])]); if (page.errors.length) fails.push('页面报错：' + page.errors.slice(0, 3).join(' | ')); }
     catch (e) { fails = ['运行出错：' + e.message]; }
     finally { await page.close(); }
-    results.push({ name: 'editor-ops', fails, notes: [], ms: null });
+    results.push({ name: 'editor-ops', fails, notes: [], ms: null, kind: '编辑器操作' });
+  }
+  // 保存与冲突的场景（HB-004）：一个接一个跑，每个会开好几个标签页
+  for (const sc of SCENARIOS.filter(x => !filter || x.name.includes(filter))) {
+    let fails;
+    try { fails = await Promise.race([sc.run(browser, srv.origin), sleep(60000).then(() => ['超时'])]); }
+    catch (e) { fails = ['运行出错：' + e.message]; }
+    results.push({ name: sc.name, fails, notes: [], ms: null, kind: '场景' });
   }
   for (const r of results) {
-    console.log(`${r.fails.length ? '✗' : r.known ? '!' : '✓'} ${r.name.padEnd(22)} ${r.ms != null ? r.ms + ' ms' : '（编辑器操作）'}`);
+    console.log(`${r.fails.length ? '✗' : r.known ? '!' : '✓'} ${r.name.padEnd(22)} ${r.ms != null ? r.ms + ' ms' : `（${r.kind}）`}`);
     for (const m of r.fails) console.log('    - ' + m);
     for (const m of r.notes) console.log('    · ' + m);
     if (r.fails.length) failed++;

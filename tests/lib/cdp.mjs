@@ -64,12 +64,13 @@ class Browser {
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((ok, no) => this.pending.set(id, { ok, no, method }));
   }
-  /* 新的浏览器上下文（独立的缓存、localStorage）里开一个页面 */
-  async newPage() {
-    const { browserContextId } = await this.send('Target.createBrowserContext', { disposeOnDetach: true });
+  /* 新的浏览器上下文（独立的缓存、localStorage）里开一个页面。
+     传 context（另一个页面的 page.ctx）时，在同一个上下文里再开一个标签页：两个页面共用模拟的 chrome.storage */
+  async newPage({ context = null } = {}) {
+    const browserContextId = context || (await this.send('Target.createBrowserContext', { disposeOnDetach: true })).browserContextId;
     const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
-    const page = new Page(this, sessionId, targetId, browserContextId);
+    const page = new Page(this, sessionId, targetId, browserContextId, !context);
     await page.init();
     return page;
   }
@@ -84,8 +85,8 @@ class Browser {
 
 /* network: 'online'（外部请求用固定假数据回复）| 'offline'（外部请求全部失败）| { delay: ms }（外部请求延迟后再回复） */
 class Page {
-  constructor(b, sessionId, targetId, ctx) {
-    this.b = b; this.s = sessionId; this.targetId = targetId; this.ctx = ctx;
+  constructor(b, sessionId, targetId, ctx, ownsCtx = true) {
+    this.b = b; this.s = sessionId; this.targetId = targetId; this.ctx = ctx; this.ownsCtx = ownsCtx;
     this.errors = []; this.external = []; this.network = 'online'; this.fakes = () => null;
     this.waiters = [];
     b.handlers.set(sessionId, (m, p) => this.onEvent(m, p));
@@ -126,6 +127,8 @@ class Page {
     const headers = [{ name: 'Content-Type', value: fake.type || 'text/plain; charset=utf-8' }, { name: 'Access-Control-Allow-Origin', value: '*' }];
     return this.send('Fetch.fulfillRequest', { requestId: id, responseCode: fake.status || 200, responseHeaders: headers, body: Buffer.from(fake.body || '').toString('base64') }).catch(() => {});
   }
+  /* 切到这个标签页（后台标签页的定时器会被浏览器放慢，用户打字时标签页一定在前台） */
+  front() { return this.send('Page.bringToFront'); }
   /* 页面里每个文档开始时先执行的脚本 */
   addInit(source) { return this.send('Page.addScriptToEvaluateOnNewDocument', { source }); }
   async goto(url) {
@@ -148,9 +151,10 @@ class Page {
     const { metrics } = await this.send('Performance.getMetrics');
     return Object.fromEntries(metrics.map(m => [m.name, m.value]));
   }
-  async close() {
+  /* 关掉这个标签页（和用户关标签页一样，会触发 pagehide）。上下文是这个页面自己建的才一起销毁 */
+  async close({ keepContext = false } = {}) {
     this.b.handlers.delete(this.s);
     await this.b.send('Target.closeTarget', { targetId: this.targetId }).catch(() => {});
-    await this.b.send('Target.disposeBrowserContext', { browserContextId: this.ctx }).catch(() => {});
+    if (this.ownsCtx && !keepContext) await this.b.send('Target.disposeBrowserContext', { browserContextId: this.ctx }).catch(() => {});
   }
 }

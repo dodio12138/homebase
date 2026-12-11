@@ -12,6 +12,24 @@
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('mock storage full', e); } };
   persist();
   window.__hbMock = st;
+  /* 多个标签页共用一份存储（和真实的 chrome.storage 一样）：每次读写前先从 localStorage 取最新的，
+     别的标签页写了之后，通过 storage 事件在这里触发 chrome.storage.onChanged */
+  const reload = () => {
+    let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
+    if (s) { for (const k of Object.keys(s)) st[k] = s[k]; reindex(); }
+  };
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    const before = { local: st.local, sync: st.sync };
+    reload();
+    for (const name of ['local', 'sync']) {
+      const changes = {};
+      for (const k of new Set([...Object.keys(before[name]), ...Object.keys(st[name])])) {
+        if (JSON.stringify(before[name][k]) !== JSON.stringify(st[name][k])) changes[k] = { oldValue: before[name][k], newValue: st[name][k] };
+      }
+      if (Object.keys(changes).length) setTimeout(() => fire('storage', changes, name), 0);
+    }
+  });
 
   function defaultTree() {
     const L = (id, title, url) => ({ id: String(id), title, url });
@@ -39,6 +57,7 @@
 
   function area(name) {
     const get = (keys) => {
+      reload();
       const all = st[name];
       if (keys == null) return later(deep(all));
       if (typeof keys === 'string') keys = [keys];
@@ -46,6 +65,7 @@
       return later(Object.fromEntries(Object.entries(keys).map(([k, d]) => [k, k in all ? deep(all[k]) : d])));
     };
     const set = (o) => {
+      reload();
       const changes = {};
       for (const [k, v] of Object.entries(o)) { changes[k] = { oldValue: st[name][k], newValue: deep(v) }; st[name][k] = deep(v); }
       persist();
@@ -53,6 +73,7 @@
       return later();
     };
     const remove = (keys) => {
+      reload();
       const changes = {};
       for (const k of [].concat(keys)) if (k in st[name]) { changes[k] = { oldValue: st[name][k] }; delete st[name][k]; }
       persist();

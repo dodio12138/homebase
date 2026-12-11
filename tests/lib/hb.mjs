@@ -20,8 +20,9 @@ export function fakeNet(url) {
   return null;
 }
 
-export async function openHomebase(browser, origin, { seed = {}, network = 'online', page: reuse = null, timeout = 20000 } = {}) {
-  const p = reuse || await browser.newPage();
+/* context：在已有页面的上下文里再开一个标签页（共用存储；这时 seed 不起作用，存储里已经有数据了） */
+export async function openHomebase(browser, origin, { seed = {}, network = 'online', page: reuse = null, context = null, timeout = 20000 } = {}) {
+  const p = reuse || await browser.newPage({ context });
   p.network = network;
   p.fakes = fakeNet;
   if (!reuse) await p.addInit(`window.__HB_SEED = JSON.parse(${JSON.stringify(JSON.stringify(seed))});\n${PROBE}`);

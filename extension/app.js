@@ -552,16 +552,57 @@ const openFolder = {};
 let saveT = null, lastSnap = null, undoStack = [], redoStack = [], savedAt = 0;
 const snap = () => JSON.stringify({ page, root });
 const layoutObj = () => ({ v: 4, page, root, savedAt });
-function writeLocal() { savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj() }); queueSync(); }
+/* 多个标签页 / 设备同时改（HB-004）：最后保存的那一份生效，另一份存进 layoutConflicts（最多 10 份），并提示可以换过去。
+   别的标签页或设备写了更新的版本时，如果这里正在编辑或有没保存的改动，先记在 extLocal / extSync，不马上采用：
+   这里接着保存时，那一份存成副本；什么都没改就退出编辑时，再采用那一份 */
+let extLocal = null, extSync = null;
+let pushedAt = 0; // 最后一次推送到同步的 savedAt；savedAt 比它新，说明这里有改动还没推送
+const bodyOf = (L) => JSON.stringify({ page: L.page, root: L.root });
+const copyOf = () => ({ v: 4, page: clone(page), root: clone(root), savedAt });
+function writeLocal(prev = null) {
+  const lost = [];
+  for (const [ext, reason] of [[extLocal, 'tab'], [extSync, 'sync']]) {
+    if (!ext || !(ext.savedAt > savedAt)) continue;
+    const b = bodyOf(ext);
+    if (b !== prev && b !== snap()) lost.push({ reason, layout: ext }); // 和改动前的这里一样，说明那边其实没改什么
+  }
+  extLocal = extSync = null;
+  savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj() }); queueSync();
+  if (lost.length) keepConflicts(lost, 'theirs');
+}
+async function keepConflicts(list, which) {
+  const { layoutConflicts: old } = await chrome.storage.local.get('layoutConflicts');
+  const arr = Array.isArray(old) ? old : [];
+  let added = 0;
+  for (const c of list) {
+    const b = bodyOf(c.layout);
+    if (arr.some(x => x?.layout && bodyOf(x.layout) === b)) continue;
+    arr.push({ at: Date.now(), reason: c.reason, layout: clone(c.layout) }); added++;
+  }
+  if (added) await chrome.storage.local.set({ layoutConflicts: arr.slice(-10) });
+  if (!which) return;
+  const L = list[list.length - 1].layout;
+  const msg = which === 'mine' ? i18n('布局在另一台设备上更新了，这里没同步的改动已存为副本')
+    : list.some(c => c.reason === 'tab') ? i18n('另一个标签页同时改了布局，那一份已存为副本') : i18n('另一台设备同时改了布局，那一份已存为副本');
+  toast(msg, { t: which === 'mine' ? i18n('换回我的') : i18n('换成那一份'), run: () => swapTo(L) }, 10000);
+}
+/* 换成冲突副本：现在这一份也存成副本，所以随时能换回来；也可以撤销 */
+function swapTo(L) {
+  const mine = copyOf();
+  if (!adoptLayout(L)) return toast(i18n('那一份无法读取'));
+  keepConflicts([{ reason: 'swap', layout: mine }]);
+  render(); renderSide(); flushSave();
+}
 function flushSave() {
   clearTimeout(saveT); saveT = null;
+  const prev = lastSnap;
   const s = snap();
   if (lastSnap !== null && s !== lastSnap) {
     undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift();
     redoStack = [];
   }
   lastSnap = s; updateUndoBtns();
-  writeLocal();
+  writeLocal(prev);
 }
 function restoreSnap(s) {
   const o = JSON.parse(s);
@@ -576,12 +617,12 @@ function updateUndoBtns() {
   if (u) u.disabled = !undoStack.length && !saveT;
   if (r) r.disabled = !redoStack.length;
 }
-function toast(msg, act) {
+function toast(msg, act, ms) {
   $$('.toast').forEach(t => t.remove());
   const t = el('div', { className: 'toast' + (act ? ' act' : ''), textContent: msg });
   if (act) t.append(el('button', { textContent: act.t, onclick: () => { t.remove(); act.run(); } }));
   document.body.append(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, act ? 4500 : 1400);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, ms || (act ? 4500 : 1400));
 }
 
 /* 跟随 Chrome 账号同步：布局和颜色分块存进 chrome.storage.sync（背景图和头像太大，不同步） */
@@ -593,6 +634,7 @@ function queueSync() {
 }
 let booted = false; // 启动完成前不推送、不接收同步：启动失败时绝不能把默认布局写出去
 async function pushSync() {
+  clearTimeout(syncT); syncT = null;
   if (!booted || page.sync === false || !chrome.storage.sync) return;
   const s = JSON.stringify({ v: 4, page, root }).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const parts = [];
@@ -601,6 +643,7 @@ async function pushSync() {
   parts.forEach((p, i) => { o['sync_' + i] = p; });
   try {
     await chrome.storage.sync.set(o);
+    markPushed(o.syncMeta.savedAt);
     const old = Object.keys(await chrome.storage.sync.get(null)).filter(k => /^sync_\d+$/.test(k) && +k.slice(5) >= parts.length);
     if (old.length) await chrome.storage.sync.remove(old);
     syncErr = '';
@@ -625,20 +668,52 @@ function adoptLayout(L) {
   if (selId && !locate(selId)) selId = null;
   return true;
 }
+function markPushed(t) { pushedAt = t; chrome.storage.local.set({ syncPushedAt: t }); }
+/* 采用同步来的版本。这里有还没推送的改动时，先把这里的存成副本并提示 */
+function takeSync(L) {
+  const mine = page.sync !== false && savedAt > pushedAt ? copyOf() : null;
+  if (!adoptLayout(L)) return false;
+  savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
+  markPushed(L.savedAt);
+  chrome.storage.local.set({ layout: layoutObj() }); render();
+  if (mine && bodyOf(mine) !== lastSnap) keepConflicts([{ reason: 'sync', layout: mine }], 'mine');
+  return true;
+}
+function takeLocal(L) {
+  if (!adoptLayout(L)) return false;
+  savedAt = L.savedAt; lastSnap = snap(); render(); queueSync();
+  return true;
+}
+/* 退出编辑时：编辑期间别处有更新、这里又没再保存过，就采用最新的那一份 */
+function settleExternal() {
+  if (saveT) return; // 还有没保存的改动：保存时再处理
+  const l = extLocal, s = extSync; extLocal = extSync = null;
+  if (s && s.savedAt > savedAt && !(l && l.savedAt > s.savedAt)) takeSync(s);
+  else if (l && l.savedAt > savedAt) takeLocal(l);
+}
 chrome.storage.onChanged?.addListener((ch, area) => {
   const L = ch.layout?.newValue;
-  if (!booted || area !== 'local' || !L || !(L.savedAt > savedAt) || editing) return;
-  if (adoptLayout(L)) { savedAt = L.savedAt; lastSnap = snap(); render(); queueSync(); }
+  if (!booted || area !== 'local' || !L || !(L.savedAt > savedAt)) return;
+  if (editing || saveT) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
+  takeLocal(L);
 });
 chrome.storage.onChanged?.addListener((ch, area) => {
-  if (!booted || area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false || editing) return;
+  if (!booted || area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false) return;
   if (ch.syncMeta.newValue.savedAt <= savedAt) return;
   pullSync().then(L => {
-    if (!L || L.savedAt <= savedAt || editing || !adoptLayout(L)) return;
-    savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = [];
-    chrome.storage.local.set({ layout: layoutObj() }); render();
+    if (!L || L.savedAt <= savedAt) return;
+    if (editing || saveT) { if (!(extSync?.savedAt >= L.savedAt)) extSync = L; return; }
+    takeSync(L);
   });
 });
+/* 关标签页、刷新、切走时：马上保存没保存的改动，并推送等待中的同步（否则 250 ms / 4 秒的延迟还没到，改动就丢了） */
+function flushNow() {
+  if (!booted) return;
+  if (saveT) flushSave();
+  if (syncT) pushSync();
+}
+addEventListener('pagehide', flushNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
 
 function save() {
   clearTimeout(saveT);
@@ -2514,6 +2589,7 @@ function swapSide() { const sb = $('#sideBody'); sb.classList.remove('swap'); vo
 function setEditing(on) {
   if (!on && pvNarrow) { pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); setTimeout(checkNarrow, 50); }
   editing = on;
+  if (!on) settleExternal();
   document.body.classList.toggle('editing', on);
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
   setTimeout(fitBars, 320);
@@ -2725,7 +2801,7 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'syncPushedAt']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, syncPushedAt: sp }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
@@ -2740,10 +2816,15 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).t
     }
   }
   const local = layout;
-  let remote = null, pushLater = false;
+  // 以前的版本没记录推送时间：当作已经推送过（和以前的行为一样，不会凭空产生冲突副本）
+  pushedAt = typeof sp === 'number' ? sp : (local?.savedAt || 0);
+  let remote = null, pushLater = false, unpushed = null;
   if (local?.page?.sync !== false) {
     remote = await pullSync();
-    if (remote && remote.savedAt > (local?.savedAt || 0)) layout = remote;
+    if (remote && remote.savedAt > (local?.savedAt || 0)) {
+      layout = remote;
+      if (has(local) && (local.savedAt || 0) > pushedAt) unpushed = local; // 本地有没推送的改动，同步里却有更新的版本
+    }
     else if (has(local) && (!remote || remote.savedAt < (local.savedAt || 0))) pushLater = true;
   }
   avatarImage = av || '';
@@ -2760,6 +2841,12 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).t
   if (adopted) {
     if (pushLater && layout === local) setTimeout(pushSync, 3000);
     savedAt = layout.savedAt || 0;
+    if (layout === remote) {
+      // 用了同步来的版本：存到本地，并记下推送时间，下次打开不会再把本地的旧版本当成冲突
+      markPushed(remote.savedAt);
+      chrome.storage.local.set({ layout: layoutObj() });
+      if (unpushed && bodyOf(unpushed) !== snap()) keepConflicts([{ reason: 'sync', layout: unpushed }], 'mine');
+    }
     // 读取时修正过的数据：丢了信息的（读不懂的值换成默认、危险地址清空、去掉未知模块）先把原数据备份到 layoutBackup，再保存；
     // 只补了 ID 等结构修复的直接保存，这样 ID 以后不再变化；只是 "300" → 300 这种的不保存
     const lossy = lastFixes.filter(f => f.lv === 'lossy');
