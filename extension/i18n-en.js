@@ -579,5 +579,14 @@ window.HB_EN = {
 "可以": "Yes",
 "不可以": "No",
 "右击显示模块菜单": "Right-click menu on modules",
-"页面文字默认不可选中": "Make page text unselectable"
+"页面文字默认不可选中": "Make page text unselectable",
+"右击菜单": "Right-click menu",
+"模块菜单": "Module menu",
+"浏览器菜单": "Browser menu",
+"主页菜单": "Homebase menu",
+"背景右击": "Right-click on background",
+"背景右击改用浏览器菜单": "Use browser menu on background",
+"可在「页面 › 其他 › 背景右击」里改回": "Change it back in Page › Other › Right-click on background",
+"右击改用浏览器菜单": "Use browser menu here",
+"可在这个模块的「外观 › 右击菜单」里改回": "Change it back in this module's Appearance › Right-click menu"
 };

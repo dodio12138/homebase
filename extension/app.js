@@ -158,7 +158,7 @@ const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
 const DEFAULT_PAGE = {
-  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', nosel: false, ctxMenu: true,
+  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', nosel: false, ctxMenu: true, bgMenu: 'browser',
   bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
   hideFab: false, title: i18n('新标签页'),
 };
@@ -204,7 +204,7 @@ const LAY_DEF = {
   // 在父容器里
   pos: 'flow', anchor: 'tl', x: 0, y: 0, z: 0,
   w: 'auto', h: 'auto', maxW: '', minH: '', span: 12, rspan: 1, grow: 0, self: 'auto',
-  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false, stack: false, cls: '', us: 'auto',
+  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false, stack: false, cls: '', us: 'auto', ctx: 'auto',
   // 作为容器
   disp: 'flex', dir: 'col', wrap: false, justify: 'start', items: 'stretch', gap: 12, cgap: null, cols: 12,
 };
@@ -1945,6 +1945,7 @@ async function nodeEl(n, par) {
   if (n.lay.card) { w.classList.add('boxed'); (w._inner || w).classList.add('glassy'); }
   if (n.lay.frost) w.classList.add('frost');
   if (n.lay.us === 'on' || n.lay.us === 'off') w.classList.add('us-' + n.lay.us);
+  if (n.lay.ctx === 'on' || n.lay.ctx === 'off') w.dataset.ctx = n.lay.ctx;
   if (n.lay.hide) w.classList.add('hid');
   for (const [k, v] of Object.entries(n.colors || {})) if (v) w.style.setProperty(k, v);
   applyLay(w, n, par);
@@ -2214,6 +2215,7 @@ const PAGE_FIELDS = [
     { k: 'title', label: i18n('标签页标题'), t: 'text' },
     { k: 'hideFab', label: i18n('隐藏编辑按钮'), t: 'toggle' },
     { k: 'ctxMenu', label: i18n('右击显示模块菜单'), t: 'toggle' },
+    { k: 'bgMenu', label: i18n('背景右击'), t: 'seg', opts: [['browser', i18n('浏览器菜单')], ['page', i18n('主页菜单')]] },
     { k: 'nosel', label: i18n('页面文字默认不可选中'), t: 'toggle' },
     { k: 'linkTarget', label: i18n('点击网站 / 书签'), t: 'seg', opts: [['new', i18n('新标签页')], ['same', i18n('当前标签页')]] },
     { k: 'searchTarget', label: i18n('搜索结果'), t: 'seg', opts: [['same', i18n('当前标签页')], ['new', i18n('新标签页')]] },
@@ -2285,6 +2287,7 @@ function layFields(n, par) {
   F.push({ k: 'card', label: i18n('卡片背景'), t: 'toggle' });
   if (n.kids && !isRoot) F.push({ k: 'frost', label: i18n('滚动时磨砂底'), t: 'toggle' });
   if (!isRoot) F.push({ k: 'hide', label: i18n('隐藏'), t: 'toggle' });
+  if (!isRoot) F.push({ k: 'ctx', label: i18n('右击菜单'), t: 'seg', opts: [['auto', i18n('跟随')], ['on', i18n('模块菜单')], ['off', i18n('浏览器菜单')]] });
   F.push({ k: 'us', label: i18n('文字可选中'), t: 'seg', opts: [['auto', i18n('跟随')], ['on', i18n('可以')], ['off', i18n('不可以')]] });
   F.push({ k: 'cls', label: i18n('CSS 类名'), t: 'text', ph: i18n('给自定义 CSS 用') });
   return F;
@@ -2629,10 +2632,13 @@ function ctxLink(a, e) {
 
 function nodeCtx(n) {
   const L = locate(n.id), items = [];
-  if (n.id !== 'root') {
-    items.push({ t: editing ? i18n('选中并编辑') : i18n('编辑这个模块'), i: 'sliders', run: () => { if (!editing) setEditing(true); select(n.id); } });
-  } else items.push({ t: editing ? i18n('页面设置') : i18n('编辑主页'), i: 'sliders', run: () => { if (!editing) setEditing(true); selId = null; tab = 'page'; renderSide(); } });
-  if (n.id === 'root') return [...items, { t: i18n('页面文字可以选中'), on: !page.nosel, run: () => { page.nosel = !page.nosel; applyPage(); save(); if (editing) renderSide(); } }];
+  if (n.id === 'root') return [
+    { t: editing ? i18n('页面设置') : i18n('编辑主页'), i: 'sliders', run: () => { if (!editing) setEditing(true); selId = null; tab = 'page'; renderSide(); } },
+    { t: i18n('页面文字可以选中'), on: !page.nosel, run: () => { page.nosel = !page.nosel; applyPage(); save(); if (editing) renderSide(); } },
+    '-',
+    { t: i18n('背景右击改用浏览器菜单'), i: 'reset', run: () => { page.bgMenu = 'browser'; save(); if (editing) renderSide(); toast(i18n('可在「页面 › 其他 › 背景右击」里改回')); } },
+  ];
+  items.push({ t: editing ? i18n('选中并编辑') : i18n('编辑这个模块'), i: 'sliders', run: () => { if (!editing) setEditing(true); select(n.id); } });
   items.push({ t: i18n('可以选中文字'), on: canSelect(n), run: () => { n.lay.us = canSelect(n) ? 'off' : 'on'; commit(); } });
   items.push('-',
     { t: i18n('复制一份'), i: 'copy', run: () => { dup(n.id); toast(i18n('已复制一份')); } },
@@ -2644,6 +2650,7 @@ function nodeCtx(n) {
     { t: i18n('放进新容器'), i: 'wrap', run: () => wrapInBox(n.id) },
     ...(n.type === 'box' && !n.role ? [{ t: i18n('拆开容器'), i: 'unwrap', run: () => unwrap(n.id) }] : []));
   items.push('-',
+    { t: i18n('右击改用浏览器菜单'), i: 'reset', run: () => { n.lay.ctx = 'off'; commit(); toast(i18n('可在这个模块的「外观 › 右击菜单」里改回')); } },
     { t: i18n('隐藏'), i: 'eyeoff', run: () => { n.lay.hide = true; commit(); toast(i18n('已隐藏，可在「编辑 › 结构」里点眼睛重新显示'), { t: i18n('撤销'), run: undo }); } });
   if (!n.role) items.push({ t: i18n('删除'), i: 'trash', danger: true, run: () => { remove(n.id); toast(i18n('已删除'), { t: i18n('撤销'), run: undo }); } });
   return items;
@@ -2687,6 +2694,10 @@ document.addEventListener('contextmenu', (e) => {
   const w = t.closest('.node[data-id]');
   const n = w ? locate(w.dataset.id)?.n : root;
   if (!n) return;
+  // 离得最近的明确设置说了算；没有设置时：背景看页面设置，容器空白处只在编辑时用模块菜单，其余模块都用
+  const pick = t.closest('.node[data-ctx]')?.dataset.ctx;
+  const use = pick ? pick === 'on' : n.id === 'root' ? page.bgMenu === 'page' : n.type === 'box' && !t.closest('a[href]') ? editing : true;
+  if (!use) return;
   e.preventDefault();
   if (editing && n.id !== 'root' && selId !== n.id) select(n.id);
   const groups = [];
