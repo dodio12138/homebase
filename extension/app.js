@@ -3,8 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BM = chrome.bookmarks;
 const BAR = '1';
-const uid = () => Math.random().toString(36).slice(2, 9);
-const clone = (o) => JSON.parse(JSON.stringify(o));
+const { uid, clone } = HBTree; // 模块树的纯函数在 core/tree.js
 /* 界面语言：i18n.js 先决定好 HB_LANG / HB_I18N */
 const LANG = window.HB_LANG || 'zh';
 const LOCALE = LANG === 'en' ? 'en-US' : 'zh-CN';
@@ -438,22 +437,15 @@ const TYPES = {
 };
 /* ================= 模块树 ================= */
 /* 补全默认值；不认识的模块丢掉 */
-function norm(n) {
-  const T = TYPES[n?.type]; if (!T) return null;
-  const o = { ...clone(T.def), ...n, id: n.id || uid() };
-  const lay = n.lay && typeof n.lay === 'object' && !Array.isArray(n.lay) ? n.lay : {}; // 损坏的数据：lay 不是对象就忽略
-  o.lay = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}), ...lay };
-  if (n.type === 'box' && lay.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
-  if (T.container) o.kids = (Array.isArray(n.kids) ? n.kids : []).map(norm).filter(Boolean); else delete o.kids;
-  return o;
-}
+let normImpl = null;
+function norm(n) { return (normImpl ||= HBTree.createNorm({ types: TYPES, layDef: LAY_DEF, typeLay: TYPE_LAY }))(n); }
 const mk = (type, extra = {}, lay = {}) => norm({ type, ...extra, lay: { ...(TYPE_LAY[type] || {}), ...lay } });
 const box = (name, lay, kids, extra = {}) => norm({ type: 'box', name, ...extra, lay: { ...TYPE_LAY.box, ...lay }, kids });
-function walk(n, fn, par = null) { fn(n, par); (n.kids || []).forEach(k => walk(k, fn, n)); }
-function locate(id, from) { let r = null; walk(from || root, (n, p) => { if (!r && n.id === id) r = { n, p, i: p ? p.kids.indexOf(n) : -1 }; }); return r; }
-function findRole(role) { let r = null; walk(root, n => { if (!r && n.role === role) r = n; }); return r; }
-function contains(a, id) { let f = false; walk(a, n => { if (n.id === id) f = true; }); return f; }
-function reId(n) { walk(n, x => { x.id = uid(); delete x.role; }); return n; }
+function walk(n, fn, par = null) { HBTree.walk(n, fn, par); }
+function locate(id, from) { return HBTree.locate(from || root, id); }
+function findRole(role) { return HBTree.findRole(root, role); }
+function contains(a, id) { return HBTree.contains(a, id); }
+function reId(n) { return HBTree.reId(n); }
 const nodeName = (n) => n.id === 'root' ? i18n('页面') : (i18n(n.name || '') || (n.type === 'link' ? n.text : '') || TYPES[n.type].name);
 
 /* 旧版（v3 及以前）的模块 → 新的节点 */
@@ -2035,30 +2027,15 @@ const commit = () => { save(); render(); renderSide(); };
 function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
 function markSel() { $$('.node.sel').forEach(x => x.classList.remove('sel')); if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t); }
 function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; if (revealInTabs(id)) render(); else markSel(); renderSide(); }
-function dup(id) { const L = locate(id); if (!L?.p) return; const c = reId(clone(L.n)); L.p.kids.splice(L.i + 1, 0, c); selId = c.id; commit(); }
-function remove(id) { const L = locate(id); if (!L?.p) return; L.p.kids.splice(L.i, 1); if (selId && !locate(selId)) selId = null; commit(); }
-function moveBy(id, d) { const L = locate(id); if (!L?.p) return; const j = L.i + d; if (j < 0 || j >= L.p.kids.length) return; [L.p.kids[L.i], L.p.kids[j]] = [L.p.kids[j], L.p.kids[L.i]]; commit(); }
-function moveNode(id, tid, zone) {
-  if (id === tid || id === 'root') return;
-  const S = locate(id); if (!S?.p || contains(S.n, tid)) return;
-  S.p.kids.splice(S.i, 1);
-  const T = locate(tid);
-  if (zone === 'in' && T.n.type === 'tabs') tabTarget(T.n, S.n).kids.push(S.n);
-  else if (zone === 'in' && T.n.kids) T.n.kids.push(S.n);
-  else if (T.p) T.p.kids.splice(T.i + (zone === 'after' ? 1 : 0), 0, S.n);
-  else root.kids.push(S.n);
-  selId = id; commit();
-}
+function dup(id) { const c = HBTree.dupNode(root, id); if (!c) return; selId = c.id; commit(); }
+function remove(id) { if (!HBTree.removeNode(root, id)) return; if (selId && !locate(selId)) selId = null; commit(); }
+function moveBy(id, d) { if (HBTree.moveBy(root, id, d)) commit(); }
+function moveNode(id, tid, zone) { if (!HBTree.moveNode(root, id, tid, zone, { intoTabs: tabTarget })) return; selId = id; commit(); }
 function wrapInBox(id) {
-  const L = locate(id); if (!L?.p) return;
-  const keep = { span: L.n.lay.span, w: L.n.lay.w, grow: L.n.lay.grow };
-  const b = box(i18n('容器'), { ...keep, dir: 'col', items: 'stretch' }, [L.n]);
-  L.p.kids.splice(L.i, 1, b); selId = b.id; commit();
+  const b = HBTree.wrapNode(root, id, (keep, kids) => box(i18n('容器'), { ...keep, dir: 'col', items: 'stretch' }, kids));
+  if (!b) return; selId = b.id; commit();
 }
-function unwrap(id) {
-  const L = locate(id); if (!L?.p || !L.n.kids) return;
-  L.p.kids.splice(L.i, 1, ...L.n.kids); selId = L.n.kids[0]?.id || L.p.id; commit();
-}
+function unwrap(id) { const next = HBTree.unwrapNode(root, id); if (next == null) return; selId = next; commit(); }
 function addNode(type, node) {
   const n = node || (type === 'box' ? box(i18n('容器'), {}, []) : type === 'tabs' ? mk('tabs', { kids: [pageBox(i18nf('页面 {0}', 1)), pageBox(i18nf('页面 {0}', 2))] }) : mk(type));
   const S = selId && locate(selId);

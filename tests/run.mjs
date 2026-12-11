@@ -86,6 +86,63 @@ async function runOne(browser, origin, f) {
   } finally { await page.close(); }
 }
 
+/* 编辑器操作：在真实页面里调用 app.js 的 dup / remove / moveBy / moveNode / wrapInBox / unwrap / undo，
+   检查模块树、页面、存储和撤销都对（HB-002：这些操作改成调用 core/tree.js 后行为不变） */
+const EDITOR = `(async () => {
+  const W = (ms) => new Promise(r => setTimeout(r, ms));
+  const out = [], ok = (c, m) => { if (!c) out.push(m); };
+  window.__edStep = 'start';
+  const ids = () => { const a = []; walk(root, n => a.push(n.id)); return a; };
+  const dupIds = () => { const a = ids(); return a.filter((x, i) => a.indexOf(x) !== i); };
+  const kidIds = (id) => locate(id).n.kids.map(k => k.id);
+  const inDom = (id) => !!document.querySelector('.node[data-id="' + id + '"]');
+  setEditing(true); await W(200);
+  const main = findRole('main'), M = main.id;
+  const note = main.kids.find(k => k.type === 'note').id, clock = main.kids.find(k => k.type === 'clock').id;
+  const tabsId = main.kids.find(k => k.type === 'tabs').id; // 撤销会换掉整棵树，所以只记 ID，用的时候再找
+  const start = JSON.stringify(root);
+
+  window.__edStep = 'dup(note); await W(4'; dup(note); await W(400);
+  const copy = selId, iNote = kidIds(M).indexOf(note);
+  ok(copy && copy !== note && kidIds(M)[iNote + 1] === copy, '复制：副本应在原模块后面并被选中');
+  ok(dupIds().length === 0, '复制后出现重复 ID');
+  ok(inDom(copy), '复制：副本没有显示在页面上');
+  ok((JSON.stringify(__hbMock.local.layout).match(/"type":"note"/g) || []).length >= 3, '复制：存储里没有多出便签');
+  window.__edStep = 'undo(); await W(300)'; undo(); await W(300);
+  ok(JSON.stringify(root) === start, '撤销复制后，模块树应和开始时一样');
+
+  const before = kidIds(M), i = before.indexOf(note);
+  window.__edStep = 'moveBy(note, -1);'; moveBy(note, -1); await W(100);
+  ok(kidIds(M)[i - 1] === note, '上移：位置不对');
+  moveBy(note, 1); await W(100);
+  ok(JSON.stringify(kidIds(M)) === JSON.stringify(before), '下移回去后顺序不对');
+
+  window.__edStep = 'moveNode(clock, tabs'; moveNode(clock, tabsId, 'in'); await W(200);
+  ok(locate(tabsId).n.kids[0].kids.some(k => k.id === clock), '移进分页：应放进当前页');
+  ok(selId === clock && inDom(clock), '移进分页：应选中并显示');
+  undo(); await W(300);
+  ok(JSON.stringify(root) === start, '撤销移动后，模块树应和开始时一样');
+
+  const snap0 = JSON.stringify(root);
+  window.__edStep = "moveNode(M, clock, '"; moveNode(M, clock, 'in'); moveNode(note, 'missing-id', 'after'); moveNode('root', note, 'after'); await W(200);
+  ok(JSON.stringify(root) === snap0, '无效移动（移进自己的子孙、目标不存在、移动根）不应改动模块树');
+
+  window.__edStep = 'wrapInBox(note);'; wrapInBox(note); await W(200);
+  const w = selId, wn = locate(w);
+  ok(wn && wn.n.type === 'box' && wn.n.kids.length === 1 && wn.n.kids[0].id === note && wn.p.id === M, '放进新容器：结构不对');
+  ok(inDom(w), '放进新容器：新容器没有显示');
+  window.__edStep = 'unwrap(w);'; unwrap(w); await W(200);
+  ok(selId === note && kidIds(M)[i] === note && !locate(w), '拆开容器：应回到原位置并选中原模块');
+
+  window.__edStep = 'select(note); remove'; select(note); remove(note); await W(400);
+  ok(!locate(note) && !inDom(note) && selId === null, '删除：模块应消失、取消选中');
+  ok(!JSON.stringify(__hbMock.local.layout).includes('"id":"' + note + '"'), '删除：存储里还有这个模块');
+  undo(); await W(300);
+  ok(!!locate(note) && inDom(note), '撤销删除：模块应回来');
+  setEditing(false);
+  return out;
+})()`;
+
 const t0 = Date.now();
 const srv = await startServer(); const browser = await launch();
 let failed = 0;
@@ -94,8 +151,19 @@ try {
   const queue = [...fixtures], results = [];
   await Promise.all([1, 2, 3, 4].map(async () => { while (queue.length) { const f = queue.shift(); results.push(await runOne(browser, srv.origin, f).catch(e => ({ name: f.name, fails: ['运行出错：' + e.message], notes: [] }))); } }));
   results.sort((a, b) => a.name.localeCompare(b.name));
+  if (!filter || 'editor'.includes(filter)) {
+    const seed = JSON.parse(readFileSync(join(FIX, 'v4-typical.json'), 'utf8')).seed;
+    const { page } = await openHomebase(browser, srv.origin, { seed });
+    let fails;
+    try {
+      await sleep(500);
+      fails = await Promise.race([page.eval(EDITOR), sleep(60000).then(async () => ['超时，停在：' + await page.eval('window.__edStep').catch(() => '?')])]); if (page.errors.length) fails.push('页面报错：' + page.errors.slice(0, 3).join(' | ')); }
+    catch (e) { fails = ['运行出错：' + e.message]; }
+    finally { await page.close(); }
+    results.push({ name: 'editor-ops', fails, notes: [], ms: null });
+  }
   for (const r of results) {
-    console.log(`${r.fails.length ? '✗' : r.known ? '!' : '✓'} ${r.name.padEnd(22)} ${r.ms != null ? r.ms + ' ms' : ''}`);
+    console.log(`${r.fails.length ? '✗' : r.known ? '!' : '✓'} ${r.name.padEnd(22)} ${r.ms != null ? r.ms + ' ms' : '（编辑器操作）'}`);
     for (const m of r.fails) console.log('    - ' + m);
     for (const m of r.notes) console.log('    · ' + m);
     if (r.fails.length) failed++;

@@ -3,7 +3,8 @@
 不需要安装任何 npm 依赖，只要 **Node 22+** 和本机的 **Chrome**（或用环境变量 `CHROME` 指定可执行文件）。
 
 ```bash
-node tests/run.mjs          # 回归测试（HB-001），约 15 秒
+node tests/run.mjs          # 回归测试（HB-001），约 20 秒
+node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002），不到 1 秒
 node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 ```
 
@@ -50,6 +51,18 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 - **已知风险 `risk`**：当前行为有疑问，但测试照常通过。
 - **已知问题 `knownIssue`**：当前行为不符合期望。这类问题会单独列出来，不算失败；等它开始通过时，测试会提示去掉这个标记。
 - 行为有意改变时，用 `node tests/run.mjs --update` 重新记录快照，并在提交说明里写清楚原因。
+
+另外还有一个不靠样本的用例 `editor-ops`：在真实页面里依次执行复制、上下移动、移进分页、无效移动、放进新容器、拆开容器、删除和撤销，检查模块树、页面和存储都对。
+
+## 单元测试 `unit/`（HB-002）
+
+模块树的纯函数在 `extension/core/tree.js`，不依赖 DOM 和 `chrome.*`，页面里通过 `HBTree` 使用，Node 里可以直接 `require`。`unit/tree.test.mjs` 用 Node 自带的 `node:test` 测：
+
+- 遍历和查找：`walk`、`locate`、`findRole`、`contains`、`reId`、`duplicateIds`；
+- 规范化 `createNorm`：未知类型、默认值的优先级、损坏的 `lay` / `kids`、幂等、不修改输入；
+- 改动：复制、删除、上下移动、移到前 / 后 / 里面、放进分页、放进新容器、拆开容器；
+- 边界：根不能移动或删除，不能移进自己的子孙（防环），目标不存在时不改动；
+- 随机做 2000 次操作，每次之后检查 ID 唯一、节点不重复出现、只有容器有 kids、移动不丢节点。
 
 ## 性能基准 `bench.mjs`（HB-007）
 

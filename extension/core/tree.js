@@ -1,0 +1,100 @@
+/* Homebase 模块树的纯函数（HB-002）：只操作传进来的树，不碰 DOM、存储和界面状态。
+ * 在页面里是普通脚本，挂到 globalThis.HBTree；在 Node 里可以 require，给单元测试用。
+ * 节点：{ id, type, ...属性, lay: {...}, kids?: [...] }，只有容器有 kids。
+ * 改动类的函数直接修改传进来的树，成功时返回有用的结果，不适用时返回 null / false 且不改树。 */
+(function (g) {
+  'use strict';
+
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+  /* ---------- 遍历和查找 ---------- */
+  function walk(n, fn, par = null) { fn(n, par); (n.kids || []).forEach(k => walk(k, fn, n)); }
+  /* 找到 id 对应的节点：{ n: 节点, p: 父节点（根是 null）, i: 在父节点里的位置（根是 -1） } */
+  function locate(root, id) {
+    let r = null;
+    walk(root, (n, p) => { if (!r && n.id === id) r = { n, p, i: p ? p.kids.indexOf(n) : -1 }; });
+    return r;
+  }
+  function findRole(root, role) { let r = null; walk(root, n => { if (!r && n.role === role) r = n; }); return r; }
+  /* a 自己或它的子孙里有没有 id */
+  function contains(a, id) { let f = false; walk(a, n => { if (n.id === id) f = true; }); return f; }
+  /* 给整棵子树换新 ID，并去掉 role（复制出来的容器不能再是「顶栏」「主体」） */
+  function reId(n, newId = uid) { walk(n, x => { x.id = newId(); delete x.role; }); return n; }
+  function duplicateIds(root) {
+    const seen = new Map();
+    walk(root, n => seen.set(n.id, (seen.get(n.id) || 0) + 1));
+    return [...seen].filter(([, c]) => c > 1).map(([id]) => id);
+  }
+
+  /* ---------- 规范化 ----------
+   * schema: { types: { [type]: { def, container } }, layDef, typeLay: { [type]: {...} }, newId }
+   * 返回 norm(n)：未知类型返回 null；补齐默认属性和布局；容器的 kids 逐个规范化并去掉无效的；非容器去掉 kids。
+   * 不修改传进来的对象。 */
+  function createNorm({ types, layDef, typeLay = {}, newId = uid }) {
+    return function norm(n) {
+      const T = types[n?.type]; if (!T) return null;
+      const o = { ...clone(T.def || {}), ...n, id: n.id || newId() };
+      const lay = isObj(n.lay) ? n.lay : {}; // 损坏的数据：lay 不是对象就忽略
+      o.lay = { ...layDef, ...(typeLay[n.type] || {}), ...lay };
+      if (n.type === 'box' && lay.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
+      if (T.container) o.kids = (Array.isArray(n.kids) ? n.kids : []).map(norm).filter(Boolean); else delete o.kids;
+      return o;
+    };
+  }
+
+  /* ---------- 改动 ---------- */
+  /* 复制一份放在原节点后面，返回副本（根不能复制） */
+  function dupNode(root, id, newId = uid) {
+    const L = locate(root, id); if (!L?.p) return null;
+    const c = reId(clone(L.n), newId);
+    L.p.kids.splice(L.i + 1, 0, c);
+    return c;
+  }
+  /* 删除，返回被删的节点（根不能删） */
+  function removeNode(root, id) {
+    const L = locate(root, id); if (!L?.p) return null;
+    return L.p.kids.splice(L.i, 1)[0];
+  }
+  /* 和前 / 后一个兄弟交换位置，d = -1 或 1 */
+  function moveBy(root, id, d) {
+    const L = locate(root, id); if (!L?.p) return false;
+    const j = L.i + d; if (j < 0 || j >= L.p.kids.length) return false;
+    [L.p.kids[L.i], L.p.kids[j]] = [L.p.kids[j], L.p.kids[L.i]];
+    return true;
+  }
+  /* 把 id 移到 tid 的前面 / 后面 / 里面（zone: 'before' | 'after' | 'in'）。
+   * 不能移动根，不能移到自己或自己的子孙里（防环），目标不存在时什么都不做。
+   * intoTabs(tabsNode, node)：放进「分页」时，决定放进哪一页（返回一个容器）；默认放在分页节点本身。 */
+  function moveNode(root, id, tid, zone, { intoTabs = (t) => t } = {}) {
+    if (id === tid || id === root.id) return false;
+    const S = locate(root, id); if (!S?.p || contains(S.n, tid)) return false;
+    if (!locate(root, tid)) return false;
+    S.p.kids.splice(S.i, 1);
+    const T = locate(root, tid);
+    if (zone === 'in' && T.n.type === 'tabs') intoTabs(T.n, S.n).kids.push(S.n);
+    else if (zone === 'in' && T.n.kids) T.n.kids.push(S.n);
+    else if (T.p) T.p.kids.splice(T.i + (zone === 'after' ? 1 : 0), 0, S.n);
+    else root.kids.push(S.n);
+    return true;
+  }
+  /* 用一个新容器把节点包起来，容器沿用节点的 span / w / grow。makeBox(keep, kids) 负责造容器。返回新容器 */
+  function wrapNode(root, id, makeBox) {
+    const L = locate(root, id); if (!L?.p) return null;
+    const keep = { span: L.n.lay.span, w: L.n.lay.w, grow: L.n.lay.grow };
+    const b = makeBox(keep, [L.n]);
+    L.p.kids.splice(L.i, 1, b);
+    return b;
+  }
+  /* 拆开容器：子节点放回原位置。返回之后应该选中的 id（第一个子节点，没有就是父节点） */
+  function unwrapNode(root, id) {
+    const L = locate(root, id); if (!L?.p || !L.n.kids) return null;
+    L.p.kids.splice(L.i, 1, ...L.n.kids);
+    return L.n.kids[0]?.id || L.p.id;
+  }
+
+  const HBTree = { uid, clone, walk, locate, findRole, contains, reId, duplicateIds, createNorm, dupNode, removeNode, moveBy, moveNode, wrapNode, unwrapNode };
+  g.HBTree = HBTree;
+  if (typeof module === 'object' && module.exports) module.exports = HBTree;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

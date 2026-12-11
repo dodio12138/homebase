@@ -1,0 +1,219 @@
+// core/tree.js 的单元测试（HB-002）。运行：node --test tests/unit/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const T = require('../../extension/core/tree.js');
+
+/* 一个很小的 schema，够测试用；真实的 TYPES 在 app.js 里，由浏览器回归测试覆盖 */
+const SCHEMA = {
+  types: {
+    box: { def: { name: '' }, container: true },
+    tabs: { def: {}, container: true },
+    clock: { def: { size: 64, opts: { a: 1 } } },
+    note: { def: { text: '' } },
+  },
+  layDef: { span: 12, w: 'auto', grow: 0, hide: false },
+  typeLay: { note: { card: true } },
+};
+let counter = 0;
+const seqId = () => 'n' + (++counter);
+const norm = T.createNorm({ ...SCHEMA, newId: seqId });
+
+/* 根 → [头部 box(role header) → [clock a], 主体 box(role main) → [note b, box c → [clock d, note e]], tabs t → [box p1 → [], box p2 → []]] */
+function sample() {
+  return norm({ id: 'root', type: 'box', role: 'root', kids: [
+    { id: 'h', type: 'box', role: 'header', kids: [{ id: 'a', type: 'clock' }] },
+    { id: 'm', type: 'box', role: 'main', kids: [
+      { id: 'b', type: 'note', text: 'hello' },
+      { id: 'c', type: 'box', lay: { span: 6, w: 'fill', grow: 1 }, kids: [{ id: 'd', type: 'clock' }, { id: 'e', type: 'note' }] },
+    ] },
+    { id: 't', type: 'tabs', kids: [{ id: 'p1', type: 'box', kids: [] }, { id: 'p2', type: 'box', kids: [] }] },
+  ] });
+}
+const ids = (n) => { const out = []; T.walk(n, x => out.push(x.id)); return out; };
+const kidIds = (root, id) => T.locate(root, id).n.kids.map(k => k.id);
+
+/* ---------- 遍历和查找 ---------- */
+test('walk 按深度优先顺序访问，并给出父节点', () => {
+  const r = sample(), seen = [];
+  T.walk(r, (n, p) => seen.push(n.id + '<' + (p ? p.id : '-')));
+  assert.deepEqual(seen, ['root<-', 'h<root', 'a<h', 'm<root', 'b<m', 'c<m', 'd<c', 'e<c', 't<root', 'p1<t', 'p2<t']);
+});
+test('locate 返回节点、父节点和位置；根的父节点是 null；找不到返回 null', () => {
+  const r = sample();
+  const L = T.locate(r, 'e');
+  assert.equal(L.n.id, 'e'); assert.equal(L.p.id, 'c'); assert.equal(L.i, 1);
+  assert.deepEqual([T.locate(r, 'root').p, T.locate(r, 'root').i], [null, -1]);
+  assert.equal(T.locate(r, 'nope'), null);
+});
+test('findRole 和 contains', () => {
+  const r = sample();
+  assert.equal(T.findRole(r, 'main').id, 'm');
+  assert.equal(T.findRole(r, 'nope'), null);
+  assert.ok(T.contains(T.locate(r, 'm').n, 'e'));
+  assert.ok(T.contains(T.locate(r, 'c').n, 'c'));
+  assert.ok(!T.contains(T.locate(r, 'c').n, 'b'));
+});
+test('reId 给整棵子树换新 ID 并去掉 role', () => {
+  const r = sample(); const m = T.clone(T.locate(r, 'm').n);
+  T.reId(m, seqId);
+  const after = ids(m);
+  assert.equal(new Set(after).size, after.length);
+  assert.ok(after.every(id => !ids(r).includes(id)));
+  let roles = 0; T.walk(m, n => { if (n.role) roles++; }); assert.equal(roles, 0);
+});
+test('duplicateIds 找出重复的 ID', () => {
+  const r = sample(); assert.deepEqual(T.duplicateIds(r), []);
+  T.locate(r, 'e').n.id = 'd';
+  assert.deepEqual(T.duplicateIds(r), ['d']);
+});
+
+/* ---------- 规范化 ---------- */
+test('norm：未知类型和非对象返回 null', () => {
+  for (const x of [null, undefined, 7, 'text', {}, { type: 'mystery' }]) assert.equal(norm(x), null);
+});
+test('norm：补默认属性和布局，顺序是 layDef < typeLay < 自己的 lay', () => {
+  const n = norm({ id: 'x', type: 'note', lay: { span: 4 } });
+  assert.deepEqual(n, { text: '', id: 'x', type: 'note', lay: { span: 4, w: 'auto', grow: 0, hide: false, card: true } });
+});
+test('norm：没有 ID 时生成一个，有就保留', () => {
+  assert.equal(norm({ id: 'keep', type: 'clock' }).id, 'keep');
+  assert.match(norm({ type: 'clock' }).id, /^n\d+$/);
+});
+test('norm：lay 不是对象就忽略（字符串、数组、null）', () => {
+  for (const lay of ['oops', [1, 2], null, 5]) assert.deepEqual(norm({ id: 'x', type: 'clock', lay }).lay, SCHEMA.layDef);
+});
+test('norm：容器的 kids 逐个规范化，去掉无效的；kids 不是数组按空处理', () => {
+  const n = norm({ id: 'b', type: 'box', kids: [null, 'x', { type: 'mystery' }, { id: 'k', type: 'clock' }] });
+  assert.deepEqual(n.kids.map(k => k.id), ['k']);
+  for (const kids of ['nope', 5, { 0: 1 }, null, undefined]) assert.deepEqual(norm({ id: 'b', type: 'box', kids }).kids, []);
+});
+test('norm：非容器去掉 kids', () => {
+  assert.equal('kids' in norm({ id: 'c', type: 'clock', kids: [{ id: 'k', type: 'clock' }] }), false);
+});
+test('norm：box 没写 stack 时，主体容器默认竖排，其他容器不竖排', () => {
+  assert.equal(norm({ id: 'a', type: 'box', role: 'main' }).lay.stack, true);
+  assert.equal(norm({ id: 'a', type: 'box' }).lay.stack, false);
+  assert.equal(norm({ id: 'a', type: 'box', role: 'main', lay: { stack: false } }).lay.stack, false);
+});
+test('norm：幂等，不修改输入，默认值不共享引用', () => {
+  const input = { id: 'r', type: 'box', lay: 'bad', kids: [{ id: 'c', type: 'clock' }, { type: 'note' }, 'junk'] };
+  const before = JSON.stringify(input);
+  const once = norm(input);
+  assert.equal(JSON.stringify(input), before);
+  assert.deepEqual(norm(T.clone(once)), once);
+  const c1 = norm({ id: 'x', type: 'clock' }), c2 = norm({ id: 'y', type: 'clock' });
+  c1.opts.a = 99; assert.equal(c2.opts.a, 1); assert.equal(SCHEMA.types.clock.def.opts.a, 1);
+});
+
+/* ---------- 改动 ---------- */
+test('dupNode：副本放在原节点后面，ID 全新且唯一，和原节点互不影响', () => {
+  const r = sample();
+  const c = T.dupNode(r, 'c', seqId);
+  assert.deepEqual(kidIds(r, 'm'), ['b', 'c', c.id]);
+  assert.deepEqual(T.duplicateIds(r), []);
+  c.kids[0].size = 1; assert.equal(T.locate(r, 'd').n.size, 64);
+});
+test('dupNode：复制「主体」时副本不带 role', () => {
+  const r = sample(); const c = T.dupNode(r, 'm', seqId);
+  assert.equal(c.role, undefined); assert.equal(T.findRole(r, 'main').id, 'm');
+});
+test('dupNode / removeNode：根和不存在的节点不处理', () => {
+  const r = sample(), before = JSON.stringify(r);
+  for (const id of ['root', 'nope']) { assert.equal(T.dupNode(r, id, seqId), null); assert.equal(T.removeNode(r, id), null); }
+  assert.equal(JSON.stringify(r), before);
+});
+test('removeNode：删掉并返回整棵子树', () => {
+  const r = sample(); const gone = T.removeNode(r, 'c');
+  assert.equal(gone.id, 'c'); assert.deepEqual(kidIds(r, 'm'), ['b']);
+  assert.equal(T.locate(r, 'd'), null);
+});
+test('moveBy：和兄弟交换；越界、根、不存在时不处理', () => {
+  const r = sample();
+  assert.equal(T.moveBy(r, 'b', 1), true); assert.deepEqual(kidIds(r, 'm'), ['c', 'b']);
+  assert.equal(T.moveBy(r, 'b', 1), false);
+  assert.equal(T.moveBy(r, 'c', -1), false);
+  assert.equal(T.moveBy(r, 'root', 1), false);
+  assert.equal(T.moveBy(r, 'nope', 1), false);
+  assert.deepEqual(kidIds(r, 'm'), ['c', 'b']);
+});
+test('moveNode：放到前面 / 后面 / 容器里面', () => {
+  let r = sample();
+  assert.ok(T.moveNode(r, 'a', 'b', 'before')); assert.deepEqual(kidIds(r, 'm'), ['a', 'b', 'c']); assert.deepEqual(kidIds(r, 'h'), []);
+  r = sample();
+  assert.ok(T.moveNode(r, 'a', 'b', 'after')); assert.deepEqual(kidIds(r, 'm'), ['b', 'a', 'c']);
+  r = sample();
+  assert.ok(T.moveNode(r, 'b', 'c', 'in')); assert.deepEqual(kidIds(r, 'c'), ['d', 'e', 'b']);
+});
+test('moveNode：「放进」非容器时放到它前面（现有行为）', () => {
+  const r = sample();
+  assert.ok(T.moveNode(r, 'a', 'b', 'in')); assert.deepEqual(kidIds(r, 'm'), ['a', 'b', 'c']);
+});
+test('moveNode：不能移到自己或自己的子孙里（防环），不能移动根', () => {
+  const r = sample(), before = JSON.stringify(r);
+  assert.equal(T.moveNode(r, 'm', 'd', 'in'), false);
+  assert.equal(T.moveNode(r, 'c', 'c', 'in'), false);
+  assert.equal(T.moveNode(r, 'm', 'c', 'after'), false);
+  assert.equal(T.moveNode(r, 'root', 'b', 'after'), false);
+  assert.equal(JSON.stringify(r), before);
+});
+test('moveNode：目标不存在时什么都不改（以前会先删掉节点再出错，模块丢失）', () => {
+  const r = sample(), before = JSON.stringify(r);
+  assert.equal(T.moveNode(r, 'b', 'nope', 'after'), false);
+  assert.equal(T.moveNode(r, 'nope', 'b', 'after'), false);
+  assert.equal(JSON.stringify(r), before);
+});
+test('moveNode：放到根的前后时，放进根的末尾', () => {
+  const r = sample();
+  assert.ok(T.moveNode(r, 'b', 'root', 'after'));
+  assert.equal(r.kids.at(-1).id, 'b');
+});
+test('moveNode：放进分页时由 intoTabs 决定放进哪一页；默认放在分页本身', () => {
+  let r = sample();
+  assert.ok(T.moveNode(r, 'a', 't', 'in', { intoTabs: (tabs) => tabs.kids[1] }));
+  assert.deepEqual(kidIds(r, 'p2'), ['a']);
+  r = sample();
+  assert.ok(T.moveNode(r, 'a', 't', 'in'));
+  assert.deepEqual(kidIds(r, 't'), ['p1', 'p2', 'a']);
+});
+test('wrapNode：用新容器包起来，沿用 span / w / grow，位置不变', () => {
+  const r = sample();
+  const b = T.wrapNode(r, 'c', (keep, kids) => norm({ id: 'w', type: 'box', lay: keep, kids }));
+  assert.equal(b.id, 'w'); assert.deepEqual(kidIds(r, 'm'), ['b', 'w']); assert.deepEqual(kidIds(r, 'w'), ['c']);
+  assert.deepEqual([b.lay.span, b.lay.w, b.lay.grow], [6, 'fill', 1]);
+  assert.equal(T.wrapNode(r, 'root', () => assert.fail('不应该调用')), null);
+});
+test('unwrapNode：子节点放回原位置；返回第一个子节点，空容器返回父节点；非容器和根不处理', () => {
+  let r = sample();
+  assert.equal(T.unwrapNode(r, 'c'), 'd'); assert.deepEqual(kidIds(r, 'm'), ['b', 'd', 'e']);
+  r = sample();
+  assert.equal(T.unwrapNode(r, 'p1'), 't'); assert.deepEqual(kidIds(r, 't'), ['p2']);
+  assert.equal(T.unwrapNode(r, 'b'), null);
+  assert.equal(T.unwrapNode(r, 'root'), null);
+});
+
+/* ---------- 随机操作：不变量 ---------- */
+test('随机做 2000 次操作后：ID 唯一、没有节点出现两次、只有容器有 kids、移动不丢节点', () => {
+  let seed = 42; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const r = sample();
+  const makeBox = (keep, kids) => norm({ type: 'box', lay: keep, kids });
+  for (let i = 0; i < 2000; i++) {
+    const all = ids(r), id = pick(all), tid = pick(all);
+    const countBefore = all.length;
+    const op = pick(['dup', 'remove', 'moveBy', 'move', 'move', 'move', 'wrap', 'unwrap']);
+    if (op === 'dup' && countBefore < 150) T.dupNode(r, id, seqId);
+    else if (op === 'remove' && countBefore > 20) T.removeNode(r, id);
+    else if (op === 'moveBy') T.moveBy(r, id, pick([-1, 1]));
+    else if (op === 'move') { T.moveNode(r, id, tid, pick(['before', 'after', 'in'])); assert.equal(ids(r).length, countBefore, '移动后节点数变了'); }
+    else if (op === 'wrap' && countBefore < 150) T.wrapNode(r, id, makeBox);
+    else if (op === 'unwrap') T.unwrapNode(r, id);
+    assert.deepEqual(T.duplicateIds(r), [], `第 ${i} 次（${op}）后出现重复 ID`);
+    const objs = new Set(); let ok = true;
+    T.walk(r, (n) => { if (objs.has(n)) ok = false; objs.add(n); if (!!SCHEMA.types[n.type].container !== Array.isArray(n.kids)) ok = false; });
+    assert.ok(ok, `第 ${i} 次（${op}）后树结构不对`);
+    assert.equal(r.id, 'root');
+  }
+});
