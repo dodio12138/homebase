@@ -1,0 +1,15 @@
+{
+ "name": "garbage-null-root",
+ "desc": "无法识别的布局（root 是 null）：应退回默认布局、不白屏",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "root": null
+   }
+  }
+ },
+ "expect": {
+  "hasSearch": true
+ }
+}

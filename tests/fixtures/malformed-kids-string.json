@@ -1,0 +1,38 @@
+{
+ "name": "malformed-kids-string",
+ "desc": "某个容器的 kids 不是数组：用户的其他内容（便签）必须保留在存储里",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "v23": true
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "kids": [
+      {
+       "id": "n1",
+       "type": "note",
+       "text": "我的便签"
+      },
+      {
+       "id": "b1",
+       "type": "box",
+       "kids": "not-an-array"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {
+  "storedContains": "我的便签",
+  "noteText": "我的便签"
+ },
+ "settle": 4500,
+ "knownIssue": "HB-003：norm() 遇到非数组 kids 抛错 → 启动中断，显示默认布局；约 3 秒后同步逻辑把默认布局写回本地存储并推送到同步，用户原有布局和内容丢失"
+}

@@ -1,0 +1,46 @@
+{
+ "name": "v4-custom-theme",
+ "desc": "v4 布局，有 v23 标记和自定义主题：主题必须保持不变",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "v23": true,
+     "mode": "dark",
+     "accent": "#ff6600",
+     "tint": "#123456",
+     "bgType": "color",
+     "bgColor": "#101010",
+     "radius": 4,
+     "font": "serif"
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "lay": {
+      "disp": "flex",
+      "dir": "col"
+     },
+     "kids": [
+      {
+       "id": "c1",
+       "type": "clock"
+      },
+      {
+       "id": "s1",
+       "type": "search"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {
+  "page.mode": "dark",
+  "page.accent": "#ff6600",
+  "page.bgType": "color"
+ }
+}

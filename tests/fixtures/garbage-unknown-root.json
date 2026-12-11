@@ -1,0 +1,17 @@
+{
+ "name": "garbage-unknown-root",
+ "desc": "无法识别的布局（root 是未知类型）：应退回默认布局、不白屏",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "root": {
+     "type": "nope"
+    }
+   }
+  }
+ },
+ "expect": {
+  "hasSearch": true
+ }
+}

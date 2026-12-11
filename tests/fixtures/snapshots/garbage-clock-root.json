@@ -1,0 +1,30 @@
+{
+ "page": {
+  "mode": "tint",
+  "tint": "#199da9",
+  "accent": "#199da9",
+  "bgType": "theme",
+  "v23": true,
+  "sync": true,
+  "lang": "auto"
+ },
+ "rootId": "root",
+ "rootType": "clock",
+ "treeNodes": 1,
+ "maxDepth": 0,
+ "types": [
+  "clock"
+ ],
+ "duplicateIds": [],
+ "domNodes": 1,
+ "hasSearch": false,
+ "stored": {
+  "v": 4,
+  "hasRoot": true,
+  "hasBlocks": false
+ },
+ "idsStableAfterReload": true,
+ "shape": [
+  "0:clock"
+ ]
+}

@@ -1,0 +1,74 @@
+{
+ "name": "malformed",
+ "desc": "结构异常：未知类型、null 子节点、缺 ID、重复 ID、非容器带 kids、lay 是字符串、字段类型错误",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "v23": true,
+     "mode": 123,
+     "radius": "big"
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "lay": "oops",
+     "kids": [
+      null,
+      7,
+      "text",
+      {
+       "type": "clock"
+      },
+      {
+       "id": "dup",
+       "type": "note",
+       "text": "a"
+      },
+      {
+       "id": "dup",
+       "type": "note",
+       "text": "b"
+      },
+      {
+       "id": "x1",
+       "type": "mystery"
+      },
+      {
+       "id": "c2",
+       "type": "clock",
+       "kids": [
+        {
+         "id": "k",
+         "type": "search"
+        }
+       ]
+      },
+      {
+       "id": "b2",
+       "type": "box",
+       "lay": {
+        "span": "wide",
+        "m": "x"
+       },
+       "kids": [
+        {
+         "id": "s2",
+         "type": "search"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {},
+ "allow": [
+  "duplicateIds"
+ ],
+ "risk": "HB-003：重复 ID 会被原样保留；mode/radius 的错误类型没有校验"
+}

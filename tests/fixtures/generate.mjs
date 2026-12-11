@@ -1,0 +1,134 @@
+// 生成 tests/fixtures/*.json。手写的小样本直接写在这里；大样本用 app.js 自己的 mk/box 在页面里构造，
+// 再把 ID 改成固定编号，保证每次生成结果一样。所有数据都是虚构的。
+//   node tests/fixtures/generate.mjs
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch } from '../lib/cdp.mjs';
+import { startServer } from '../lib/server.mjs';
+import { openHomebase } from '../lib/hb.mjs';
+
+const DIR = dirname(fileURLToPath(import.meta.url));
+const SAVED = Date.UTC(2026, 11, 1); // 固定的保存时间
+const out = [];
+const add = (name, desc, seed, expect = {}, extra = {}) => out.push({ name, desc, seed, expect, ...extra });
+
+/* ---------- 手写样本 ---------- */
+add('fresh', '全新安装：存储为空，应生成默认布局', {}, { 'page.mode': 'tint', hasSearch: true });
+
+add('v1-cfg', '第一版配置（只有 cfg）：迁移成「顶栏 + 时钟/搜索/快捷方式/文件夹」', { local: { cfg: { folder: '常用', showFolders: true } } },
+  { types: ['apps', 'avatar', 'bmbar', 'box', 'clock', 'folders', 'link', 'search', 'shortcuts'], 'stored.v': 4 });
+
+add('v2-blocks', 'v2 的 blocks 格式（含一个未知类型）：迁移到模块树，未知类型被丢弃', { local: { layout: {
+  page: { mode: 'dark', bgType: 'color', bgColor: '#20232a', width: 900, top: 10, gap: 24, netIcons: true, topbar: { show: true, gmail: false, avatarType: 'google' } },
+  blocks: [
+    { id: 'a', type: 'clock', width: 12, align: 'center', size: 72 },
+    { id: 'b', type: 'search', width: 12 },
+    { id: 'c', type: 'shortcuts', width: 8, folder: '常用', boxed: true },
+    { id: 'd', type: 'note', width: 4, text: '旧版便签内容', mt: 12 },
+    { id: 'e', type: 'todo', width: 6, items: [{ id: 't1', text: '旧待办', done: false }] },
+    { id: 'f', type: 'folders', width: 12, exclude: '常用' },
+    { id: 'g', type: 'not-a-module', width: 12 },
+  ] } } },
+  { 'pageFull.iconSrc': 'google', 'stored.v': 4, unknownTypes: [] },
+  { risk: 'HB-003：旧格式里用户选的深色主题会被重置成默认主题（没有 v23 标记）' });
+
+add('v4-no-v23', 'v4 布局但 page 没有 v23 标记、用户选了深色：记录当前迁移行为（HB-003 要确认是否会覆盖用户配色）',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { mode: 'dark', accent: '#ff6600', bgType: 'color', bgColor: '#101010' },
+    root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'c1', type: 'clock' }, { id: 's1', type: 'search' }] } } } },
+  {}, { risk: 'HB-003：没有 v23 标记时，mode/accent/bgType 会被重置成默认主题' });
+
+add('v4-custom-theme', 'v4 布局，有 v23 标记和自定义主题：主题必须保持不变',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true, mode: 'dark', accent: '#ff6600', tint: '#123456', bgType: 'color', bgColor: '#101010', radius: 4, font: 'serif' },
+    root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'c1', type: 'clock' }, { id: 's1', type: 'search' }] } } } },
+  { 'page.mode': 'dark', 'page.accent': '#ff6600', 'page.bgType': 'color' });
+
+add('malformed', '结构异常：未知类型、null 子节点、缺 ID、重复 ID、非容器带 kids、lay 是字符串、字段类型错误',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true, mode: 123, radius: 'big' },
+    root: { id: 'root', type: 'box', role: 'root', lay: 'oops', kids: [
+      null, 7, 'text',
+      { type: 'clock' },
+      { id: 'dup', type: 'note', text: 'a' }, { id: 'dup', type: 'note', text: 'b' },
+      { id: 'x1', type: 'mystery' },
+      { id: 'c2', type: 'clock', kids: [{ id: 'k', type: 'search' }] },
+      { id: 'b2', type: 'box', lay: { span: 'wide', m: 'x' }, kids: [{ id: 's2', type: 'search' }] },
+    ] } } } },
+  {}, { allow: ['duplicateIds'], risk: 'HB-003：重复 ID 会被原样保留；mode/radius 的错误类型没有校验' });
+
+add('malformed-kids-string', '某个容器的 kids 不是数组：用户的其他内容（便签）必须保留在存储里',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'root', type: 'box', role: 'root', kids: [
+    { id: 'n1', type: 'note', text: '我的便签' }, { id: 'b1', type: 'box', kids: 'not-an-array' }] } } } },
+  { storedContains: '我的便签', noteText: '我的便签' },
+  { settle: 4500, knownIssue: 'HB-003：norm() 遇到非数组 kids 抛错 → 启动中断，显示默认布局；约 3 秒后同步逻辑把默认布局写回本地存储并推送到同步，用户原有布局和内容丢失' });
+
+for (const [name, layout, desc] of [
+  ['garbage-string', 'oops', 'layout 是字符串'],
+  ['garbage-null-root', { v: 4, root: null }, 'root 是 null'],
+  ['garbage-blocks', { blocks: 'x' }, 'blocks 不是数组'],
+  ['garbage-unknown-root', { v: 4, root: { type: 'nope' } }, 'root 是未知类型'],
+]) add(name, `无法识别的布局（${desc}）：应退回默认布局、不白屏`, { local: { layout } }, { hasSearch: true });
+
+add('garbage-clock-root', 'root 是时钟（非容器）：记录当前行为', { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'r', type: 'clock' } } } },
+  {}, { allow: ['rootType'], risk: 'HB-003：root 不是容器也会被接受' });
+
+/* 同步：按 pushSync 的格式分块 */
+const syncOf = (L, savedAt) => {
+  const s = JSON.stringify(L).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const o = {}, parts = [];
+  for (let i = 0; i < s.length; i += 3800) parts.push(s.slice(i, i + 3800));
+  parts.forEach((p, i) => { o['sync_' + i] = p; });
+  o.syncMeta = { n: parts.length, savedAt };
+  return o;
+};
+const tiny = (note) => ({ v: 4, page: { v23: true }, root: { id: 'root', type: 'box', role: 'root', kids: [{ id: 'n1', type: 'note', text: note }] } });
+add('sync-newer', '本地和同步都有布局，同步的更新：应采用同步的版本',
+  { local: { layout: { ...tiny('本地旧版'), savedAt: SAVED } }, sync: syncOf(tiny('同步新版'), SAVED + 60000) }, { noteText: '同步新版' });
+add('sync-older', '同步的版本更旧：应保留本地版本',
+  { local: { layout: { ...tiny('本地新版'), savedAt: SAVED + 60000 } }, sync: syncOf(tiny('同步旧版'), SAVED) }, { noteText: '本地新版' });
+add('sync-corrupt', '同步数据缺分块：应忽略同步，保留本地',
+  { local: { layout: { ...tiny('本地'), savedAt: SAVED } }, sync: (() => { const o = syncOf(tiny('同步'), SAVED + 60000); o.syncMeta.n += 1; return o; })() }, { noteText: '本地' });
+
+/* ---------- 用 app 自己构造的大样本 ---------- */
+const BUILD = {
+  typical: `rootBox([headerBox(), mainBox([
+      mk('clock', { face: 'digital', layout: 'ios' }, { span: 12 }), mk('search', {}, { span: 12 }),
+      mk('shortcuts', { source: 'bookmarks', folder: '常用' }, { span: 8, card: true }), mk('note', { text: '便签' }, { span: 4, card: true }),
+      mk('todo', { items: [{ id: 't1', text: '写周报', done: false }, { id: 't2', text: '买牛奶', done: true }] }, { span: 6, card: true }),
+      mk('weather', { city: 'Testville' }, { span: 6, card: true }), mk('calendar', { events: '12-25 节日\\n2027-01-01 新年' }, { span: 6, card: true }),
+      mk('rss', { feeds: 'https://feeds.example.com/news.xml\\nhttps://feeds.example.com/tech.xml' }, { span: 6, card: true }),
+      mk('countdown', { title: '新年', date: '2027-01-01' }, { span: 4 }), mk('quote', { mode: 'daily' }, { span: 4 }),
+      mk('worldclock', { zones: '伦敦 = Europe/London\\n纽约 = America/New_York' }, { span: 4 }), mk('focus', {}, { span: 6 }),
+      mk('text', { text: '你好' }, { span: 6 }), mk('logo', {}, { span: 12 }),
+      mk('folders', {}, { span: 12 }), mk('bmcards', {}, { span: 12 }),
+      (() => { const t = mk('tabs', {}, { span: 12 }); t.kids = [pageBox('页面 1'), pageBox('页面 2')]; t.kids[0].kids.push(mk('clock')); t.kids[1].kids.push(mk('note', { text: '第二页' })); return t; })(),
+    ])])`,
+  big: `(() => { const T = ['clock','search','shortcuts','note','todo','countdown','calendar','quote','worldclock','focus','text','logo','folders','bmcards'];
+      const kids = []; for (let i = 0; i < 100; i++) { const t = T[i % T.length]; kids.push(mk(t, t === 'note' ? { text: '便签 ' + i } : t === 'text' ? { text: '文字 ' + i } : {}, { span: i % 3 ? 4 : 12, card: i % 2 === 0 })); }
+      return rootBox([headerBox(), mainBox(kids)]); })()`,
+  deep: `(() => { let n = mk('clock'); for (let i = 0; i < 30; i++) n = box('第 ' + (30 - i) + ' 层', {}, [n]); return rootBox([headerBox(), mainBox([mk('search'), n])]); })()`,
+  links: `rootBox([headerBox(), mainBox([mk('search'), mk('shortcuts', { source: 'bookmarks', folder: '大量' }, { span: 12 }), mk('bmcards', { limit: 1000 }, { span: 12 })])])`,
+};
+const bigBookmarks = () => {
+  const L = (id, title, url) => ({ id: String(id), title, url });
+  const kids = []; for (let i = 0; i < 1000; i++) kids.push(L(5000 + i, `站点 ${i}`, `https://site${i}.example.com/`));
+  return { id: '0', title: '', children: [{ id: '1', title: '书签栏', children: [{ id: '4000', title: '大量', children: kids }, { id: '4001', title: '常用', children: [L(4002, 'Example', 'https://example.com/')] }] }, { id: '2', title: '其他书签', children: [] }] };
+};
+
+const srv = await startServer(); const browser = await launch();
+try {
+  const { page } = await openHomebase(browser, srv.origin, {});
+  const built = {};
+  for (const [k, expr] of Object.entries(BUILD)) {
+    built[k] = await page.eval(`(() => { const r = ${expr}; let i = 0; walk(r, n => { if (n.id !== 'root') n.id = n.type + '-' + (++i); });
+      const p = JSON.parse(JSON.stringify(page)); return JSON.parse(JSON.stringify({ v: 4, page: { ...p, v23: true }, root: r, savedAt: ${SAVED} })); })()`);
+  }
+  await page.close();
+  add('v4-typical', '当前版本的典型布局：所有模块类型各一个，含分页、天气、新闻', { local: { layout: built.typical }, granted: ['https://feeds.example.com/*'] }, { 'stored.v': 4 });
+  add('v4-big-100', '复杂布局：主体里 100 个模块', { local: { layout: built.big } }, {});
+  add('v4-deep-30', '深层嵌套：30 层容器，最里面一个时钟', { local: { layout: built.deep } }, { minDepth: 32 });
+  add('v4-links-1000', '1000 个书签：快捷方式和书签卡片都显示同一个 1000 项的文件夹', { local: { layout: built.links }, bookmarks: bigBookmarks() }, {});
+} finally { await browser.close(); srv.close(); }
+
+mkdirSync(DIR, { recursive: true });
+for (const f of out) writeFileSync(join(DIR, f.name + '.json'), JSON.stringify(f, null, 1) + '\n');
+console.log(`写入 ${out.length} 个样本：${out.map(f => f.name).join(', ')}`);

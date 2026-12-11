@@ -1,0 +1,39 @@
+{
+ "name": "v4-no-v23",
+ "desc": "v4 布局但 page 没有 v23 标记、用户选了深色：记录当前迁移行为（HB-003 要确认是否会覆盖用户配色）",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "mode": "dark",
+     "accent": "#ff6600",
+     "bgType": "color",
+     "bgColor": "#101010"
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "lay": {
+      "disp": "flex",
+      "dir": "col"
+     },
+     "kids": [
+      {
+       "id": "c1",
+       "type": "clock"
+      },
+      {
+       "id": "s1",
+       "type": "search"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {},
+ "risk": "HB-003：没有 v23 标记时，mode/accent/bgType 会被重置成默认主题"
+}

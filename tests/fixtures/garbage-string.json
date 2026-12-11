@@ -1,0 +1,12 @@
+{
+ "name": "garbage-string",
+ "desc": "无法识别的布局（layout 是字符串）：应退回默认布局、不白屏",
+ "seed": {
+  "local": {
+   "layout": "oops"
+  }
+ },
+ "expect": {
+  "hasSearch": true
+ }
+}

@@ -1,0 +1,81 @@
+{
+ "name": "v2-blocks",
+ "desc": "v2 的 blocks 格式（含一个未知类型）：迁移到模块树，未知类型被丢弃",
+ "seed": {
+  "local": {
+   "layout": {
+    "page": {
+     "mode": "dark",
+     "bgType": "color",
+     "bgColor": "#20232a",
+     "width": 900,
+     "top": 10,
+     "gap": 24,
+     "netIcons": true,
+     "topbar": {
+      "show": true,
+      "gmail": false,
+      "avatarType": "google"
+     }
+    },
+    "blocks": [
+     {
+      "id": "a",
+      "type": "clock",
+      "width": 12,
+      "align": "center",
+      "size": 72
+     },
+     {
+      "id": "b",
+      "type": "search",
+      "width": 12
+     },
+     {
+      "id": "c",
+      "type": "shortcuts",
+      "width": 8,
+      "folder": "常用",
+      "boxed": true
+     },
+     {
+      "id": "d",
+      "type": "note",
+      "width": 4,
+      "text": "旧版便签内容",
+      "mt": 12
+     },
+     {
+      "id": "e",
+      "type": "todo",
+      "width": 6,
+      "items": [
+       {
+        "id": "t1",
+        "text": "旧待办",
+        "done": false
+       }
+      ]
+     },
+     {
+      "id": "f",
+      "type": "folders",
+      "width": 12,
+      "exclude": "常用"
+     },
+     {
+      "id": "g",
+      "type": "not-a-module",
+      "width": 12
+     }
+    ]
+   }
+  }
+ },
+ "expect": {
+  "pageFull.iconSrc": "google",
+  "stored.v": 4,
+  "unknownTypes": []
+ },
+ "risk": "HB-003：旧格式里用户选的深色主题会被重置成默认主题（没有 v23 标记）"
+}

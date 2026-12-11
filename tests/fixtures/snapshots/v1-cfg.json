@@ -1,0 +1,50 @@
+{
+ "page": {
+  "mode": "tint",
+  "tint": "#199da9",
+  "accent": "#199da9",
+  "bgType": "theme",
+  "v23": true,
+  "sync": true,
+  "lang": "auto"
+ },
+ "rootId": "root",
+ "rootType": "box",
+ "treeNodes": 13,
+ "maxDepth": 3,
+ "types": [
+  "apps",
+  "avatar",
+  "bmbar",
+  "box",
+  "clock",
+  "folders",
+  "link",
+  "search",
+  "shortcuts"
+ ],
+ "duplicateIds": [],
+ "domNodes": 13,
+ "hasSearch": true,
+ "stored": {
+  "v": 4,
+  "hasRoot": true,
+  "hasBlocks": false
+ },
+ "idsStableAfterReload": true,
+ "shape": [
+  "0:box",
+  "1:box",
+  "2:bmbar",
+  "2:box",
+  "3:link",
+  "3:link",
+  "3:apps",
+  "3:avatar",
+  "1:box",
+  "2:clock",
+  "2:search",
+  "2:shortcuts",
+  "2:folders"
+ ]
+}

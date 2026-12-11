@@ -1,0 +1,37 @@
+{
+ "name": "sync-newer",
+ "desc": "本地和同步都有布局，同步的更新：应采用同步的版本",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "page": {
+     "v23": true
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "kids": [
+      {
+       "id": "n1",
+       "type": "note",
+       "text": "本地旧版"
+      }
+     ]
+    },
+    "savedAt": 1796083200000
+   }
+  },
+  "sync": {
+   "sync_0": "{\"v\":4,\"page\":{\"v23\":true},\"root\":{\"id\":\"root\",\"type\":\"box\",\"role\":\"root\",\"kids\":[{\"id\":\"n1\",\"type\":\"note\",\"text\":\"\\u540c\\u6b65\\u65b0\\u7248\"}]}}",
+   "syncMeta": {
+    "n": 1,
+    "savedAt": 1796083260000
+   }
+  }
+ },
+ "expect": {
+  "noteText": "同步新版"
+ }
+}

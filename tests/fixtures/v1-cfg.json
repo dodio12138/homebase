@@ -1,0 +1,26 @@
+{
+ "name": "v1-cfg",
+ "desc": "第一版配置（只有 cfg）：迁移成「顶栏 + 时钟/搜索/快捷方式/文件夹」",
+ "seed": {
+  "local": {
+   "cfg": {
+    "folder": "常用",
+    "showFolders": true
+   }
+  }
+ },
+ "expect": {
+  "types": [
+   "apps",
+   "avatar",
+   "bmbar",
+   "box",
+   "clock",
+   "folders",
+   "link",
+   "search",
+   "shortcuts"
+  ],
+  "stored.v": 4
+ }
+}

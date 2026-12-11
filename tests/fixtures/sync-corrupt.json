@@ -1,0 +1,37 @@
+{
+ "name": "sync-corrupt",
+ "desc": "同步数据缺分块：应忽略同步，保留本地",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "page": {
+     "v23": true
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "kids": [
+      {
+       "id": "n1",
+       "type": "note",
+       "text": "本地"
+      }
+     ]
+    },
+    "savedAt": 1796083200000
+   }
+  },
+  "sync": {
+   "sync_0": "{\"v\":4,\"page\":{\"v23\":true},\"root\":{\"id\":\"root\",\"type\":\"box\",\"role\":\"root\",\"kids\":[{\"id\":\"n1\",\"type\":\"note\",\"text\":\"\\u540c\\u6b65\"}]}}",
+   "syncMeta": {
+    "n": 2,
+    "savedAt": 1796083260000
+   }
+  }
+ },
+ "expect": {
+  "noteText": "本地"
+ }
+}

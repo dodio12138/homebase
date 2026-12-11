@@ -1,0 +1,14 @@
+{
+ "name": "garbage-blocks",
+ "desc": "无法识别的布局（blocks 不是数组）：应退回默认布局、不白屏",
+ "seed": {
+  "local": {
+   "layout": {
+    "blocks": "x"
+   }
+  }
+ },
+ "expect": {
+  "hasSearch": true
+ }
+}

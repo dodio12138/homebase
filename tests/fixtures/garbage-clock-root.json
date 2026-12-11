@@ -1,0 +1,24 @@
+{
+ "name": "garbage-clock-root",
+ "desc": "root 是时钟（非容器）：记录当前行为",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "v23": true
+    },
+    "root": {
+     "id": "r",
+     "type": "clock"
+    }
+   }
+  }
+ },
+ "expect": {},
+ "allow": [
+  "rootType"
+ ],
+ "risk": "HB-003：root 不是容器也会被接受"
+}

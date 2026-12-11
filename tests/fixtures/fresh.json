@@ -1,0 +1,9 @@
+{
+ "name": "fresh",
+ "desc": "全新安装：存储为空，应生成默认布局",
+ "seed": {},
+ "expect": {
+  "page.mode": "tint",
+  "hasSearch": true
+ }
+}

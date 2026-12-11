@@ -1,0 +1,104 @@
+/* 测试用的 chrome.* 模拟：数据全是虚构的，不含任何真实书签或个人信息。
+ * 初始数据来自 window.__HB_SEED（测试脚本在页面开始前注入），之后存在 localStorage，刷新页面后还在，
+ * 这样可以测「保存 → 刷新 → 读回」。每个测试用例用新的浏览器上下文，互不影响。 */
+(() => {
+  const SEED = window.__HB_SEED || {};
+  const KEY = '__hbMock';
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
+  if (!st) {
+    st = { local: SEED.local || {}, sync: SEED.sync || {}, bookmarks: SEED.bookmarks || defaultTree(), granted: SEED.granted || [], nid: 100000 };
+  }
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('mock storage full', e); } };
+  persist();
+  window.__hbMock = st;
+
+  function defaultTree() {
+    const L = (id, title, url) => ({ id: String(id), title, url });
+    const F = (id, title, children) => ({ id: String(id), title, children });
+    return F(0, '', [
+      F(1, '书签栏', [
+        F(10, '常用', [L(11, 'Example', 'https://example.com/'), L(12, 'Wikipedia', 'https://www.wikipedia.org/'), L(13, 'MDN', 'https://developer.mozilla.org/'),
+          L(14, 'GitHub', 'https://github.com/'), L(15, 'Stack Overflow', 'https://stackoverflow.com/'), L(16, 'Hacker News', 'https://news.ycombinator.com/')]),
+        F(20, '工作', [L(21, 'Docs', 'https://docs.example.org/'), F(22, '项目', [L(23, 'Board', 'https://board.example.org/'), L(24, 'Wiki', 'https://wiki.example.org/')])]),
+        F(30, '阅读', [L(31, 'Arxiv', 'https://arxiv.org/'), L(32, 'Blog', 'https://blog.example.net/')]),
+        L(40, 'Search', 'https://search.example.com/'),
+      ]),
+      F(2, '其他书签', []),
+    ]);
+  }
+  const index = {};
+  const reindex = () => { for (const k in index) delete index[k]; (function w(n, p) { if (p) n.parentId = p.id; index[n.id] = n; (n.children || []).forEach(c => w(c, n)); })(st.bookmarks, null); };
+  reindex();
+  const strip = (n) => { const o = { ...n }; delete o.children; return o; };
+  const deep = (n) => JSON.parse(JSON.stringify(n));
+  const listeners = {};
+  const ev = (name) => ({ addListener: (f) => (listeners[name] = listeners[name] || []).push(f), removeListener() {} });
+  const fire = (name, ...a) => (listeners[name] || []).forEach(f => { try { f(...a); } catch (e) { console.error(e); } });
+  const later = (v) => new Promise(r => setTimeout(() => r(v), 0));
+
+  function area(name) {
+    const get = (keys) => {
+      const all = st[name];
+      if (keys == null) return later(deep(all));
+      if (typeof keys === 'string') keys = [keys];
+      if (Array.isArray(keys)) return later(Object.fromEntries(keys.filter(k => k in all).map(k => [k, deep(all[k])])));
+      return later(Object.fromEntries(Object.entries(keys).map(([k, d]) => [k, k in all ? deep(all[k]) : d])));
+    };
+    const set = (o) => {
+      const changes = {};
+      for (const [k, v] of Object.entries(o)) { changes[k] = { oldValue: st[name][k], newValue: deep(v) }; st[name][k] = deep(v); }
+      persist();
+      setTimeout(() => fire('storage', changes, name), 0);
+      return later();
+    };
+    const remove = (keys) => {
+      const changes = {};
+      for (const k of [].concat(keys)) if (k in st[name]) { changes[k] = { oldValue: st[name][k] }; delete st[name][k]; }
+      persist();
+      setTimeout(() => fire('storage', changes, name), 0);
+      return later();
+    };
+    return { get, set, remove, clear: () => remove(Object.keys(st[name])) };
+  }
+
+  const bmEvents = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'];
+  const bookmarks = {
+    getTree: () => later([deep(st.bookmarks)]),
+    getChildren: (id) => later((index[id]?.children || []).map(strip)),
+    getSubTree: (id) => later(index[id] ? [deep(index[id])] : []),
+    get: (id) => later([].concat(id).map(i => index[i]).filter(Boolean).map(strip)),
+    search: (q) => later(Object.values(index).filter(n => n.url && ((n.title || '') + n.url).toLowerCase().includes(String(q.query ?? q).toLowerCase())).map(strip)),
+    create: (o) => {
+      const n = { id: String(st.nid++), title: o.title || '', ...(o.url ? { url: o.url } : { children: [] }) };
+      const p = index[o.parentId || '1'];
+      o.index == null ? p.children.push(n) : p.children.splice(o.index, 0, n);
+      reindex(); persist(); fire('onCreated', n.id, strip(n)); return later(strip(n));
+    },
+    update: (id, o) => { Object.assign(index[id], o); persist(); fire('onChanged', id, o); return later(strip(index[id])); },
+    remove: (id) => { const n = index[id], p = index[n.parentId]; p.children.splice(p.children.indexOf(n), 1); reindex(); persist(); fire('onRemoved', id, {}); return later(); },
+    removeTree: (id) => bookmarks.remove(id),
+    move: (id, o) => {
+      const n = index[id], p = index[n.parentId], old = p.children.indexOf(n); p.children.splice(old, 1);
+      const to = index[o.parentId || n.parentId]; let i = o.index ?? to.children.length; if (to === p && i > old) i--;
+      to.children.splice(i, 0, n); reindex(); persist(); fire('onMoved', id, {}); return later(strip(n));
+    },
+  };
+  bmEvents.forEach(e => { bookmarks[e] = ev(e); });
+
+  window.chrome = {
+    runtime: { id: 'homebase-test', getURL: (p) => '/ext/' + String(p).replace(/^\//, ''), getManifest: () => ({ version: 'test' }), lastError: undefined },
+    storage: { local: area('local'), sync: area('sync'), onChanged: ev('storage') },
+    bookmarks,
+    topSites: { get: () => later([
+      { url: 'https://example.com/', title: 'Example Domain' }, { url: 'https://www.wikipedia.org/', title: 'Wikipedia' },
+      { url: 'https://github.com/', title: 'GitHub' }, { url: 'chrome://settings/', title: 'Settings' }]) },
+    history: { search: () => later([]) },
+    permissions: {
+      contains: (o) => later((o.origins || []).every(x => st.granted.includes(x))),
+      request: (o) => { st.granted.push(...(o.origins || [])); persist(); return later(true); },
+      remove: () => later(true),
+    },
+    tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); } },
+  };
+})();
