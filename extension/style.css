@@ -710,3 +710,9 @@ html.nosel #page{-webkit-user-select:none;user-select:none;cursor:default}
 .node.us-off{-webkit-user-select:none;user-select:none;cursor:default}
 .node.us-on{-webkit-user-select:text;user-select:text;cursor:auto}
 .node input,.node textarea,.node [contenteditable]{-webkit-user-select:text;user-select:text}
+/* 同步容量（HB-011） */
+.sync-status{margin:6px 0 2px}
+.sync-bar{height:6px;border-radius:3px;background:var(--ui-line,rgba(127,127,127,.2));overflow:hidden}
+.sync-bar i{display:block;height:100%;background:var(--accent,#199da9);border-radius:3px}
+.sync-bar.near i{background:#e8a20a}.sync-bar.full i{background:#d93025}
+.hint.warn{color:#c5221f}

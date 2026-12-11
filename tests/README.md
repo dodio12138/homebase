@@ -78,6 +78,8 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 
 备份文件在 `extension/core/backup.js`（`HBBackup`），`unit/backup.test.mjs` 测生成、往返、旧格式兼容、拒绝的文件、图片和模板的校验、分享时去掉个人内容。规则见 [docs/BACKUP.md](../docs/BACKUP.md)。
 
+同步在 `extension/core/sync.js`（`HBSync`），`unit/sync.test.mjs` 测分块往返、大小计算、配额判断、错误分类（包括 Chrome 158 实际的错误写法）、重试间隔。规则见 [docs/SYNC.md](../docs/SYNC.md)。
+
 ## 保存、冲突和备份场景 `lib/scenarios.mjs`（HB-004、HB-005）
 
 这些场景不用样本，直接开一个或几个标签页操作。同一个浏览器上下文里的标签页共用模拟的 `chrome.storage`，一个标签页写入后，其他标签页会收到 `onChanged`，和真实的扩展一样。关标签页用的是 `Target.closeTarget`，会触发 `pagehide`。
@@ -100,6 +102,9 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `perm-without-history-topsites` | 没有 history、topSites 权限（HB-006）：全新安装和已有布局 | 正常 |
 | `perm-rss-denied` | 新闻模块请求网站权限时用户拒绝 | 正常 |
 | `perm-grant-optional` | 在搜索模块设置、「最常访问」模块里点「允许」，以及拒绝 | 新功能 |
+| `sync-too-big` | 布局超过同步上限（HB-011）：不写同步、只提示一次、变小后恢复 | 没有提示，也看不到大小（v2.2.5） |
+| `sync-retry` | 写入同步被限流一次 | 不重试（v2.2.5） |
+| `sync-off` | 关掉同步后不写同步，重新打开时推送 | 正常 |
 
 模拟环境的 `SEED.without: ['history', 'topSites']` 会去掉对应的 API（和真实 Chrome 没授予时一样），`SEED.deny: true` 让权限请求被拒绝。
 

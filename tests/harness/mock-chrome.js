@@ -55,6 +55,29 @@
   const fire = (name, ...a) => (listeners[name] || []).forEach(f => { try { f(...a); } catch (e) { console.error(e); } });
   const later = (v) => new Promise(r => setTimeout(() => r(v), 0));
 
+  /* chrome.storage.sync 的配额和错误信息，和真实的 Chrome 158 一样：总共 102400 字节、每项 8192 字节、最多 512 项、每分钟 120 次写入。
+     SEED.syncFail = { error, times }：接下来 times 次写入用这个错误失败（模拟限流、网络等问题） */
+  const SYNC_LIMIT = { total: 102400, perItem: 8192, items: 512, perMinute: 120 };
+  let syncFail = SEED.syncFail ? { ...SEED.syncFail } : null, syncWrites = [];
+  window.__hbSyncFail = (f) => { syncFail = f; };
+  window.__hbSyncWrites = () => syncWrites.length;
+  function syncCheck(o) {
+    const now = Date.now(); syncWrites = syncWrites.filter(t => now - t < 60000);
+    if (syncFail && syncFail.times > 0) { syncFail.times--; return syncFail.error; }
+    if (syncWrites.length >= SYNC_LIMIT.perMinute) return 'Resource::kMaxWriteOperationsPerMinute quota exceeded';
+    const next = { ...st.sync, ...o };
+    let total = 0;
+    for (const [k, v] of Object.entries(next)) {
+      const b = k.length + JSON.stringify(v).length;
+      if (k in o && b > SYNC_LIMIT.perItem) return 'Resource::kQuotaBytesPerItem quota exceeded';
+      total += b;
+    }
+    if (Object.keys(next).length > SYNC_LIMIT.items) return 'Resource::kMaxItems quota exceeded';
+    if (total > SYNC_LIMIT.total) return 'Resource::kQuotaBytes quota exceeded';
+    syncWrites.push(now);
+    return null;
+  }
+
   function area(name) {
     const get = (keys) => {
       reload();
@@ -66,6 +89,7 @@
     };
     const set = (o) => {
       reload();
+      if (name === 'sync') { const err = syncCheck(o); if (err) return Promise.reject(new Error(err)); }
       const changes = {};
       for (const [k, v] of Object.entries(o)) { changes[k] = { oldValue: st[name][k], newValue: deep(v) }; st[name][k] = deep(v); }
       persist();

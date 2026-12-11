@@ -431,4 +431,72 @@ export const SCENARIOS = [
       return fails;
     },
   },
+  {
+    name: 'sync-too-big',
+    desc: '布局超过 Chrome 同步的上限（100 KB）：不写同步（原来的同步数据不被改坏），改动照常存在本地，并提示用户；同步面板里能看到大小',
+    async run(b, origin) {
+      const seed = JSON.parse(readFileSync(join(FIX, 'v4-big-100.json'), 'utf8')).seed;
+      const { page: a } = await openHomebase(b, origin, { seed });
+      try {
+        const fails = [];
+        // 先正常同步一次，记下同步里的内容
+        await inPage(a, `await pushSync(); await new Promise(r => setTimeout(r, 300));`);
+        const sync0 = await inPage(a, `return JSON.stringify(__hbMock.sync)`);
+        if (!sync0.includes('syncMeta')) fails.push('正常大小时没有同步');
+        // 加一张很长的中文便签，超过上限
+        await inPage(a, `document.querySelectorAll('.toast').forEach(t => t.remove());
+          findRole('main').kids.push(mk('note', { text: '很长的中文便签'.repeat(800) })); flushSave(); await pushSync(); await new Promise(r => setTimeout(r, 400));`);
+        if (await inPage(a, `return JSON.stringify(__hbMock.sync)`) !== sync0) fails.push('超出上限时同步里的数据被改动了');
+        if (!(await inPage(a, `return H.stored()`)).includes('很长的中文便签')) fails.push('改动没有存在本地');
+        if (!/同步/.test(await inPage(a, `return H.toast()`))) fails.push('超出上限时没有任何提示');
+        const panel = await inPage(a, `setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 100)); return document.querySelector('#sideBody')?.textContent || ''`);
+        if (!/KB/.test(panel) || !/100 KB/.test(panel)) fails.push('同步面板里看不到占用的大小和上限');
+        // 再保存几次：不应该每次都弹提示
+        const toasts = await inPage(a, `setEditing(false); let n = 0;
+          for (let i = 0; i < 3; i++) { document.querySelectorAll('.toast').forEach(t => t.remove()); H.type('x' + i); flushSave(); await pushSync(); if (document.querySelector('.toast')) n++; }
+          return n;`);
+        if (toasts) fails.push(`布局一直太大时，每次保存都弹提示（${toasts} 次）`);
+        // 删掉长便签后恢复同步
+        await inPage(a, `const m = findRole('main'); m.kids = m.kids.filter(k => !(k.type === 'note' && (k.lay.text || k.text || '').length > 1000 || JSON.stringify(k).includes('很长的中文便签'))); flushSave(); await pushSync(); await new Promise(r => setTimeout(r, 300));`);
+        let o = null; try { o = JSON.parse(await inPage(a, `return H.syncText()`)); } catch (_) {}
+        if (!has(o, 'x2')) fails.push('删掉长便签后没有恢复同步');
+        if (!/恢复/.test(await inPage(a, `return H.toast()`))) fails.push('恢复同步时没有提示');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'sync-retry',
+    desc: '写入同步失败（限流等）：稍后自动重试，成功后同步里是最新的布局',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await inPage(a, `if (window.HBSync) HBSync.retryDelay = () => 300;
+          __hbSyncFail({ error: 'Resource::kMaxWriteOperationsPerMinute quota exceeded', times: 1 });
+          H.type('重试后要同步的字'); flushSave(); await pushSync(); await new Promise(r => setTimeout(r, 1500));`);
+        const t = await inPage(a, `return H.syncText()`);
+        let o = null; try { o = JSON.parse(t); } catch (_) {}
+        return has(o, '重试后要同步的字') ? [] : ['写入失败后没有重试，同步里还是旧的布局'];
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'sync-off',
+    desc: '关掉同步后，改动只存在本地、不写同步；再打开时马上推送',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        await inPage(a, `await pushSync(); await new Promise(r => setTimeout(r, 300)); page.sync = false; save(); flushSave();`);
+        const sync0 = await inPage(a, `return JSON.stringify(__hbMock.sync)`);
+        await inPage(a, `H.type('关掉同步时写的'); flushSave(); await pushSync(); document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 500));`);
+        if (await inPage(a, `return JSON.stringify(__hbMock.sync)`) !== sync0) fails.push('关掉同步后还在写同步');
+        if (!(await inPage(a, `return H.stored()`)).includes('关掉同步时写的')) fails.push('关掉同步后改动没有存在本地');
+        await inPage(a, `page.sync = true; flushSave(); await pushSync(); await new Promise(r => setTimeout(r, 300));`);
+        let o = null; try { o = JSON.parse(await inPage(a, `return H.syncText()`)); } catch (_) {}
+        if (!has(o, '关掉同步时写的')) fails.push('重新打开同步后没有推送');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

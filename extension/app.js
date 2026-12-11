@@ -627,39 +627,81 @@ function toast(msg, act, ms) {
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, ms || (act ? 4500 : 1400));
 }
 
-/* 跟随 Chrome 账号同步：布局和颜色分块存进 chrome.storage.sync（背景图和头像太大，不同步） */
-const SYNC_CHUNK = 3800;
-let syncT = null, syncErr = '';
+/* 跟随 Chrome 账号同步：布局和颜色分块存进 chrome.storage.sync（背景图和头像太大，不同步）。
+   编码、配额、错误分类、重试间隔在 core/sync.js（HB-011）。
+   syncState：kind 为空表示上次成功；'total' / 'item' / 'items' 表示布局太大没有写（原来的同步数据保持不变）；
+   其他表示写入失败，稍后自动重试 */
+let syncT = null;
+const syncState = { kind: '', err: '', bytes: 0, at: 0, attempt: 0 };
+const SYNC_TOO_BIG = ['total', 'item', 'items'];
+function syncProblem(kind) {
+  return SYNC_TOO_BIG.includes(kind) ? i18n('布局超过了 Chrome 同步的容量上限，改动只保存在这台电脑上。删掉一些模块或长便签后会自动恢复同步。')
+    : kind === 'perMinute' || kind === 'perHour' ? i18n('同步太频繁，被 Chrome 暂时限制了，稍后会自动重试。')
+    : i18n('同步失败，稍后会自动重试。');
+}
 function queueSync() {
   if (page.sync === false || !chrome.storage.sync) return;
+  // 写入失败、正在等重试时，不因为新的改动提前重试（被限流时提前写只会再失败）；重试时会带上最新的布局
+  if (syncT && syncState.kind && !SYNC_TOO_BIG.includes(syncState.kind)) return;
   clearTimeout(syncT); syncT = setTimeout(pushSync, 4000);
 }
 let booted = false; // 启动完成前不推送、不接收同步：启动失败时绝不能把默认布局写出去
 async function pushSync() {
   clearTimeout(syncT); syncT = null;
   if (!booted || page.sync === false || !chrome.storage.sync) return;
-  const s = JSON.stringify({ v: 4, page, root }).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-  const parts = [];
-  for (let i = 0; i < s.length; i += SYNC_CHUNK) parts.push(s.slice(i, i + SYNC_CHUNK));
-  const o = { syncMeta: { n: parts.length, savedAt: savedAt || Date.now() } };
-  parts.forEach((p, i) => { o['sync_' + i] = p; });
+  const enc = HBSync.encode({ v: 4, page, root }, savedAt || Date.now());
+  const was = syncState.kind;
+  syncState.bytes = enc.bytes;
+  const fit = HBSync.fits(enc);
+  if (!fit.ok) return syncFailed(fit.reason, '', was);
   try {
-    await chrome.storage.sync.set(o);
-    markPushed(o.syncMeta.savedAt);
-    const old = Object.keys(await chrome.storage.sync.get(null)).filter(k => /^sync_\d+$/.test(k) && +k.slice(5) >= parts.length);
+    await chrome.storage.sync.set(enc.items);
+    markPushed(enc.items.syncMeta.savedAt);
+    const old = Object.keys(await chrome.storage.sync.get(null)).filter(k => /^sync_\d+$/.test(k) && +k.slice(5) >= enc.n);
     if (old.length) await chrome.storage.sync.remove(old);
-    syncErr = '';
-  } catch (err) { syncErr = err.message || String(err); }
+    Object.assign(syncState, { kind: '', err: '', at: Date.now(), attempt: 0 });
+    if (was) toast(i18n('已恢复同步'));
+  } catch (err) {
+    const msg = err.message || String(err);
+    syncFailed(HBSync.classify(msg), msg, was);
+  }
+  if (editing && tab === 'more') renderSide();
+}
+/* 同步没写成：太大就不自动重试（下次保存时再检查）；其他错误按间隔重试。
+   第一次变成「太大」或连续失败 3 次时提示一次，不会每次保存都弹 */
+function syncFailed(kind, msg, was) {
+  syncState.err = msg;
+  if (SYNC_TOO_BIG.includes(kind)) {
+    syncState.kind = kind; syncState.attempt = 0;
+    if (!SYNC_TOO_BIG.includes(was)) toast(syncProblem(kind), { t: i18n('查看'), run: openSyncPanel }, 8000);
+  } else {
+    syncState.kind = kind; syncState.attempt++;
+    const ms = HBSync.retryDelay(kind, syncState.attempt - 1);
+    if (ms != null) { clearTimeout(syncT); syncT = setTimeout(pushSync, ms); }
+    if (syncState.attempt === 3) toast(syncProblem(kind), { t: i18n('查看'), run: openSyncPanel }, 8000);
+  }
+  if (editing && tab === 'more') renderSide();
+}
+function openSyncPanel() { setEditing(true); selId = null; tab = 'more'; renderSide(); $('#syncBox')?.scrollIntoView({ block: 'center' }); }
+function syncStatusEl() {
+  if (page.sync === false || !chrome.storage.sync) return null;
+  if (!syncState.bytes) syncState.bytes = HBSync.encode({ v: 4, page, root }, savedAt || 0).bytes;
+  const kb = (n) => (n / 1024).toFixed(1);
+  const used = syncState.bytes / HBSync.LIMITS.total;
+  const bar = el('div', { className: 'sync-bar' + (used > 0.98 ? ' full' : used > 0.8 ? ' near' : '') }, el('i', { style: `width:${Math.min(100, used * 100).toFixed(1)}%` }));
+  const line = i18nf('已用 {0} KB / 100 KB', kb(syncState.bytes)) + (syncState.at && !syncState.kind ? i18nf('　上次同步 {0}', new Date(syncState.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : '');
+  const box = el('div', { id: 'syncBox', className: 'sync-status' }, bar, el('small', { className: 'hint', textContent: line }));
+  if (syncState.kind) box.append(el('p', { className: 'hint warn', textContent: syncProblem(syncState.kind) }),
+    el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('立即重试'), onclick: () => pushSync() })));
+  else if (used > 0.8) box.append(el('p', { className: 'hint warn', textContent: i18n('快到同步的容量上限了。超过后改动只保存在这台电脑上。') }));
+  return box;
 }
 async function pullSync() {
   if (!chrome.storage.sync) return null;
   try {
-    const all = await chrome.storage.sync.get(null);
-    const m = all.syncMeta; if (!m) return null;
-    let s = '';
-    for (let i = 0; i < m.n; i++) { if (typeof all['sync_' + i] !== 'string') return null; s += all['sync_' + i]; }
-    const o = JSON.parse(s);
-    return (o.root || Array.isArray(o.blocks)) ? { ...o, savedAt: m.savedAt } : null;
+    const d = HBSync.decode(await chrome.storage.sync.get(null));
+    const o = d && d.layout;
+    return o && (o.root || Array.isArray(o.blocks)) ? { ...o, savedAt: d.savedAt } : null;
   } catch (_) { return null; }
 }
 function adoptLayout(L) {
@@ -2520,7 +2562,8 @@ function renderSide() {
       el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
       field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
-      el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') + (syncErr ? i18n('　上次同步失败：') + syncErr : '') }),
+      el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
+      syncStatusEl(),
       el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset),
       el('h5', { textContent: i18n('关于') }),
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
