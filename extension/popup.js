@@ -66,3 +66,4 @@ $('#title').onchange = async () => {
 };
 $('#open').onclick = () => { chrome.tabs.create({}); window.close(); };
 $('#edit').onclick = () => { chrome.tabs.create({ url: 'index.html#edit' }); window.close(); };
+$('#safe').onclick = () => { chrome.tabs.create({ url: 'index.html?safe' }); window.close(); };

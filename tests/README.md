@@ -105,6 +105,12 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `sync-too-big` | 布局超过同步上限（HB-011）：不写同步、只提示一次、变小后恢复 | 没有提示，也看不到大小（v2.2.5） |
 | `sync-retry` | 写入同步被限流一次 | 不重试（v2.2.5） |
 | `sync-off` | 关掉同步后不写同步，重新打开时推送 | 正常 |
+| `safe-bad-css` | 自定义 CSS 藏起整个页面（HB-012）：安全模式能看到、能停用 CSS 且不删内容 | 没有恢复入口（v2.2.6） |
+| `safe-auto` | 连续两次启动没完成后自动进入安全模式；正常时计数清零 | 不会自动恢复（v2.2.6） |
+| `safe-boot-error` | 启动时出了意外的错：显示原因和入口，不写存储 | 一片空白（v2.2.6） |
+| `snapshot-restore` | 套用模板、恢复默认、刷新后找回布局和背景图，可以撤销 | 找不回（v2.2.6） |
+
+`openHomebase(..., { path: 'index.html?safe' })` 打开安全模式；模拟环境的 `SEED.ls` 预先放页面自己的 localStorage 值，`SEED.failStartup` 让启动时第一次读取出错。
 
 模拟环境的 `SEED.without: ['history', 'topSites']` 会去掉对应的 API（和真实 Chrome 没授予时一样），`SEED.deny: true` 让权限请求被拒绝。
 

@@ -21,13 +21,14 @@ export function fakeNet(url) {
 }
 
 /* context：在已有页面的上下文里再开一个标签页（共用存储；这时 seed 不起作用，存储里已经有数据了） */
-export async function openHomebase(browser, origin, { seed = {}, network = 'online', page: reuse = null, context = null, timeout = 20000 } = {}) {
+/* path：打开的页面，默认 index.html；比如 'index.html?safe' 打开安全模式 */
+export async function openHomebase(browser, origin, { seed = {}, network = 'online', page: reuse = null, context = null, timeout = 20000, path = 'index.html' } = {}) {
   const p = reuse || await browser.newPage({ context });
   p.network = network;
   p.fakes = fakeNet;
   if (!reuse) await p.addInit(`window.__HB_SEED = JSON.parse(${JSON.stringify(JSON.stringify(seed))});\n${PROBE}`);
   const t0 = Date.now();
-  if (reuse) await p.reload(); else await p.goto(`${origin}/ext/index.html`);
+  if (reuse) await p.reload(); else await p.goto(`${origin}/ext/${path}`);
   const ready = await p.eval(`__hbWaitReady(${timeout})`, { timeout: timeout + 5000 });
   return { page: p, ready, wall: Date.now() - t0 };
 }

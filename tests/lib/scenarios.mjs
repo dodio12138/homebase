@@ -499,4 +499,101 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'safe-bad-css',
+    desc: '自定义 CSS 把整个页面（包括编辑按钮）藏起来了：用安全模式打开能看到页面，可以停用这段 CSS（不删掉它），退出后正常显示',
+    async run(b, origin) {
+      const seed = typical(); const BAD = 'body > * { display: none !important }';
+      seed.local.layout.page.css = BAD;
+      const fails = [];
+      const { page: a } = await openHomebase(b, origin, { seed });
+      const visible = (p) => inPage(p, `const r = document.querySelector('#page')?.getBoundingClientRect(); return !!r && r.height > 0`);
+      try {
+        if (await visible(a)) fails.push('（复现失败）这段 CSS 没有把页面藏起来');
+        const s = await openHomebase(b, origin, { context: a.ctx, path: 'index.html?safe' });
+        try {
+          const st = await inPage(s.page, `return { vis: (() => { const r = document.querySelector('#page').getBoundingClientRect(); return r.height > 0; })(), bar: document.querySelector('#safeBar')?.textContent || '', css: document.querySelector('#userCss')?.textContent || '' }`);
+          if (!st.vis) fails.push('安全模式下页面还是看不见');
+          if (!st.bar) fails.push('安全模式没有提示条');
+          if (st.css) fails.push('安全模式下自定义 CSS 还在生效');
+          await inPage(s.page, `[...document.querySelectorAll('#safeBar button')].find(b => /停用/.test(b.textContent))?.click(); await new Promise(r => setTimeout(r, 600));`);
+          const pg = JSON.parse(await inPage(s.page, `return JSON.stringify(__hbMock.local.layout.page)`));
+          if (pg.css !== BAD) fails.push('停用时把自定义 CSS 删掉了');
+          if (pg.cssOff !== true) fails.push('没有办法停用自定义 CSS');
+        } finally { await s.page.close({ keepContext: true }); }
+        const n = await openHomebase(b, origin, { context: a.ctx });
+        try { if (!(await visible(n.page))) fails.push('停用 CSS 后正常打开，页面还是看不见'); }
+        finally { await n.page.close({ keepContext: true }); }
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'safe-auto',
+    desc: '连续两次启动没完成（页面崩溃）：下一次自动用安全模式打开；正常启动后计数清零',
+    async run(b, origin) {
+      const fails = [];
+      const { page: a } = await openHomebase(b, origin, { seed: { ...typical(), ls: { hbBootFail: '2' } } });
+      try {
+        if (!(await inPage(a, `return !!document.querySelector('#safeBar')`))) fails.push('连续启动失败后没有进入安全模式');
+        if ((await inPage(a, `return localStorage.getItem('hbBootFail')`)) !== '0') fails.push('启动完成后没有清零失败计数');
+      } finally { await a.close(); }
+      const { page: c } = await openHomebase(b, origin, { seed: typical() });
+      try { if (await inPage(c, `return !!document.querySelector('#safeBar')`)) fails.push('正常情况下也进了安全模式'); }
+      finally { await c.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'snapshot-restore',
+    desc: '套用布局模板、恢复默认之后（甚至刷新了页面），能在「更多 → 以前的版本」里找回原来的布局和背景图；恢复后可以撤销',
+    async run(b, origin) {
+      const seed = typical(); seed.local.bgImage = 'data:image/png;base64,iVBORw0KGgo=';
+      const { page: a } = await openHomebase(b, origin, { seed });
+      try {
+        const fails = [];
+        const orig = await inPage(a, `return JSON.stringify(root)`);
+        // 套用布局模板，再恢复默认（点两次确认）
+        await inPage(a, `setEditing(true); selId = null; tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 100));
+          document.querySelector('#sideBody .btns button')?.click(); await new Promise(r => setTimeout(r, 300));
+          tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 100));
+          const r = [...document.querySelectorAll('#sideBody button')].find(b => b.textContent === '恢复默认'); r.click(); r.click();
+          await new Promise(r => setTimeout(r, 500)); setEditing(false); flushSave(); await new Promise(r => setTimeout(r, 300));`);
+        if (await inPage(a, `return JSON.stringify(root)`) === orig) fails.push('（复现失败）布局没有变');
+        await a.reload(); await inPage(a, `await __hbWaitReady(); return 1`);
+        const list = await inPage(a, `setEditing(true); selId = null; tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 300));
+          return [...document.querySelectorAll('#snapList li')].map(li => li.textContent)`);
+        if (!list || !list.length) { fails.push('刷新后找不到以前的版本'); return fails; }
+        // 先恢复「恢复默认之前」那一份：背景图回来
+        await inPage(a, `[...document.querySelectorAll('#snapList li')].find(li => li.textContent.includes('恢复默认之前'))?.querySelector('button').click(); await new Promise(r => setTimeout(r, 600));`);
+        const bg = await inPage(a, `return { bg: bgImage, storedBg: __hbMock.local.bgImage || '' }`);
+        if (!bg.bg || !bg.storedBg) fails.push('恢复默认时删掉的背景图没有找回来');
+        // 再恢复最早的那一份（打开页面时的版本）：布局回到最开始
+        await inPage(a, `renderSide(); await new Promise(r => setTimeout(r, 300)); const li = [...document.querySelectorAll('#snapList li')].filter(li => li.textContent.includes('打开主页时')).pop(); li.querySelector('button').click(); await new Promise(r => setTimeout(r, 600));`);
+        const after = await inPage(a, `return { root: JSON.stringify(root), bg: bgImage, stored: JSON.stringify(__hbMock.local.layout.root) }`);
+        if (after.root !== orig) fails.push('恢复后布局和原来的不一样');
+        if (after.stored !== orig) fails.push('恢复后没有保存');
+        if (!after.bg) fails.push('恢复布局时把背景图弄丢了');
+        await inPage(a, `undo(); await new Promise(r => setTimeout(r, 300));`);
+        if (await inPage(a, `return JSON.stringify(root)`) === orig) fails.push('恢复后不能撤销');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'safe-boot-error',
+    desc: '启动时出了没预料到的错：不是一片空白，而是显示原因和「用安全模式打开」，并且不写任何存储',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: { ...typical(), failStartup: true }, timeout: 3000 });
+      try {
+        const fails = [];
+        await new Promise(r => setTimeout(r, 500));
+        const r = await inPage(a, `return { bar: document.querySelector('#safeBar')?.textContent || '', layout: JSON.stringify(__hbMock.local.layout) }`);
+        if (!/模拟的启动错误/.test(r.bar)) fails.push('启动出错时没有显示原因');
+        if (!/安全模式/.test(r.bar)) fails.push('启动出错时没有恢复入口');
+        if (r.layout !== JSON.stringify(typical().local.layout)) fails.push('启动出错后改动了保存的布局');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

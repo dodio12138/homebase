@@ -716,3 +716,13 @@ html.nosel #page{-webkit-user-select:none;user-select:none;cursor:default}
 .sync-bar i{display:block;height:100%;background:var(--accent,#199da9);border-radius:3px}
 .sync-bar.near i{background:#e8a20a}.sync-bar.full i{background:#d93025}
 .hint.warn{color:#c5221f}
+/* 安全模式提示条、以前的版本（HB-012）。安全模式下不套用自定义 CSS，这里的样式一定生效 */
+#safeBar{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:min(calc(100vw - 32px),460px);padding:10px 12px 10px 14px;border-radius:12px;background:#fff4e5;color:#5f3b00;border:1px solid #f3c27a;box-shadow:0 4px 18px rgba(0,0,0,.12);font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif}
+#safeBar span{flex:1 1 100%}
+#safeBar button{border:1px solid #e0a64b;background:#fff;color:#5f3b00;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer}
+#safeBar button:hover{background:#ffe9c7}
+.snaps{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.snaps li{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.45;padding:6px 8px;border-radius:8px;background:var(--ui-soft)}
+.snaps li>span{flex:1;min-width:0}
+.snaps li small{color:var(--ui-muted)}
+.snaps li .b{flex:none;padding:3px 10px}

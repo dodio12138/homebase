@@ -108,3 +108,52 @@ test('shareable：不包含图片和模板', () => {
   const out = B.shareable(state());
   for (const k of ['bgImage', 'avatarImage', 'myTpl']) assert.equal(k in out, false);
 });
+
+/* ---------- 布局快照（HB-012） ---------- */
+const snap = (at, reason, text, extra = {}) => ({ at, reason, layout: { v: 4, page: {}, root: { id: 'root', type: 'box', kids: [{ id: 'n', type: 'note', text }] } }, ...extra });
+const IMG = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('addSnapshot：追加、相同内容不重复存', () => {
+  const a = B.addSnapshot([], snap(1, 'preset', 'a'), { now: 1 });
+  assert.equal(a.length, 1);
+  assert.equal(B.addSnapshot(a, snap(2, 'preset', 'a'), { now: 2 }), null, '和最新一份相同');
+  assert.equal(B.addSnapshot(a, snap(2, 'preset', 'b'), { now: 2 }).length, 2);
+});
+
+test('addSnapshot：打开时的快照至少间隔 gap，其他原因不受限制', () => {
+  const H = 60e3;
+  let l = B.addSnapshot([], snap(0, 'open', 'a'), { now: 0, gap: H });
+  assert.equal(B.addSnapshot(l, snap(10, 'open', 'b'), { now: 10, gap: H }), null);
+  l = B.addSnapshot(l, snap(10, 'preset', 'b'), { now: 10, gap: H });
+  assert.equal(l.length, 2, '套用模板之前照样存');
+  assert.equal(B.addSnapshot(l, snap(20, 'open', 'c'), { now: 20, gap: H }), null, '看的是上一份「打开时」的快照');
+  assert.equal(B.addSnapshot(l, snap(H + 1, 'open', 'c'), { now: H + 1, gap: H }).length, 3);
+});
+
+test('addSnapshot：最多保留 max 份，去掉最旧的', () => {
+  let l = [];
+  for (let i = 0; i < 15; i++) l = B.addSnapshot(l, snap(i, 'preset', 't' + i), { now: i, max: 10 });
+  assert.equal(l.length, 10);
+  assert.equal(l[0].at, 5);
+  assert.equal(l[9].at, 14);
+});
+
+test('addSnapshot：只有最新的一份带背景图', () => {
+  let l = B.addSnapshot([], snap(1, 'reset', 'a', { bgImage: IMG }), { now: 1 });
+  l = B.addSnapshot(l, snap(2, 'preset', 'b'), { now: 2 });
+  assert.equal(l[0].bgImage, IMG, '没有新图时旧的图保留');
+  l = B.addSnapshot(l, snap(3, 'reset', 'c', { bgImage: IMG }), { now: 3 });
+  assert.deepEqual(l.map(s => !!s.bgImage), [false, false, true]);
+  // 布局相同但带了图（恢复默认之前）：仍然要存，否则图就丢了
+  assert.ok(B.addSnapshot(l, snap(4, 'reset', 'c', { bgImage: IMG }), { now: 4 }));
+});
+
+test('addSnapshot / isSnapshot：坏数据过滤掉，不报错', () => {
+  assert.equal(B.isSnapshot(null), false);
+  assert.equal(B.isSnapshot({ at: 1, reason: 'open', layout: {} }), false);
+  assert.equal(B.isSnapshot(snap(1, 'open', 'a', { bgImage: 'javascript:alert(1)' })), false);
+  assert.equal(B.addSnapshot([], { at: 'x' }), null);
+  const l = B.addSnapshot([null, 5, { at: 1 }, snap(1, 'open', 'a')], snap(2, 'preset', 'b'), { now: 2 });
+  assert.equal(l.length, 2);
+  assert.equal(B.addSnapshot('坏', snap(2, 'preset', 'b'), { now: 2 }).length, 1);
+});

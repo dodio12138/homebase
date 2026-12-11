@@ -23,7 +23,8 @@
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
 - **Toolbar popup.** Add the current page to your shortcuts in one click, or jump straight into edit mode.
-- **Sync and backup.** Layout and settings sync through your Chrome account (optional). Export and import a JSON backup at any time.
+- **Sync and backup.** Layout and settings sync through your Chrome account (optional), with a size meter and automatic retries. Export and import a JSON backup at any time.
+- **Safe mode and earlier versions.** If custom CSS hides the page or it fails to load, open safe mode from the toolbar popup. Homebase also keeps the last 10 versions of your layout (when opened, before applying a template, resetting or importing) under Edit → More.
 - **Link behavior.** Choose whether sites and bookmarks open in a new tab or the current one. Search results have their own setting.
 
 ## Install from source
@@ -101,5 +102,6 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
 - 点工具栏上的图标，可以一键把当前网页加到主页。
 - 布局可以跟随 Chrome 账号同步，也可以导出 / 导入备份。
+- 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开；「编辑 → 更多 → 以前的版本」里保留最近 10 份布局（打开时、套用模板 / 恢复默认 / 导入之前自动保存）。
 
 **从源码安装**：打开 `chrome://extensions`，打开「开发者模式」，点「加载已解压的扩展程序」，选择 `extension/` 文件夹。

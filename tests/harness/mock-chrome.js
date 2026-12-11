@@ -8,6 +8,8 @@
   try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
   if (!st) {
     st = { local: SEED.local || {}, sync: SEED.sync || {}, bookmarks: SEED.bookmarks || defaultTree(), granted: SEED.granted || [], nid: 100000 };
+    // SEED.ls：页面自己的 localStorage 里预先放的值（比如上次启动失败的计数）
+    for (const [k, v] of Object.entries(SEED.ls || {})) { try { localStorage.setItem(k, v); } catch (_) {} }
   }
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { console.warn('mock storage full', e); } };
   persist();
@@ -79,7 +81,9 @@
   }
 
   function area(name) {
+    let failGet = name === 'local' && SEED.failStartup ? 1 : 0; // SEED.failStartup：启动时第一次读取就出错（模拟没有预料到的启动错误）
     const get = (keys) => {
+      if (failGet && Array.isArray(keys)) { failGet--; return Promise.reject(new Error('模拟的启动错误')); }
       reload();
       const all = st[name];
       if (keys == null) return later(deep(all));

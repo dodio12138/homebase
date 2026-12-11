@@ -109,7 +109,32 @@
     return { app: 'Homebase', kind: 'share', v: 4, page: p, root: r };
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, shareable };
+  /* ---------- 布局快照（HB-012） ----------
+     存在 chrome.storage.local 的 layoutSnapshots 里，最旧的在前：
+       { at, reason: 'open' | 'preset' | 'reset' | 'restore' | 'import', layout: { v: 4, page, root }, bgImage? }
+     打开主页时自动存一份（离上一份「打开时」的快照至少 SNAP_GAP），套用模板、恢复默认、恢复以前的版本之前也存一份。
+     只有「恢复默认」会删背景图，所以只有那一份带 bgImage；新的带图快照进来时，旧的去掉图片，最多只占一张图的空间 */
+  const SNAP_MAX = 10, SNAP_GAP = 30 * 60e3;
+  const isSnapshot = (s) => !!s && typeof s === 'object' && Number.isFinite(s.at) && typeof s.reason === 'string' &&
+    !!s.layout && typeof s.layout === 'object' && !!s.layout.root && typeof s.layout.root === 'object' &&
+    (s.bgImage === undefined || isImageData(s.bgImage));
+  const bodyOf = (s) => JSON.stringify({ page: s.layout.page, root: s.layout.root });
+  /* 返回新的列表；不需要存（和最新的一份相同，或者「打开时」的快照间隔太短）时返回 null */
+  function addSnapshot(list, entry, { now = Date.now(), gap = SNAP_GAP, max = SNAP_MAX } = {}) {
+    if (!isSnapshot(entry)) return null;
+    const arr = (Array.isArray(list) ? list : []).filter(isSnapshot);
+    const last = arr[arr.length - 1];
+    if (last && bodyOf(last) === bodyOf(entry) && !entry.bgImage) return null;
+    if (entry.reason === 'open') {
+      const lastOpen = [...arr].reverse().find(s => s.reason === 'open');
+      if (lastOpen && now - lastOpen.at < gap) return null;
+    }
+    const out = entry.bgImage ? arr.map(s => { if (!s.bgImage) return s; const { bgImage, ...rest } = s; return rest; }) : arr.slice();
+    out.push(entry);
+    return out.slice(-max);
+  }
+
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

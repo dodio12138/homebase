@@ -157,7 +157,7 @@ const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
 const DEFAULT_PAGE = {
-  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', nosel: false, ctxMenu: true, bgMenu: 'browser',
+  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', cssOff: false, nosel: false, ctxMenu: true, bgMenu: 'browser',
   bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
   hideFab: false, title: i18n('新标签页'),
 };
@@ -791,8 +791,8 @@ function applyPage() {
   for (const k of Object.keys(CV)) if (!TINT_VARS.includes(k)) s.removeProperty(k);
   for (const [k, v] of Object.entries(page.colors || {})) if (v) s.setProperty(k, v);
   r.classList.toggle('glass', !!page.glass);
-  r.classList.toggle('hide-fab', !!page.hideFab);
-  ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = page.css || '';
+  r.classList.toggle('hide-fab', !!page.hideFab && !SAFE);
+  ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = SAFE || page.cssOff ? '' : page.css || '';
   checkNarrow();
   const bg = $('#bg');
   const img = page.bgType === 'image' && bgImage;
@@ -2345,6 +2345,7 @@ const PAGE_FIELDS = [
     { k: 'narrow', label: i18n('页面窄于'), t: 'range', min: 480, max: 1200, step: 20, unit: 'px' },
   ]],
   [i18n('自定义 CSS'), [
+    { k: 'cssOff', label: i18n('暂时停用'), t: 'toggle' },
     { k: 'css', label: '', t: 'textarea', mono: true, wide: true, ph: i18n('/* 例如 */\n[data-type="clock"] .clock { letter-spacing: 4px }\n.my-card { border-radius: 0 }') },
   ]],
   [i18n('其他'), [
@@ -2471,6 +2472,7 @@ function renderSide() {
     const main = findRole('main');
     put(el('h5', { textContent: i18n('布局模板') }),
       el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: i18n(n), onclick: () => {
+        takeSnapshot('preset');
         const host = findRole('main') || root; host.kids = PRESETS[n](); selId = null; commit();
       } }))),
       el('p', { className: 'hint', textContent: i18n('套用模板只替换「主体」容器里的模块，顶栏、背景和配色不变。') }));
@@ -2551,6 +2553,7 @@ function renderSide() {
     let armed = false;
     const reset = el('button', { className: 'b danger', textContent: i18n('恢复默认'), onclick: () => {
       if (!armed) { armed = true; reset.textContent = i18n('再点一次确认'); setTimeout(() => { armed = false; reset.textContent = i18n('恢复默认'); }, 3000); return; }
+      takeSnapshot('reset', true);
       page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
       chrome.storage.local.remove('bgImage'); save(); render(); renderSide();
     } });
@@ -2564,6 +2567,7 @@ function renderSide() {
       field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
       el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
       syncStatusEl(),
+      el('h5', { textContent: i18n('以前的版本') }), snapshotList(),
       el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset),
       el('h5', { textContent: i18n('关于') }),
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
@@ -2642,6 +2646,7 @@ async function importData(d) {
   const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length;
   const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl) };
   const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl };
+  takeSnapshot('import');
   await applyAll(next, { importBackup: { at: Date.now(), ...before } });
   toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
 }
@@ -2883,6 +2888,79 @@ document.addEventListener('contextmenu', (e) => {
 });
 addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0); }, true);
 
+/* ================= 安全模式和以前的版本（HB-012） =================
+   安全模式：地址带 ?safe（工具栏弹窗里「安全模式打开」），或者连续两次启动没完成（页面崩溃、卡死）时自动进入。
+   这时不套用自定义 CSS、不隐藏编辑按钮，顶上有提示条：可以停用自定义 CSS（保留内容）、恢复以前的版本、退出安全模式。
+   启动计数存在 localStorage.hbBootFail：开始启动时 +1，画完第一屏清零；启动中途关掉标签页不算失败 */
+let bootFail = 0;
+try { bootFail = +localStorage.getItem('hbBootFail') || 0; localStorage.setItem('hbBootFail', String(bootFail + 1)); } catch (_) {}
+const SAFE_ASKED = /[?&]safe\b/.test(location.search);
+const SAFE = SAFE_ASKED || bootFail >= 2;
+addEventListener('pagehide', () => { if (!booted) try { localStorage.setItem('hbBootFail', String(bootFail)); } catch (_) {} });
+function bootDone() {
+  try { localStorage.setItem('hbBootFail', '0'); } catch (_) {}
+  if (SAFE) safeBar();
+  takeSnapshot('open');
+}
+/* 启动时出了没有预料到的错：显示原因和恢复入口，不保存任何东西 */
+function bootFailed(err) {
+  console.error('Homebase: 启动失败', err);
+  safeBar(i18nf('主页没能正常加载：{0}', (err && err.message) || String(err)));
+}
+function safeBar(msg) {
+  $('#safeBar')?.remove();
+  const btns = [];
+  if (booted && page.css && !page.cssOff) btns.push(el('button', { textContent: i18n('停用自定义 CSS'), onclick: () => { page.cssOff = true; flushSave(); safeBar(msg); toast(i18n('已停用自定义 CSS，内容还在，可以在「页面 → 自定义 CSS」里修改或重新启用')); } }));
+  if (booted) btns.push(el('button', { textContent: i18n('以前的版本'), onclick: openSnapshots }));
+  btns.push(SAFE ? el('button', { textContent: i18n('退出安全模式'), onclick: () => { location.href = location.pathname; } })
+    : el('button', { textContent: i18n('用安全模式打开'), onclick: () => { location.href = location.pathname + '?safe'; } }));
+  const text = msg || (SAFE_ASKED ? i18n('安全模式：自定义 CSS 没有生效。') : i18n('上次打开主页时没能完成加载，这次用安全模式打开：自定义 CSS 没有生效。'));
+  document.body.append(el('div', { id: 'safeBar', role: 'alert' }, el('span', { textContent: text }), ...btns));
+}
+function openSnapshots() { if (!editing) setEditing(true); selId = null; tab = 'more'; renderSide(); setTimeout(() => $('#snapList')?.scrollIntoView({ block: 'center' }), 50); }
+
+/* 存一份当前布局的快照。withBg：同时存背景图（只有「恢复默认」会删背景图） */
+async function takeSnapshot(reason, withBg) {
+  if (!booted || !root) return;
+  // 打开主页时的快照：30 分钟内存过就不再读存储（快照可能有几百 KB）
+  let last = 0; try { last = +localStorage.getItem('hbSnapAt') || 0; } catch (_) {}
+  if (reason === 'open' && Date.now() - last < HBBackup.SNAP_GAP) return;
+  const entry = { at: Date.now(), reason, layout: { v: 4, page: clone(page), root: clone(root) } };
+  if (withBg && HBBackup.isImageData(bgImage)) entry.bgImage = bgImage;
+  try {
+    const { layoutSnapshots: old } = await chrome.storage.local.get('layoutSnapshots');
+    const next = HBBackup.addSnapshot(old, entry);
+    if (next) await chrome.storage.local.set({ layoutSnapshots: next });
+    if (reason === 'open') try { localStorage.setItem('hbSnapAt', String(Date.now())); } catch (_) {}
+  } catch (err) { console.warn('Homebase: 保存快照失败', err); }
+}
+const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
+function snapshotList() {
+  const ul = el('ul', { id: 'snapList', className: 'snaps' });
+  const wrap = el('div', {}, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，保留最近 10 份。恢复前会先把当前的布局也存一份，恢复后可以撤销。') }));
+  chrome.storage.local.get('layoutSnapshots').then(({ layoutSnapshots: L }) => {
+    const list = (Array.isArray(L) ? L : []).filter(HBBackup.isSnapshot).reverse();
+    if (!list.length) { ul.replaceWith(el('p', { id: 'snapList', className: 'hint', textContent: i18n('还没有保存的版本。') })); return; }
+    ul.replaceChildren(...list.map(s => {
+      let n = 0; try { walk(s.layout.root, () => n++); } catch (_) {}
+      const when = new Date(s.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return el('li', {}, el('span', {}, el('b', { textContent: when }), ' ', i18n(SNAP_REASON[s.reason] || s.reason),
+        el('small', { textContent: ' · ' + i18nf('{0} 个模块', n) + (s.bgImage ? ' · ' + i18n('含背景图') : '') })),
+        el('button', { className: 'b', textContent: i18n('恢复'), onclick: () => restoreSnapshot(s) }));
+    }));
+  }).catch(() => {});
+  return wrap;
+}
+async function restoreSnapshot(s) {
+  if (saveT) flushSave();
+  await takeSnapshot('restore');
+  if (!adoptLayout({ ...s.layout })) return toast(i18n('这个版本无法读取'));
+  selId = null;
+  if (s.bgImage) { bgImage = s.bgImage; chrome.storage.local.set({ bgImage }); }
+  flushSave(); render(); renderSide();
+  toast(i18n('已恢复到以前的版本'), { t: i18n('撤销'), run: undo }, 6000);
+}
+
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
 function switchLang(l) {
@@ -2967,6 +3045,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
   if ((page.lang || 'auto') !== cur) { try { localStorage.setItem('hbLang', page.lang || 'auto'); } catch (_) {} if (!sessionStorage.hbLangReload) { sessionStorage.hbLangReload = 1; return location.reload(); } }
   await loadIconStore().catch(() => {});
   booted = true;
-  render();
-  if (location.hash === '#edit') { history.replaceState(null, '', location.pathname); setTimeout(() => setEditing(true), 150); }
-});
+  await render();
+  bootDone();
+  if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => setEditing(true), 150); }
+}).catch(bootFailed);
