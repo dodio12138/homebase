@@ -2501,7 +2501,7 @@ function renderSide() {
       el('div', { className: 'btns' },
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg })),
-      el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办和背景图，可以在别的电脑上导入。') }),
+      el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
       field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
       el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') + (syncErr ? i18n('　上次同步失败：') + syncErr : '') }),
@@ -2553,24 +2553,55 @@ function pickImage() {
     });
   });
 }
+/* 完整备份（HB-005）：包含哪些、不包含哪些见 core/backup.js */
+const appVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return ''; } };
 function exportCfg() {
-  const blob = new Blob([JSON.stringify({ app: 'Homebase', v: 4, page, root, bgImage, myTpl }, null, 1)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: 'homebase-config.json' });
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl }, { appVersion: appVersion() }));
 }
 function importCfg() {
   pickFile('application/json,.json', async (file) => {
-    try {
-      const d = JSON.parse(await file.text());
-      if (!adoptLayout(d)) throw new Error(i18n('不是 Homebase 的配置文件'));
-      bgImage = d.bgImage || '';
-      bgImage ? chrome.storage.local.set({ bgImage }) : chrome.storage.local.remove('bgImage');
-      if (Array.isArray(d.myTpl)) { myTpl = d.myTpl; chrome.storage.local.set({ myTpl }); }
-      selId = null; commit();
-    } catch (err) {
-      $('#sideBody').prepend(el('p', { className: 'hint', style: { color: '#d93025' }, textContent: i18n('导入失败：') + err.message }));
-    }
+    let d;
+    try { d = JSON.parse(await file.text()); } catch (_) { return importFailed(i18n('文件不是有效的 JSON')); }
+    try { await importData(d); } catch (err) { importFailed(err.message || String(err)); }
   });
+}
+function importFailed(msg) {
+  $('#sideBody')?.prepend(el('p', { className: 'hint', style: { color: '#d93025' }, textContent: i18n('导入失败：') + msg }));
+  toast(i18n('导入失败：') + msg, null, 5000);
+}
+/* 导入：先完整校验，再用一次存储写入换掉所有数据（要么全部成功，要么什么都不变），成功后才换掉页面上的。
+   导入前的布局、图片、模板存在 importBackup 里，可以一键撤销整个导入 */
+async function importData(d) {
+  const P = HBBackup.parseBackup(d);
+  if (!P.ok) throw new Error({
+    'is-module': i18n('这是单个模块的文件，请在「添加模块」里用「从文件导入模块」'),
+    'too-new': i18n('这个备份来自更新版本的 Homebase，请先更新扩展'),
+  }[P.error] || i18n('不是 Homebase 的配置文件'));
+  let v = null;
+  try { v = toV4(P.layout); } catch (_) {}
+  if (!v) throw new Error(i18n('文件里的布局无法读取'));
+  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length;
+  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl) };
+  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl };
+  await applyAll(next, { importBackup: { at: Date.now(), ...before } });
+  toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
+}
+async function undoImport() {
+  const { importBackup: B } = await chrome.storage.local.get('importBackup');
+  if (!B?.layout?.root) return toast(i18n('没有可以撤销的导入'));
+  try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [] }); toast(i18n('已撤销导入')); }
+  catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
+}
+/* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
+async function applyAll(x, extra = {}) {
+  if (saveT) flushSave();
+  const at = Date.now();
+  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl });
+  if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
+  redoStack = []; extLocal = extSync = null;
+  page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl);
+  savedAt = at; lastSnap = snap(); selId = null;
+  queueSync(); updateUndoBtns(); render(); renderSide();
 }
 
 /* 先播放淡出动画再隐藏 */
@@ -2806,12 +2837,13 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
     const d = await fetch('import.local.json').then(r => r.ok ? r.json() : null).catch(() => null);
-    if (has(d)) {
-      layout = { ...d, savedAt: Date.now() };
-      if (d.bgImage) { img = d.bgImage; chrome.storage.local.set({ bgImage: img }); }
-      if (d.avatarImage) { av = d.avatarImage; chrome.storage.local.set({ avatarImage: av }); }
+    const P = has(d) ? HBBackup.parseBackup(d) : null;
+    if (P?.ok) {
+      layout = { ...P.layout, savedAt: Date.now() };
+      if (P.bgImage) { img = P.bgImage; chrome.storage.local.set({ bgImage: img }); }
+      if (P.avatarImage) { av = P.avatarImage; chrome.storage.local.set({ avatarImage: av }); }
+      if (P.myTpl) { tp = P.myTpl; chrome.storage.local.set({ myTpl: tp }); }
       if (Array.isArray(d.searchHist)) chrome.storage.local.set({ searchHist: d.searchHist });
-      delete layout.bgImage; delete layout.avatarImage; delete layout.searchHist;
       chrome.storage.local.set({ layout });
     }
   }
@@ -2828,7 +2860,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
     else if (has(local) && (!remote || remote.savedAt < (local.savedAt || 0))) pushLater = true;
   }
   avatarImage = av || '';
-  myTpl = Array.isArray(tp) ? tp : [];
+  myTpl = Array.isArray(tp) ? tp.filter(HBBackup.isTemplate) : []; // 坏掉的模板项会让模板列表打不开
   const fresh = local == null && !cfg;
   let adopted = has(layout) && adoptLayout(layout);
   if (!adopted && layout === remote && has(local)) { layout = local; adopted = adoptLayout(local); } // 同步的版本坏了：退回本地

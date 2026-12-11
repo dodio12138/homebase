@@ -489,7 +489,6 @@ window.HB_EN = {
 "备份与迁移": "Backup and migration",
 "导出配置": "Export settings",
 "导入配置…": "Import settings…",
-"导出的文件包含布局、配色、便签、待办和背景图，可以在别的电脑上导入。": "The exported file includes layout, colors, notes, to-dos and background image, and can be imported on another computer.",
 "同步": "Sync",
 "跟随账号同步": "Sync with account",
 "打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。": "When on, layout, colors, shortcuts, notes and to-dos sync through your Chrome account (background image and avatar are too large to sync). The other computer must be signed in to the same Chrome account and have Homebase installed.",
@@ -595,5 +594,16 @@ window.HB_EN = {
 "布局在另一台设备上更新了，这里没同步的改动已存为副本": "The layout was updated on another device. Your unsynced changes here were saved as a copy.",
 "换成那一份": "Use that version",
 "换回我的": "Switch back to mine",
-"那一份无法读取": "That version couldn't be read"
+"那一份无法读取": "That version couldn't be read",
+"文件不是有效的 JSON": "The file isn't valid JSON",
+"这是单个模块的文件，请在「添加模块」里用「从文件导入模块」": "This file contains a single module. Use \"Import modules from file…\" under Add module.",
+"这个备份来自更新版本的 Homebase，请先更新扩展": "This backup is from a newer version of Homebase. Update the extension first.",
+"文件里的布局无法读取": "The layout in this file couldn't be read",
+"已导入；有 {0} 处数据读不懂，已改成默认值或跳过": "Imported. {0} item(s) couldn't be read and were reset to defaults or skipped.",
+"已导入": "Imported",
+"撤销导入": "Undo import",
+"没有可以撤销的导入": "There's no import to undo",
+"已撤销导入": "Import undone",
+"撤销失败：": "Couldn't undo: ",
+"导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。": "The exported file includes your layout, colors, notes, to-dos, background image, avatar, and templates, and can be imported on another computer. It doesn't include search history or caches. Your settings before an import are kept, so you can undo it."
 };

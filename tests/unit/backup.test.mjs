@@ -1,0 +1,110 @@
+// core/backup.js 的单元测试（HB-005）。运行：node --test 'tests/unit/*.test.mjs'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const B = require('../../extension/core/backup.js');
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const root = () => ({ id: 'root', type: 'box', role: 'root', kids: [
+  { id: 'n', type: 'note', text: '我的便签' },
+  { id: 't', type: 'todo', items: [{ text: '买菜', done: false }] },
+  { id: 'w', type: 'weather', city: '杭州', unit: 'c' },
+  { id: 'b', type: 'box', kids: [{ id: 's', type: 'shortcuts', links: [{ title: '我的网站', url: 'https://me.example/' }], cols: 4 }] },
+] });
+const state = () => ({ page: { mode: 'dark', title: '小明的主页', accent: '#ff6600' }, root: root(), bgImage: PNG, avatarImage: PNG, myTpl: [{ id: 'x', name: '模板', at: 1, node: { type: 'note' } }] });
+
+/* ---------- 生成 ---------- */
+test('buildBackup：包含布局、图片、模板和版本信息，和当前状态互不影响', () => {
+  const s = state();
+  const d = B.buildBackup(s, { appVersion: '9.9.9', now: 123 });
+  assert.deepEqual(Object.keys(d).sort(), ['app', 'appVersion', 'avatarImage', 'backup', 'bgImage', 'exportedAt', 'kind', 'myTpl', 'page', 'root', 'v'].sort());
+  assert.deepEqual([d.app, d.kind, d.backup, d.v, d.appVersion, d.exportedAt], ['Homebase', 'backup', 1, 4, '9.9.9', 123]);
+  d.root.kids[0].text = '改了'; d.myTpl[0].name = '改了';
+  assert.equal(s.root.kids[0].text, '我的便签'); assert.equal(s.myTpl[0].name, '模板');
+});
+test('buildBackup：不包含搜索记录、缓存等不该放进备份的数据', () => {
+  const d = B.buildBackup({ ...state(), searchHist: ['x'], iconStore: {}, wxCache: {}, layoutConflicts: [] });
+  for (const k of ['searchHist', 'searchHidden', 'iconStore', 'wxCache', 'rssCache', 'layoutConflicts', 'layoutBackup', 'layoutBroken', 'importBackup', 'syncPushedAt']) assert.equal(k in d, false, k);
+});
+test('buildBackup → parseBackup 往返不变', () => {
+  const s = state(), P = B.parseBackup(JSON.parse(JSON.stringify(B.buildBackup(s))));
+  assert.equal(P.ok, true); assert.deepEqual(P.warnings, []);
+  assert.deepEqual(P.layout, { v: 4, page: s.page, root: s.root });
+  assert.deepEqual([P.bgImage, P.avatarImage, P.myTpl], [s.bgImage, s.avatarImage, s.myTpl]);
+});
+test('新格式仍是平铺的 page / root：旧版本的 Homebase 也能读（它只看 root）', () => {
+  const d = B.buildBackup(state());
+  assert.ok(d.root && d.root.type === 'box' && d.page);
+});
+
+/* ---------- 校验 ---------- */
+test('parseBackup：拒绝非对象、别的应用、单个模块、没有布局、更新版本的备份', () => {
+  for (const [x, err] of [[null, 'not-object'], [[1], 'not-object'], ['s', 'not-object'], [7, 'not-object'],
+    [{ app: 'Other', root: {} }, 'not-homebase'], [{ app: 'Homebase', kind: 'module', node: {}, root: {} }, 'is-module'],
+    [{ app: 'Homebase', page: {} }, 'no-layout'], [{ app: 'Homebase', root: 'x' }, 'no-layout'],
+    [{ app: 'Homebase', backup: 99, root: {} }, 'too-new']])
+    assert.deepEqual(B.parseBackup(x), { ok: false, error: err }, JSON.stringify(x));
+});
+test('parseBackup：v2.2 及以前导出的文件（没有 kind / backup / avatarImage）照常导入', () => {
+  const P = B.parseBackup({ app: 'Homebase', v: 4, page: { mode: 'dark' }, root: root(), bgImage: PNG, myTpl: [] });
+  assert.equal(P.ok, true); assert.equal(P.bgImage, PNG); assert.equal(P.avatarImage, undefined); assert.deepEqual(P.myTpl, []);
+});
+test('parseBackup：没写 app 的旧文件、v2 的 blocks 格式也能导入', () => {
+  assert.equal(B.parseBackup({ v: 4, root: root() }).ok, true);
+  const P = B.parseBackup({ page: { mode: 'light' }, blocks: [{ type: 'clock' }] });
+  assert.deepEqual(P.layout, { page: { mode: 'light' }, blocks: [{ type: 'clock' }] });
+});
+test('parseBackup：文件里没写的图片和模板是 undefined（保留当前的），写了空字符串才是清空', () => {
+  const P = B.parseBackup({ root: root() });
+  assert.deepEqual([P.bgImage, P.avatarImage, P.myTpl], [undefined, undefined, undefined]);
+  const Q = B.parseBackup({ root: root(), bgImage: '', avatarImage: null });
+  assert.deepEqual([Q.bgImage, Q.avatarImage], ['', undefined]);
+});
+test('parseBackup：远程地址、javascript:、能改写 CSS 的图片都不导入，并给出警告', () => {
+  for (const bad of ['https://tracker.example/p.png', 'javascript:alert(1)', 'data:text/html;base64,PGI+', 'data:image/png;base64,AAA")', 'data:image/svg+xml,<svg onload=alert(1)>', 5, {}]) {
+    const P = B.parseBackup({ root: root(), bgImage: bad, avatarImage: bad });
+    assert.equal(P.ok, true);
+    assert.deepEqual([P.bgImage, P.avatarImage], [undefined, undefined], String(bad));
+    assert.deepEqual(P.warnings, ['bgImage', 'avatarImage']);
+  }
+});
+test('isImageData：base64 图片 data URL 通过，超过大小上限不通过', () => {
+  assert.ok(B.isImageData(PNG));
+  assert.ok(B.isImageData('data:image/jpeg;base64,/9j/4AAQ'));
+  assert.ok(B.isImageData('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='));
+  assert.ok(!B.isImageData('data:image/png;base64,' + 'A'.repeat(B.MAX_IMAGE)));
+});
+test('parseBackup：模板里的坏项去掉，好的保留；字段类型修正；最多 200 个', () => {
+  const P = B.parseBackup({ root: root(), myTpl: [null, {}, 'x', { name: '没 node' }, { node: { type: '' } }, { id: 5, name: 9, at: 'x', node: { type: 'clock' } }, { id: 'ok', name: '好', at: 3, node: { type: 'note' } }] });
+  assert.deepEqual(P.myTpl, [{ id: '', name: '', at: 0, node: { type: 'clock' } }, { id: 'ok', name: '好', at: 3, node: { type: 'note' } }]);
+  assert.deepEqual(P.warnings, ['myTpl']);
+  const many = B.parseBackup({ root: root(), myTpl: Array.from({ length: 300 }, (_, i) => ({ id: 't' + i, node: { type: 'note' } })) });
+  assert.equal(many.myTpl.length, 200);
+  assert.deepEqual(B.parseBackup({ root: root(), myTpl: 'oops' }).warnings, ['myTpl']);
+});
+test('parseBackup：不修改传进来的对象', () => {
+  const d = { app: 'Homebase', root: root(), bgImage: 'https://x/', myTpl: [null, { node: { type: 'note' } }] };
+  const before = JSON.stringify(d); B.parseBackup(d);
+  assert.equal(JSON.stringify(d), before);
+});
+
+/* ---------- 分享 ---------- */
+test('shareable：去掉便签、待办、城市、自己的网站、标签页标题等个人内容，保留结构和样式', () => {
+  const s = state();
+  const out = B.shareable(s, { defaults: { note: { text: '' }, todo: { items: [] } }, pageDefaults: { title: '新标签页' } });
+  const json = JSON.stringify(out);
+  for (const t of ['我的便签', '买菜', '杭州', 'me.example', '小明']) assert.ok(!json.includes(t), t);
+  assert.equal(out.kind, 'share');
+  assert.equal(out.page.title, '新标签页'); assert.equal(out.page.mode, 'dark');
+  const n = out.root.kids[0]; assert.deepEqual([n.type, n.text], ['note', '']);
+  assert.deepEqual(out.root.kids[1].items, []);
+  assert.equal('city' in out.root.kids[2], false); assert.equal(out.root.kids[2].unit, 'c');
+  assert.equal(out.root.kids[3].kids[0].cols, 4);
+  assert.equal(JSON.stringify(s.root).includes('我的便签'), true); // 不修改输入
+});
+test('shareable：不包含图片和模板', () => {
+  const out = B.shareable(state());
+  for (const k of ['bgImage', 'avatarImage', 'myTpl']) assert.equal(k in out, false);
+});

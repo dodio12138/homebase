@@ -20,11 +20,40 @@ const H = `
     conflicts: () => JSON.stringify(__hbMock.local.layoutConflicts || []),
     syncText: () => { const s = __hbMock.sync; if (!s.syncMeta) return ''; let t = ''; for (let i = 0; i < s.syncMeta.n; i++) t += s['sync_' + i] || ''; return t; },
     toast: () => document.querySelector('.toast')?.textContent || '',
+    /* 导出：拦下 exportCfg 生成的文件内容 */
+    exportNow: async () => {
+      let blob = null; const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { blob = b; return orig.call(URL, b); };
+      try { exportCfg(); } finally { URL.createObjectURL = orig; }
+      return blob ? await blob.text() : null;
+    },
+    /* 导入：和用户在文件选择框里选了文件一样 */
+    importText: async (text) => {
+      importCfg();
+      const fp = document.querySelector('#filePick'), dt = new DataTransfer();
+      dt.items.add(new File([text], 'backup.json', { type: 'application/json' }));
+      fp.files = dt.files; fp.onchange();
+      await new Promise(r => setTimeout(r, 600));
+    },
+    /* 本地存储里会被导入改动的部分 */
+    saved: () => { const l = __hbMock.local; return JSON.stringify({ layout: l.layout && { page: l.layout.page, root: l.layout.root }, bgImage: l.bgImage || '', avatarImage: l.avatarImage || '', myTpl: l.myTpl || [] }); },
+    memory: () => JSON.stringify({ page, root, bgImage, avatarImage, myTpl }),
+    errorShown: () => [...document.querySelectorAll('#sideBody .hint, .toast')].map(e => e.textContent).join(' | '),
+    openTemplates: () => { setEditing(true); tab = 'block'; addOpen = true; renderSide(); return document.querySelectorAll('.tpl').length; },
   };`;
 const inPage = (page, body) => page.eval(`(async () => { ${H}\n${body} })()`);
 /* 读模拟存储：从 localStorage 取（关掉的页面写进去的也算） */
 const storage = (page) => page.eval(`JSON.parse(localStorage.getItem('__hbMock'))`);
 const has = (obj, text) => JSON.stringify(obj ?? null).includes(text);
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+/* 准备一个有背景图、头像、模板和便签内容的配置 */
+const RICH = `
+  bgImage = '${PNG}'; page.bgType = 'image'; avatarImage = '${PNG2}'; H.type('备份里的便签');
+  myTpl = [{ id: 't1', name: '我的模板一', at: 1, node: { type: 'note', text: '模板里的字' } }];
+  await chrome.storage.local.set({ bgImage, avatarImage, myTpl }); flushSave();
+  await new Promise(r => setTimeout(r, 300));`;
 
 export const SCENARIOS = [
   {
@@ -188,6 +217,128 @@ export const SCENARIOS = [
         await sleep(600);
         st = await storage(a);
         if ((st.local.layoutConflicts || []).length > 1) fails.push(`刷新后又产生了副本：共 ${st.local.layoutConflicts.length} 个`);
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'backup-roundtrip',
+    desc: '导出完整备份，在全新的浏览器里导入：布局、便签内容、背景图、头像、我的模板都要一样',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      let file, before;
+      try {
+        file = await inPage(a, `${RICH} return await H.exportNow();`);
+        before = JSON.parse(await inPage(a, `return H.saved()`));
+      } finally { await a.close(); }
+      if (!file) return ['导出没有生成文件'];
+      const { page: c } = await openHomebase(b, origin, { seed: {} });
+      try {
+        await inPage(c, `await H.importText(${JSON.stringify(file)})`);
+        const after = JSON.parse(await inPage(c, `return H.saved()`)), fails = [];
+        if (!has(after.layout, '备份里的便签')) fails.push('便签内容没有导入');
+        if (after.bgImage !== before.bgImage) fails.push('背景图没有导入');
+        if (after.avatarImage !== before.avatarImage) fails.push('头像没有导入（备份里没有头像）');
+        if (JSON.stringify(after.myTpl) !== JSON.stringify(before.myTpl)) fails.push('我的模板没有导入');
+        if (JSON.stringify(after.layout.page) !== JSON.stringify(before.layout.page)) fails.push('页面设置和导出前不一样');
+        return fails;
+      } finally { await c.close(); }
+    },
+  },
+  {
+    name: 'backup-import-garbage',
+    desc: '导入不是 Homebase 备份的文件（乱码、别的应用、单个模块、嵌套 5000 层）：当前配置一点都不变，并提示导入失败',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await inPage(a, RICH);
+        let deep = { id: 'x', type: 'note' }; for (let i = 0; i < 5000; i++) deep = { id: 'b' + i, type: 'box', kids: [deep] };
+        const files = {
+          '不是 JSON': 'this is not json {',
+          '数组': '[1,2,3]',
+          '别的应用的文件': JSON.stringify({ app: 'OtherApp', v: 4, root: { id: 'root', type: 'box', kids: [{ type: 'note', text: '别的应用' }] } }),
+          '单个模块的文件': JSON.stringify({ app: 'Homebase', kind: 'module', v: 4, node: { type: 'note', text: 'x' }, root: { id: 'root', type: 'box', kids: [] } }),
+          '嵌套 5000 层': JSON.stringify({ app: 'Homebase', v: 4, root: deep }),
+        };
+        const fails = [];
+        for (const [label, text] of Object.entries(files)) {
+          const s0 = await inPage(a, `return H.saved()`), m0 = await inPage(a, `return H.memory()`);
+          await inPage(a, `document.querySelectorAll('.toast').forEach(t => t.remove()); await H.importText(${JSON.stringify(text)})`);
+          await sleep(300);
+          if (await inPage(a, `return H.saved()`) !== s0) fails.push(`${label}：存储里的配置被改动了`);
+          if (await inPage(a, `return H.memory()`) !== m0) fails.push(`${label}：页面上的配置被改动了`);
+          if (!/导入失败/.test(await inPage(a, `return H.errorShown()`))) fails.push(`${label}：没有提示导入失败`);
+        }
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'backup-import-bad-parts',
+    desc: '备份里布局是好的，但背景图是远程地址、头像是 javascript:、模板里有坏项：布局照常导入，坏的部分不导入，模板列表能正常打开',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await inPage(a, RICH);
+        const file = JSON.parse(await inPage(a, `return await H.exportNow();`));
+        file.bgImage = 'https://tracker.example.com/pixel.png';
+        file.avatarImage = 'javascript:alert(1)';
+        file.myTpl = [null, {}, { name: '没有 node' }, { id: 't2', name: '好的模板', at: 2, node: { type: 'clock' } }];
+        (function w(n) { if (n.type === 'note') n.text = '新导入的便签'; (n.kids || []).forEach(w); })(file.root);
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(file))})`);
+        const after = JSON.parse(await inPage(a, `return H.saved()`)), fails = [];
+        if (!has(after.layout, '新导入的便签')) fails.push('布局没有导入');
+        if (after.bgImage !== PNG) fails.push(`背景图变成了「${String(after.bgImage).slice(0, 50)}」，应保留原来的`);
+        if (after.avatarImage !== PNG2) fails.push(`头像变成了「${String(after.avatarImage).slice(0, 50)}」，应保留原来的`);
+        if (!(Array.isArray(after.myTpl) && after.myTpl.length === 1 && after.myTpl[0].name === '好的模板')) fails.push('存下来的模板里还有坏项：' + JSON.stringify(after.myTpl).slice(0, 80));
+        try { const n = await inPage(a, `return H.openTemplates()`); if (n !== 1) fails.push(`模板列表显示了 ${n} 项`); }
+        catch (e) { fails.push('打开模板列表出错：' + e.message.split('\n')[0]); }
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'backup-import-atomic',
+    desc: '导入时写入存储失败（比如空间不够）：页面和存储里的配置都保持导入前的样子，并提示失败',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await inPage(a, RICH);
+        const file = JSON.parse(await inPage(a, `return await H.exportNow();`));
+        (function w(n) { if (n.type === 'note') n.text = '导入失败时不该出现'; (n.kids || []).forEach(w); })(file.root);
+        file.bgImage = '${PNG2}'.replace('$' + '{PNG2}', '');
+        const s0 = await inPage(a, `return H.saved()`), m0 = await inPage(a, `return H.memory()`);
+        // 之后的写入都失败，模拟存储空间不够
+        await inPage(a, `window.__realSet = chrome.storage.local.set; chrome.storage.local.set = () => Promise.reject(new Error('QUOTA_BYTES quota exceeded'));`);
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(file))})`);
+        await sleep(500);
+        const fails = [];
+        if (await inPage(a, `return H.saved()`) !== s0) fails.push('存储里的配置被改了一部分');
+        if (await inPage(a, `return H.memory()`) !== m0) fails.push('页面上已经换成了导入的配置，但存储里没有，刷新后就会不一致');
+        if (!/导入失败/.test(await inPage(a, `return H.errorShown()`))) fails.push('没有提示导入失败');
+        await inPage(a, `chrome.storage.local.set = window.__realSet;`);
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'backup-import-undo',
+    desc: '导入成功后可以撤销整个导入：布局、背景图、头像、模板都回到导入前',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await inPage(a, RICH);
+        const file = JSON.parse(await inPage(a, `return await H.exportNow();`));
+        (function w(n) { if (n.type === 'note') n.text = '要被撤销的导入'; (n.kids || []).forEach(w); })(file.root);
+        file.bgImage = ''; file.avatarImage = ''; file.myTpl = [];
+        const s0 = await inPage(a, `return H.saved()`);
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(file))})`);
+        const fails = [];
+        if (!has(JSON.parse(await inPage(a, `return H.saved()`)).layout, '要被撤销的导入')) return ['导入没有成功'];
+        const btn = await inPage(a, `const b = document.querySelector('.toast button'); if (b) b.click(); return b ? b.textContent : ''`);
+        if (!btn) return ['导入后没有「撤销」的按钮'];
+        await sleep(600);
+        if (await inPage(a, `return H.saved()`) !== s0) fails.push('撤销后存储里的配置没有完全回到导入前');
         return fails;
       } finally { await a.close(); }
     },

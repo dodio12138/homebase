@@ -4,7 +4,7 @@
 
 ```bash
 node tests/run.mjs          # 回归测试（HB-001），约 20 秒
-node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、HB-003），不到 1 秒
+node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、003、005），不到 1 秒
 node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 ```
 
@@ -76,13 +76,15 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 - v2.3 主题迁移：旧默认值换新、用户的选择保留、幂等；
 - 和 `norm` 一起用时，正常数据不产生任何修正。
 
-## 保存与冲突场景 `lib/scenarios.mjs`（HB-004）
+备份文件在 `extension/core/backup.js`（`HBBackup`），`unit/backup.test.mjs` 测生成、往返、旧格式兼容、拒绝的文件、图片和模板的校验、分享时去掉个人内容。规则见 [docs/BACKUP.md](../docs/BACKUP.md)。
+
+## 保存、冲突和备份场景 `lib/scenarios.mjs`（HB-004、HB-005）
 
 这些场景不用样本，直接开一个或几个标签页操作。同一个浏览器上下文里的标签页共用模拟的 `chrome.storage`，一个标签页写入后，其他标签页会收到 `onChanged`，和真实的扩展一样。关标签页用的是 `Target.closeTarget`，会触发 `pagehide`。
 
-| 场景 | 内容 | v2.2.2 的表现 |
+| 场景 | 内容 | 修复前的表现 |
 |---|---|---|
-| `save-close-fast` | 在便签里打字后马上关掉标签页 | 打的字丢了 |
+| `save-close-fast` | 在便签里打字后马上关掉标签页（HB-004，以下到 sync- 都是 v2.2.2 的表现） | 打的字丢了 |
 | `save-reload-fast` | 打字后马上刷新 | 打的字丢了 |
 | `sync-close-fast` | 改完 1 秒内关掉标签页 | 改动没推送到同步，别的设备看不到 |
 | `tabs-editing-conflict` | A 在编辑模式，B 改了便签，A 再保存；然后点提示里的「换成那一份」，再撤销 | B 的改动被悄悄覆盖 |
@@ -90,6 +92,11 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `tabs-exit-editing` | A 在编辑模式什么都没改，B 改了便签，A 退出编辑 | A 一直显示旧内容，之后一保存就覆盖 B |
 | `sync-unpushed-conflict` | 这里刚改完还没推送，另一台设备的新版本同步过来 | 这里的改动被悄悄覆盖，没有提示 |
 | `sync-startup-conflict` | 打开时本地有没推送的改动、同步里有更新的版本；再刷新一次 | 本地的改动被悄悄丢掉 |
+| `backup-roundtrip` | 导出完整备份，在全新的浏览器里导入（HB-005） | 头像没有备份（v2.2.3） |
+| `backup-import-garbage` | 导入乱码、别的应用的文件、单个模块的文件、嵌套 5000 层的文件 | 别的应用的文件、单个模块的文件被当成备份导入（v2.2.3） |
+| `backup-import-bad-parts` | 布局是好的，但背景图是远程地址、头像是 `javascript:`、模板有坏项 | 远程地址和坏模板被存下来，模板列表打不开（v2.2.3） |
+| `backup-import-atomic` | 导入时写入存储失败 | 存储被改了一部分，页面和存储不一致，也没有提示（v2.2.3） |
+| `backup-import-undo` | 导入后点「撤销导入」 | 没有撤销（v2.2.3） |
 
 v2.2.3 之后的规则：
 
