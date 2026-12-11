@@ -1,6 +1,6 @@
 {
  "page": {
-  "mode": 123,
+  "mode": "tint",
   "tint": "#199da9",
   "accent": "#199da9",
   "bgType": "theme",
@@ -18,17 +18,15 @@
   "note",
   "search"
  ],
- "duplicateIds": [
-  "dup"
- ],
- "domNodes": 6,
- "hasSearch": false,
+ "duplicateIds": [],
+ "domNodes": 7,
+ "hasSearch": true,
  "stored": {
   "v": 4,
   "hasRoot": true,
   "hasBlocks": false
  },
- "idsStableAfterReload": false,
+ "idsStableAfterReload": true,
  "shape": [
   "0:box",
   "1:clock",

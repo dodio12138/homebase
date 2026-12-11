@@ -1,9 +1,9 @@
 {
  "page": {
-  "mode": "tint",
+  "mode": "dark",
   "tint": "#199da9",
-  "accent": "#199da9",
-  "bgType": "theme",
+  "accent": "#ff6600",
+  "bgType": "color",
   "v23": true,
   "sync": true,
   "lang": "auto"

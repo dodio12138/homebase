@@ -1,0 +1,36 @@
+{
+ "page": {
+  "mode": "tint",
+  "tint": "#199da9",
+  "accent": "#199da9",
+  "bgType": "theme",
+  "v23": true,
+  "sync": true,
+  "lang": "auto"
+ },
+ "rootId": "root",
+ "rootType": "box",
+ "treeNodes": 4,
+ "maxDepth": 1,
+ "types": [
+  "avatar",
+  "box",
+  "link",
+  "shortcuts"
+ ],
+ "duplicateIds": [],
+ "domNodes": 4,
+ "hasSearch": false,
+ "stored": {
+  "v": 4,
+  "hasRoot": true,
+  "hasBlocks": false
+ },
+ "idsStableAfterReload": true,
+ "shape": [
+  "0:box",
+  "1:shortcuts",
+  "1:link",
+  "1:avatar"
+ ]
+}

@@ -41,6 +41,8 @@
       pageFull: JSON.parse(JSON.stringify(page)),
       storedJson: JSON.stringify(window.__hbMock?.local?.layout ?? null),
       localKeys: Object.keys(window.__hbMock?.local || {}).sort(),
+      fixes: typeof lastFixes === 'undefined' ? [] : lastFixes.filter(f => f.lv !== 'safe').map(f => f.lv + ' ' + f.m),
+      unsafeHrefs: [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')).filter(h => /^(javascript|vbscript|data):/i.test(h.replace(/[\u0000-\u0020\u007f]/g, ''))),
       page: { mode: page.mode, tint: page.tint, accent: page.accent, bgType: page.bgType, v23: page.v23, sync: page.sync, lang: page.lang },
       rootId: root.id, rootType: root.type, rootRole: root.role,
       treeNodes: nodes.length, maxDepth,

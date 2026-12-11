@@ -1,6 +1,6 @@
 {
  "name": "garbage-clock-root",
- "desc": "root 是时钟（非容器）：记录当前行为",
+ "desc": "root 是时钟（非容器）：放进新的根容器，时钟保留",
  "seed": {
   "local": {
    "layout": {
@@ -16,9 +16,10 @@
    }
   }
  },
- "expect": {},
- "allow": [
-  "rootType"
- ],
- "risk": "HB-003：root 不是容器也会被接受"
+ "expect": {
+  "rootType": "box",
+  "storedContains": "\"type\":\"clock\"",
+  "idsStable": true
+ },
+ "fixed": "曾经非容器的根节点会被原样接受（HB-003）"
 }

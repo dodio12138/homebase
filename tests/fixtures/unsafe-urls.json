@@ -1,0 +1,74 @@
+{
+ "name": "unsafe-urls",
+ "desc": "链接里有 javascript: / vbscript: / data: 地址（含藏了空白的写法）：清空这些地址，原数据备份，其他链接不变",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "v23": true
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "kids": [
+      {
+       "id": "sc",
+       "type": "shortcuts",
+       "source": "list",
+       "links": [
+        {
+         "title": "好的",
+         "url": "https://example.com/"
+        },
+        {
+         "title": "坏1",
+         "url": "javascript:alert(1)"
+        },
+        {
+         "title": "坏2",
+         "url": " JaVa\tScRiPt:alert(2)"
+        },
+        {
+         "title": "坏3",
+         "url": "data:text/html,<b>x</b>"
+        },
+        "not-an-object",
+        {
+         "title": 42,
+         "url": 7
+        }
+       ]
+      },
+      {
+       "id": "lk",
+       "type": "link",
+       "text": "坏链接",
+       "url": "vbscript:msgbox(1)"
+      },
+      {
+       "id": "av",
+       "type": "avatar",
+       "href": "javascript:void(0)",
+       "avatarType": "url",
+       "avatarUrl": "https://example.com/a.png"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {
+  "storedLacks": [
+   "javascript:",
+   "vbscript:",
+   "data:text",
+   "JaVa"
+  ],
+  "storedContains": "https://example.com/",
+  "localHas": "layoutBackup",
+  "idsStable": true
+ }
+}

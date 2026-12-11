@@ -1,6 +1,6 @@
 {
  "name": "v4-no-v23",
- "desc": "v4 布局但 page 没有 v23 标记、用户选了深色：记录当前迁移行为（HB-003 要确认是否会覆盖用户配色）",
+ "desc": "v4 布局但 page 没有 v23 标记、用户选了深色和橙色：迁移后必须保留用户的配色和背景",
  "seed": {
   "local": {
    "layout": {
@@ -34,6 +34,12 @@
    }
   }
  },
- "expect": {},
- "risk": "HB-003：没有 v23 标记时，mode/accent/bgType 会被重置成默认主题"
+ "expect": {
+  "pageFull.mode": "dark",
+  "pageFull.accent": "#ff6600",
+  "pageFull.bgType": "color",
+  "pageFull.bgColor": "#101010",
+  "pageFull.v23": true
+ },
+ "fixed": "曾经没有 v23 标记时 mode/accent/bgType 会被无条件改成默认主题（HB-003）"
 }

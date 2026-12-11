@@ -66,9 +66,13 @@
    }
   }
  },
- "expect": {},
- "allow": [
-  "duplicateIds"
- ],
- "risk": "HB-003：重复 ID 会被原样保留；mode/radius 的错误类型没有校验"
+ "expect": {
+  "duplicateIds": [],
+  "pageFull.mode": "tint",
+  "pageFull.radius": 14,
+  "hasSearch": true,
+  "idsStable": true,
+  "localHas": "layoutBackup"
+ },
+ "fixed": "曾经重复 ID 原样保留、字段类型不校验、缺 ID 的模块每次打开 ID 都不同、lay.m 错误导致容器里的搜索框不显示（HB-003）"
 }

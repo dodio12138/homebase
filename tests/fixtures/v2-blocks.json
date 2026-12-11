@@ -75,7 +75,11 @@
  "expect": {
   "pageFull.iconSrc": "google",
   "stored.v": 4,
-  "unknownTypes": []
+  "unknownTypes": [],
+  "pageFull.mode": "dark",
+  "pageFull.bgType": "color",
+  "pageFull.bgColor": "#20232a",
+  "pageFull.accent": "#199da9"
  },
- "risk": "HB-003：旧格式里用户选的深色主题会被重置成默认主题（没有 v23 标记）"
+ "fixed": "v2.3 主题迁移曾把用户选的深色主题、纯色背景改回默认（HB-003）；现在只换还停在旧默认值的强调色"
 }

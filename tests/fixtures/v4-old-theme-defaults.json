@@ -1,0 +1,38 @@
+{
+ "name": "v4-old-theme-defaults",
+ "desc": "v4 布局没有 v23 标记、配色还是 v2.3 之前的默认值（跟随系统 + 蓝色）：换成新的默认主题",
+ "seed": {
+  "local": {
+   "layout": {
+    "v": 4,
+    "savedAt": 1796083200000,
+    "page": {
+     "mode": "auto",
+     "accent": "#3a6df0",
+     "bgType": "theme"
+    },
+    "root": {
+     "id": "root",
+     "type": "box",
+     "role": "root",
+     "kids": [
+      {
+       "id": "c1",
+       "type": "clock"
+      },
+      {
+       "id": "s1",
+       "type": "search"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "expect": {
+  "pageFull.mode": "tint",
+  "pageFull.accent": "#199da9",
+  "pageFull.bgType": "theme",
+  "pageFull.v23": true
+ }
+}

@@ -31,13 +31,30 @@ add('v2-blocks', 'v2 的 blocks 格式（含一个未知类型）：迁移到模
     { id: 'f', type: 'folders', width: 12, exclude: '常用' },
     { id: 'g', type: 'not-a-module', width: 12 },
   ] } } },
-  { 'pageFull.iconSrc': 'google', 'stored.v': 4, unknownTypes: [] },
-  { risk: 'HB-003：旧格式里用户选的深色主题会被重置成默认主题（没有 v23 标记）' });
+  { 'pageFull.iconSrc': 'google', 'stored.v': 4, unknownTypes: [], 'pageFull.mode': 'dark', 'pageFull.bgType': 'color', 'pageFull.bgColor': '#20232a', 'pageFull.accent': '#199da9' },
+  { fixed: 'v2.3 主题迁移曾把用户选的深色主题、纯色背景改回默认（HB-003）；现在只换还停在旧默认值的强调色' });
 
-add('v4-no-v23', 'v4 布局但 page 没有 v23 标记、用户选了深色：记录当前迁移行为（HB-003 要确认是否会覆盖用户配色）',
+add('v4-no-v23', 'v4 布局但 page 没有 v23 标记、用户选了深色和橙色：迁移后必须保留用户的配色和背景',
   { local: { layout: { v: 4, savedAt: SAVED, page: { mode: 'dark', accent: '#ff6600', bgType: 'color', bgColor: '#101010' },
     root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'c1', type: 'clock' }, { id: 's1', type: 'search' }] } } } },
-  {}, { risk: 'HB-003：没有 v23 标记时，mode/accent/bgType 会被重置成默认主题' });
+  { 'pageFull.mode': 'dark', 'pageFull.accent': '#ff6600', 'pageFull.bgType': 'color', 'pageFull.bgColor': '#101010', 'pageFull.v23': true },
+  { fixed: '曾经没有 v23 标记时 mode/accent/bgType 会被无条件改成默认主题（HB-003）' });
+
+add('v4-old-theme-defaults', 'v4 布局没有 v23 标记、配色还是 v2.3 之前的默认值（跟随系统 + 蓝色）：换成新的默认主题',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { mode: 'auto', accent: '#3a6df0', bgType: 'theme' },
+    root: { id: 'root', type: 'box', role: 'root', kids: [{ id: 'c1', type: 'clock' }, { id: 's1', type: 'search' }] } } } },
+  { 'pageFull.mode': 'tint', 'pageFull.accent': '#199da9', 'pageFull.bgType': 'theme', 'pageFull.v23': true });
+
+add('unsafe-urls', '链接里有 javascript: / vbscript: / data: 地址（含藏了空白的写法）：清空这些地址，原数据备份，其他链接不变',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true },
+    root: { id: 'root', type: 'box', role: 'root', kids: [
+      { id: 'sc', type: 'shortcuts', source: 'list', links: [
+        { title: '好的', url: 'https://example.com/' }, { title: '坏1', url: 'javascript:alert(1)' }, { title: '坏2', url: ' JaVa\tScRiPt:alert(2)' },
+        { title: '坏3', url: 'data:text/html,<b>x</b>' }, 'not-an-object', { title: 42, url: 7 } ] },
+      { id: 'lk', type: 'link', text: '坏链接', url: 'vbscript:msgbox(1)' },
+      { id: 'av', type: 'avatar', href: 'javascript:void(0)', avatarType: 'url', avatarUrl: 'https://example.com/a.png' },
+    ] } } } },
+  { storedLacks: ['javascript:', 'vbscript:', 'data:text', 'JaVa'], storedContains: 'https://example.com/', localHas: 'layoutBackup', idsStable: true });
 
 add('v4-custom-theme', 'v4 布局，有 v23 标记和自定义主题：主题必须保持不变',
   { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true, mode: 'dark', accent: '#ff6600', tint: '#123456', bgType: 'color', bgColor: '#101010', radius: 4, font: 'serif' },
@@ -54,7 +71,8 @@ add('malformed', '结构异常：未知类型、null 子节点、缺 ID、重复
       { id: 'c2', type: 'clock', kids: [{ id: 'k', type: 'search' }] },
       { id: 'b2', type: 'box', lay: { span: 'wide', m: 'x' }, kids: [{ id: 's2', type: 'search' }] },
     ] } } } },
-  {}, { allow: ['duplicateIds'], risk: 'HB-003：重复 ID 会被原样保留；mode/radius 的错误类型没有校验' });
+  { duplicateIds: [], 'pageFull.mode': 'tint', 'pageFull.radius': 14, hasSearch: true, idsStable: true, localHas: 'layoutBackup' },
+  { fixed: '曾经重复 ID 原样保留、字段类型不校验、缺 ID 的模块每次打开 ID 都不同、lay.m 错误导致容器里的搜索框不显示（HB-003）' });
 
 add('malformed-kids-string', '某个容器的 kids 不是数组：用户的其他内容（便签）必须保留在存储里',
   { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'root', type: 'box', role: 'root', kids: [
@@ -74,8 +92,8 @@ for (const [name, layout, desc] of [
   ['garbage-unknown-root', { v: 4, root: { type: 'nope' } }, 'root 是未知类型'],
 ]) add(name, `无法识别的布局（${desc}）：显示默认布局、不白屏，原始数据不被覆盖并有备份`, { local: { layout } }, { hasSearch: true, storedUnchanged: true, localHas: 'layoutBroken' }, { settle: 1500 });
 
-add('garbage-clock-root', 'root 是时钟（非容器）：记录当前行为', { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'r', type: 'clock' } } } },
-  {}, { allow: ['rootType'], risk: 'HB-003：root 不是容器也会被接受' });
+add('garbage-clock-root', 'root 是时钟（非容器）：放进新的根容器，时钟保留', { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'r', type: 'clock' } } } },
+  { rootType: 'box', storedContains: '"type":"clock"', idsStable: true }, { fixed: '曾经非容器的根节点会被原样接受（HB-003）' });
 
 /* 同步：按 pushSync 的格式分块 */
 const syncOf = (L, savedAt) => {

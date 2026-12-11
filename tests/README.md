@@ -4,7 +4,7 @@
 
 ```bash
 node tests/run.mjs          # 回归测试（HB-001），约 20 秒
-node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002），不到 1 秒
+node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、HB-003），不到 1 秒
 node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 ```
 
@@ -29,7 +29,8 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `fresh` | 全新安装 |
 | `v1-cfg`、`v2-blocks` | 第一版、v2 的旧格式 |
 | `v4-typical` | 当前版本的典型布局，所有模块类型各一个 |
-| `v4-custom-theme`、`v4-no-v23` | 自定义主题保留；没有 v23 标记时的迁移 |
+| `v4-custom-theme`、`v4-no-v23`、`v4-old-theme-defaults` | 自定义主题保留；没有 v23 标记时，用户选的配色保留，旧默认配色换成新主题 |
+| `unsafe-urls` | 链接里的 javascript: / vbscript: / data: 地址被清空，原数据备份 |
 | `malformed`、`malformed-kids-string` | 结构异常 |
 | `deep-overflow-5000` | 读取时会栈溢出的布局：原始数据必须保留并备份，不被默认布局覆盖 |
 | `garbage-*` | 完全无法识别的布局 |
@@ -44,7 +45,9 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 - ID 不重复（样本声明允许重复的除外）；
 - 规范化是幂等的：再走一遍 `toV4` 结果不变；
 - 刷新后结构和页面设置不变；
-- 存储里的布局是 v4。
+- 存储里的布局是 v4；
+- 页面上没有 javascript: / vbscript: / data: 链接；
+- 刷新后再读取存储，不再需要任何修正（否则每次打开都会重新保存、重新同步）。
 
 然后检查样本自己的 `expect`，最后和 `fixtures/snapshots/` 里记录的「当前行为」逐项比较。
 
@@ -63,6 +66,15 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 - 改动：复制、删除、上下移动、移到前 / 后 / 里面、放进分页、放进新容器、拆开容器；
 - 边界：根不能移动或删除，不能移进自己的子孙（防环），目标不存在时不改动；
 - 随机做 2000 次操作，每次之后检查 ID 唯一、节点不重复出现、只有容器有 kids、移动不丢节点。
+
+读取存储时的校验和迁移在 `extension/core/schema.js`（页面里是 `HBSchema`），`unit/schema.test.mjs` 测：
+
+- 嵌套深度（不递归，10 万层也不会栈溢出）；
+- 按默认值修正字段类型，以及修正的级别：`safe` 不丢信息、`save` 结构修复要保存、`lossy` 要先备份；
+- 危险 URL（包括大小写、夹空白和控制字符的写法）；
+- ID 缺少、重复、类型不对、和根重名；
+- v2.3 主题迁移：旧默认值换新、用户的选择保留、幂等；
+- 和 `norm` 一起用时，正常数据不产生任何修正。
 
 ## 性能基准 `bench.mjs`（HB-007）
 

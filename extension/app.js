@@ -437,8 +437,11 @@ const TYPES = {
 };
 /* ================= 模块树 ================= */
 /* 补全默认值；不认识的模块丢掉 */
+/* 读取存储时（toV4）收集的修正，见 core/schema.js；平时新建模块不收集 */
+let fixLog = null, lastFixes = [];
+const onFix = (m, lv) => { if (fixLog) fixLog.push({ m, lv }); };
 let normImpl = null;
-function norm(n) { return (normImpl ||= HBTree.createNorm({ types: TYPES, layDef: LAY_DEF, typeLay: TYPE_LAY }))(n); }
+function norm(n) { return (normImpl ||= HBTree.createNorm({ types: TYPES, layDef: LAY_DEF, typeLay: TYPE_LAY, check: HBSchema, onFix }))(n); }
 const mk = (type, extra = {}, lay = {}) => norm({ type, ...extra, lay: { ...(TYPE_LAY[type] || {}), ...lay } });
 const box = (name, lay, kids, extra = {}) => norm({ type: 'box', name, ...extra, lay: { ...TYPE_LAY.box, ...lay }, kids });
 function walk(n, fn, par = null) { HBTree.walk(n, fn, par); }
@@ -501,15 +504,33 @@ const PRESETS = {
 const defaultTree = () => rootBox([headerBox(), mainBox(PRESETS['Chrome 风格']())]);
 
 /* 任何版本的布局 → { page, root } */
+const PAGE_ENUMS = {
+  mode: ['tint', 'auto', 'light', 'dark'], bgType: ['theme', 'color', 'gradient', 'image'], lang: ['auto', 'zh', 'en'], bgMenu: ['browser', 'page'],
+  linkTarget: ['new', 'same'], searchTarget: ['same', 'new'], iconSrc: ['local', 'site', 'google'],
+};
+/* 存储里的 page → 完整、类型正确的 page：先做 v2.3 主题迁移（只换还停在旧默认值的配色），再补默认值、修正类型 */
+function pageOf(p) {
+  const o = { ...clone(DEFAULT_PAGE), ...HBSchema.migrateTheme(p) };
+  return HBSchema.coerceFields(o, DEFAULT_PAGE, { enums: { ...PAGE_ENUMS, font: Object.keys(FONTS) }, onFix, where: 'page.' });
+}
+/* 存储里的布局（v4、v2 的 blocks、第一版）→ v4。读不懂返回 null；太深或其他异常会抛错，由 adoptLayout 处理。
+   所有修正记到 lastFixes：类型、ID、危险地址等，见 core/schema.js */
 function toV4(L) {
-  if (!L) return null;
+  fixLog = [];
+  try { return toV4Inner(L); } finally { lastFixes = fixLog; fixLog = null; }
+}
+function toV4Inner(L) {
+  if (!L || typeof L !== 'object') return null;
   if (L.root) {
-    const r = norm(L.root); if (!r) return null;
+    HBSchema.checkDepth(L.root);
+    let r = norm(L.root); if (!r) return null;
+    if (!r.kids) { onFix(`根节点是 ${r.type}，不是容器：放进新的根容器`, 'save'); if (r.id === 'root') r.id = uid(); r = rootBox([r]); }
     r.id = 'root'; r.role = 'root';
-    return { page: { ...clone(DEFAULT_PAGE), ...(L.page || {}) }, root: r };
+    HBSchema.fixIds(r, uid, onFix);
+    return { page: pageOf(L.page), root: r };
   }
   if (!Array.isArray(L.blocks)) return null;
-  const p = { ...(L.page || {}) };
+  const p = { ...(L.page && typeof L.page === 'object' ? L.page : {}) };
   const tb = { show: true, ...(p.topbar || {}) };
   const kids = [];
   if (tb.show !== false) kids.push(headerBox(tb));
@@ -517,7 +538,8 @@ function toV4(L) {
   kids.push(mainBox(L.blocks.map(fromOld).filter(Boolean), { maxW: (p.width || 880) + 'px', gap: p.gap ?? 28, top }));
   delete p.topbar; delete p.width; delete p.top; delete p.gap;
   if (p.netIcons) p.iconSrc = 'google'; delete p.netIcons;
-  return { page: { ...clone(DEFAULT_PAGE), ...p }, root: rootBox(kids) };
+  const r = rootBox(kids); HBSchema.fixIds(r, uid, onFix);
+  return { page: pageOf(p), root: r };
 }
 
 /* ================= 状态 ================= */
@@ -1819,6 +1841,7 @@ function importNode() {
     try {
       const d = JSON.parse(await file.text());
       const src = d.node || d.root || (d.type ? d : null);
+      if (src) HBSchema.checkDepth(src);
       const n = src && norm(reId(clone(src)));
       if (!n) throw new Error(i18n('文件里没有 Homebase 模块'));
       addNode(n.type, n);
@@ -2737,8 +2760,14 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).t
   if (adopted) {
     if (pushLater && layout === local) setTimeout(pushSync, 3000);
     savedAt = layout.savedAt || 0;
-    if (!layout.page?.v23) { Object.assign(page, { mode: 'tint', tint: '#199da9', accent: '#199da9', bgType: 'theme', v23: true }); }
-    if (!layout.root) setTimeout(save, 0); // 旧格式：迁移后马上存成新格式
+    // 读取时修正过的数据：丢了信息的（读不懂的值换成默认、危险地址清空、去掉未知模块）先把原数据备份到 layoutBackup，再保存；
+    // 只补了 ID 等结构修复的直接保存，这样 ID 以后不再变化；只是 "300" → 300 这种的不保存
+    const lossy = lastFixes.filter(f => f.lv === 'lossy');
+    if (lossy.length) {
+      console.warn('Homebase: 读取布局时修正了这些数据，原数据已备份到 layoutBackup', lossy.map(f => f.m));
+      chrome.storage.local.set({ layoutBackup: { at: Date.now(), fixes: lossy.slice(0, 50).map(f => f.m), layout } });
+    }
+    if (!layout.root || lossy.length || lastFixes.some(f => f.lv === 'save')) setTimeout(save, 0); // 旧格式迁移、修正过的数据：马上存成新格式
   } else if (cfg && local == null) { // 从第一版迁移
     const kids = [P('clock'), P('search'), P('shortcuts', { source: 'bookmarks', folder: cfg.folder || '' })];
     if (cfg.showFolders !== false) kids.push(P('folders', { exclude: cfg.folder || '' }));

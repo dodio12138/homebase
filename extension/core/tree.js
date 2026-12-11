@@ -29,17 +29,35 @@
   }
 
   /* ---------- 规范化 ----------
-   * schema: { types: { [type]: { def, container } }, layDef, typeLay: { [type]: {...} }, newId }
+   * schema: { types: { [type]: { def, container, enums? } }, layDef, typeLay: { [type]: {...} }, newId }
    * 返回 norm(n)：未知类型返回 null；补齐默认属性和布局；容器的 kids 逐个规范化并去掉无效的；非容器去掉 kids。
-   * 不修改传进来的对象。 */
-  function createNorm({ types, layDef, typeLay = {}, newId = uid }) {
+   * 不修改传进来的对象。
+   * 传了 check（core/schema.js 的 HBSchema）时，还会按默认值修正字段类型、清空危险的 URL，并通过 onFix(说明, 级别) 报告。 */
+  function createNorm({ types, layDef, typeLay = {}, newId = uid, check = null, onFix = null }) {
+    const fix = (m, lv) => { if (onFix) onFix(m, lv); };
     return function norm(n) {
       const T = types[n?.type]; if (!T) return null;
+      if (check && !n.id && n.id !== 0) fix(`${n.type} 缺少 id`, 'save');
       const o = { ...clone(T.def || {}), ...n, id: n.id || newId() };
       const lay = isObj(n.lay) ? n.lay : {}; // 损坏的数据：lay 不是对象就忽略
+      if (check && n.lay != null && !isObj(n.lay)) fix(`${n.type}#${o.id}.lay 不是对象，已忽略`, 'lossy');
       o.lay = { ...layDef, ...(typeLay[n.type] || {}), ...lay };
       if (n.type === 'box' && lay.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
-      if (T.container) o.kids = (Array.isArray(n.kids) ? n.kids : []).map(norm).filter(Boolean); else delete o.kids;
+      if (check) {
+        const where = `${n.type}#${o.id}.`;
+        check.coerceFields(o, T.def || {}, { enums: T.enums, onFix: fix, where });
+        check.coerceFields(o.lay, layDef, { onFix: fix, where: where + 'lay.' });
+        check.fixUrls(o, fix, where);
+        if (T.container && n.kids != null && !Array.isArray(n.kids)) fix(`${where}kids 不是数组，按空处理`, 'lossy');
+        if (!T.container && Array.isArray(n.kids) && n.kids.length) fix(`${where}不是容器，去掉它下面的 ${n.kids.length} 个子模块`, 'lossy');
+      }
+      if (T.container) {
+        o.kids = (Array.isArray(n.kids) ? n.kids : []).map(k => {
+          const r = norm(k);
+          if (!r && check) fix(`${n.type}#${o.id}: 去掉无法识别的子模块 ${JSON.stringify(k?.type ?? k)?.slice(0, 40)}`, 'lossy');
+          return r;
+        }).filter(Boolean);
+      } else delete o.kids;
       return o;
     };
   }
