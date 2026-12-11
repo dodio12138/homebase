@@ -11,6 +11,9 @@
 ## Features
 
 - **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z.
+- **Clock styles.** Digital, LCD or analog; iPhone-style layouts (date on top, or hours stacked over minutes); system, rounded, serif, condensed and other font stacks with adjustable weight; accent, gradient or glass colors; rolling or flip-card digits.
+- **Right-click menus.** Every module has its own menu: open or copy links, edit or delete a site, switch clock styles, refresh weather or news, clear finished to-dos, plus duplicate, hide, delete (with undo), save as template and export. Shift + right-click gives the browser's own menu.
+- **Selectable text.** Choose per module, or for the whole page, whether text can be selected.
 - **Modules.** Clock, search box, site shortcuts, bookmark folders, bookmark cards, notes, to-do list, focus of the day, weather, calendar, news (RSS / Atom), quotes, world clock, countdown, logo and free text, plus the bookmark bar, links, the Google apps menu and your avatar.
 - **Tabs, templates and custom CSS.** Put several pages of modules in a tabs container. Save any container as a template or export it to a file. Style anything with your own CSS.
 - **English and Chinese.** The interface follows your browser language, or pick one in Edit → Page → Other. Layout presets get you started.
@@ -84,6 +87,9 @@ No build step and no dependencies: plain HTML, CSS and JavaScript.
 Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展。
 
 - 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做。
+- 时钟样式：数字、数码管或指针；像 iPhone 那样日期在上，或小时和分钟上下叠放；系统、圆体、衬线、窄体等字体，粗细可调；强调色、渐变或玻璃质感；数字可以滚动或翻页。
+- 右击菜单：每个模块都有自己的右击选项，比如打开或复制链接、修改或删除网站、切换时钟样式、刷新天气和新闻、清除已完成的待办，以及复制一份、隐藏、删除（可撤销）、存为模板、导出。按住 Shift 右击是浏览器自己的菜单。
+- 文字能否选中：可以按模块设置，也可以整页设置。
 - 模块：时钟、搜索框、网站图标、书签文件夹、书签卡片、便签、待办、今日专注、天气、日历、新闻（RSS / Atom）、名言、世界时钟、倒计时、标志、文字，以及书签栏、链接、Google 应用菜单、头像。
 - 分页、模板和自定义 CSS：分页容器里可以放好几页模块；任何容器都能存成模板或导出成文件；还能写自己的 CSS。
 - 中英双语：界面跟随浏览器语言，也可以在「编辑 › 页面 › 其他」里切换。

@@ -626,3 +626,87 @@ html.pv-narrow #page{width:400px;margin:0 auto;min-height:100vh;box-shadow:0 0 0
 .selhead strong{min-width:96px}
 html[lang=en] #side .seg{flex-wrap:wrap;height:auto}
 html[lang=en] #side .seg button{flex:1 1 auto;white-space:nowrap;overflow:visible}
+
+/* ================= 时钟样式 ================= */
+.clk{display:inline-flex;flex-direction:column;max-width:100%}
+.al-center .clk{align-items:center}.al-right .clk{align-items:flex-end}.al-left .clk{align-items:flex-start}
+.clk .clock{white-space:nowrap;display:flex;align-items:baseline;justify-content:inherit}
+.al-center .clk .clock{justify-content:center}
+.clk .sep{margin:0 .02em;position:relative;top:-.06em}
+.clk .cp.sm{font-size:.32em;margin-left:.3em;letter-spacing:0;font-weight:inherit;opacity:.75}
+.clk .cp.ap{font-size:.26em;margin-left:.35em;opacity:.7}
+.clk .cp.sm+.cp.ap{margin-left:.25em}
+/* 日期在上：iPhone 锁屏 */
+.clk.lay-ios .date{margin:0 0 -.1em;font-size:max(15px,calc(var(--csz,64px) * .2));font-weight:500;letter-spacing:.02em;color:inherit;opacity:.85}
+.clk.lay-ios .clock{line-height:1}
+/* 上下叠放：待机模式 */
+.clk.lay-stack .clock{flex-direction:column;align-items:inherit;line-height:.88}
+.clk.lay-stack .row{display:flex;align-items:baseline}
+.clk.lay-stack .date{margin-top:.6em}
+/* 颜色 */
+.clk.fill-accent{--clock-fg:var(--accent)}
+.clk.fill-gradient .clock{background:linear-gradient(120deg,var(--g1),var(--g2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.clk.fill-gradient.anim-flip .clock,.clk.fill-gradient.face-lcd .clock{background:none;color:var(--g1)}
+.clk.fill-glass .clock{color:color-mix(in srgb,#fff 62%,transparent);-webkit-text-stroke:1px color-mix(in srgb,#fff 85%,transparent);text-shadow:0 1px 1px color-mix(in srgb,var(--clock-fg,var(--fg)) 22%,transparent),0 4px 18px color-mix(in srgb,var(--clock-fg,var(--fg)) 18%,transparent)}
+html[data-mode=dark] .clk.fill-glass .clock{color:color-mix(in srgb,#fff 34%,transparent);-webkit-text-stroke:1px rgba(255,255,255,.5);text-shadow:0 4px 24px rgba(0,0,0,.35)}
+/* 滚动 */
+.clk .rd{display:inline-block;position:relative;overflow:hidden;vertical-align:top}
+.clk .rv{display:block}
+.clk .rv.in{animation:clk-roll-in .5s cubic-bezier(.2,.8,.2,1)}
+.clk .rv.out{position:absolute;left:0;top:0;animation:clk-roll-out .5s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes clk-roll-in{from{transform:translateY(90%);opacity:0}}
+@keyframes clk-roll-out{to{transform:translateY(-90%);opacity:0}}
+/* 翻页 */
+.clk.anim-flip .clock{gap:.08em;align-items:center}
+.clk.anim-flip .sep{display:none}
+.clk.anim-flip .cp:not(.sm){display:inline-block;position:relative;padding:.02em .1em;border-radius:.1em;background:color-mix(in srgb,var(--card) 88%,transparent);box-shadow:0 .03em .08em rgba(0,0,0,.12),inset 0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent);line-height:1.05;transform-origin:50% 50%}
+.clk.anim-flip .cp:not(.sm)::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--base) 70%,transparent)}
+.clk.anim-flip .cp.fl-out{animation:clk-flip-out .2s ease-in forwards}
+.clk.anim-flip .cp.fl-in{animation:clk-flip-in .3s cubic-bezier(.2,.8,.3,1.2)}
+@keyframes clk-flip-out{to{transform:perspective(500px) rotateX(-90deg)}}
+@keyframes clk-flip-in{from{transform:perspective(500px) rotateX(90deg)}}
+.clk.anim-flip.lay-stack .clock{gap:.08em}
+/* 数码管 */
+.clk.face-lcd .clock{align-items:center;gap:.04em}
+.seg7{display:inline-block;width:.56em;height:.92em;margin:0 .03em;transform:skewX(-7deg)}
+.seg7 svg{width:100%;height:100%;display:block}
+.seg7 polygon{fill:currentColor;opacity:.07;transition:opacity .15s}
+.seg7 polygon.on{opacity:1}
+.clk.face-lcd .sep{animation:clk-blink 2s steps(1) infinite;top:-.02em}
+.clk.face-lcd .cp.sm .seg7{width:.5em;height:.82em}
+@keyframes clk-blink{50%{opacity:.15}}
+/* 指针 */
+.analog{color:var(--clock-fg,var(--fg));display:block}
+.analog svg{width:100%;height:100%;display:block;overflow:visible}
+.analog .face{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.glass .analog .face{fill:color-mix(in srgb,var(--card) 70%,transparent)}
+.analog .tk{stroke:currentColor;stroke-width:1.3;opacity:.3;stroke-linecap:round}
+.analog .tk.big{stroke-width:3;opacity:.85}
+.analog .dot{fill:currentColor;opacity:.35}.analog .dot.big{opacity:.85}
+.analog .num{fill:currentColor;font-size:19px;font-weight:500;text-anchor:middle;dominant-baseline:central;font-family:system-ui,sans-serif}
+.analog .hh,.analog .mh{stroke:currentColor;stroke-linecap:round}
+.analog .hh{stroke-width:7}.analog .mh{stroke-width:4.5}
+.analog .sh line{stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
+.analog .sh circle,.analog .hub{fill:var(--accent)}
+.analog+.date{margin-top:12px}
+
+/* ================= 右击菜单 / 文字可选 ================= */
+.ctx{min-width:208px;padding:5px;background:color-mix(in srgb,var(--menu-bg,var(--card)) 82%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5)}
+.ctx .ctx-i:not(.dis):hover{background:var(--hover)}
+.ctx-i{width:100%;border:0;background:none;font:inherit;font-size:13px;text-align:left}
+.ctx-ic{width:16px;height:16px;display:grid;place-items:center;flex:none;color:var(--muted)}
+.ctx-ic svg{width:15px;height:15px}
+.ctx-ic.on{color:var(--accent)}
+.ctx-dot{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.ctx-i.danger{color:#d93025}.ctx-i.danger .ctx-ic{color:inherit}
+html[data-mode=dark] .ctx-i.danger{color:#ff7b72}
+.ctx-i.dis{opacity:.4;cursor:default}.ctx-i.dis:hover{background:none}
+.ctx-sep{height:1px;background:var(--line);margin:5px 6px}
+.ctx-h{font-size:11.5px;color:var(--muted);padding:4px 10px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px}
+.toast button{border:0;background:rgba(255,255,255,.18);color:#fff;font:inherit;padding:5px 11px;border-radius:999px;cursor:pointer}
+.toast button:hover{background:rgba(255,255,255,.28)}
+html.nosel #page{-webkit-user-select:none;user-select:none;cursor:default}
+.node.us-off{-webkit-user-select:none;user-select:none;cursor:default}
+.node.us-on{-webkit-user-select:text;user-select:text;cursor:auto}
+.node input,.node textarea,.node [contenteditable]{-webkit-user-select:text;user-select:text}

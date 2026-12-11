@@ -158,7 +158,7 @@ const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
 const DEFAULT_PAGE = {
-  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '',
+  mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', nosel: false, ctxMenu: true,
   bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
   hideFab: false, title: i18n('新标签页'),
 };
@@ -188,12 +188,23 @@ function appIcon(n, u, ic) {
 /* 每种模块的默认值和可调项
    v4：页面是一棵模块树。容器（box）里放子模块，容器用 flex / grid 排列子模块；
    每个模块的 lay 里是它在父容器里的定位、尺寸、间距（像网页的 CSS 盒模型）。 */
+/* ================= 时钟：数字 / 数码管 / 指针，多种字体、排版、颜色和动画 ================= */
+const CLOCK_FONTS = {
+  page: ['', i18n('跟随页面')],
+  sys: ['system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', i18n('系统（iPhone）')],
+  rounded: ['"Hiragino Maru Gothic ProN","Arial Rounded MT Bold","Nunito","Varela Round",system-ui,sans-serif', i18n('圆体')],
+  serif: ['ui-serif,"New York","Iowan Old Style",Georgia,serif', i18n('衬线')],
+  didot: ['Didot,"Bodoni 72","Bodoni MT",Georgia,serif', i18n('优雅（高对比）')],
+  geo: ['Futura,"Avenir Next","Century Gothic",sans-serif', i18n('几何')],
+  narrow: ['"Avenir Next Condensed","DIN Condensed","Arial Narrow",sans-serif-condensed,sans-serif', i18n('窄体')],
+  mono: ['ui-monospace,"SF Mono",Menlo,Consolas,monospace', i18n('等宽')],
+};
 const ALIGN_FIELD = { k: 'align', label: i18n('内容对齐'), t: 'seg', opts: [['left', i18n('左')], ['center', i18n('中')], ['right', i18n('右')]] };
 const LAY_DEF = {
   // 在父容器里
   pos: 'flow', anchor: 'tl', x: 0, y: 0, z: 0,
   w: 'auto', h: 'auto', maxW: '', minH: '', span: 12, rspan: 1, grow: 0, self: 'auto',
-  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false, stack: false, cls: '',
+  m: [0, 0, 0, 0], p: null, center: false, card: false, frost: false, hide: false, stack: false, cls: '', us: 'auto',
   // 作为容器
   disp: 'flex', dir: 'col', wrap: false, justify: 'start', items: 'stretch', gap: 12, cgap: null, cols: 12,
 };
@@ -207,11 +218,22 @@ const TYPE_LAY = {
 const TYPES = {
   clock: {
     name: i18n('时钟'), desc: i18n('时间、日期、问候语'),
-    def: { align: 'center', size: 64, hour24: true, seconds: false, showDate: true, greeting: true },
+    def: { align: 'center', size: 64, hour24: true, seconds: false, showDate: true, greeting: true, face: 'digital', layout: 'line', font: 'page', weight: 300, fill: 'solid', c1: '#4facfe', c2: '#a76bff', anim: 'none', small: true, dial: 'ticks' },
     fields: [
-      { k: 'size', label: i18n('字号'), t: 'range', min: 24, max: 160, unit: 'px' },
+      { k: 'face', label: i18n('样式'), t: 'seg', opts: [['digital', i18n('数字')], ['lcd', i18n('数码管')], ['analog', i18n('指针')]] },
+      { k: 'layout', label: i18n('排版'), t: 'seg', opts: [['line', i18n('一行')], ['ios', i18n('日期在上')], ['stack', i18n('上下叠放')]], when: b => b.face !== 'analog' },
+      { k: 'dial', label: i18n('表盘'), t: 'seg', opts: [['ticks', i18n('刻度')], ['numbers', i18n('数字')], ['minimal', i18n('圆点')]], when: b => b.face === 'analog' },
+      { k: 'font', label: i18n('字体'), t: 'select', opts: Object.entries(CLOCK_FONTS).map(([k, v]) => [k, v[1]]), when: b => (b.face || 'digital') === 'digital' },
+      { k: 'weight', label: i18n('粗细'), t: 'range', min: 100, max: 900, step: 100, when: b => (b.face || 'digital') === 'digital' },
+      { k: 'size', label: i18n('大小'), t: 'range', min: 24, max: 200, unit: 'px' },
+      { k: 'fill', label: i18n('颜色'), t: 'seg', opts: [['solid', i18n('默认')], ['accent', i18n('强调色')], ['gradient', i18n('渐变')], ['glass', i18n('玻璃')]], when: b => b.face !== 'analog' },
+      { k: 'fill', label: i18n('颜色'), t: 'seg', opts: [['solid', i18n('默认')], ['accent', i18n('强调色')]], when: b => b.face === 'analog' },
+      { k: 'c1', label: i18n('渐变从'), t: 'color', when: b => b.fill === 'gradient' && b.face !== 'analog' },
+      { k: 'c2', label: i18n('渐变到'), t: 'color', when: b => b.fill === 'gradient' && b.face !== 'analog' },
+      { k: 'anim', label: i18n('数字变化'), t: 'seg', opts: [['none', i18n('直接')], ['roll', i18n('滚动')], ['flip', i18n('翻页')]], when: b => (b.face || 'digital') === 'digital' },
       { k: 'hour24', label: i18n('24 小时制'), t: 'toggle' },
       { k: 'seconds', label: i18n('显示秒'), t: 'toggle' },
+      { k: 'small', label: i18n('秒和上下午小字'), t: 'toggle', when: b => b.face !== 'analog' && (b.seconds || !b.hour24) },
       { k: 'showDate', label: i18n('显示日期'), t: 'toggle' },
       { k: 'greeting', label: i18n('显示问候'), t: 'toggle' },
     ],
@@ -539,11 +561,12 @@ function updateUndoBtns() {
   if (u) u.disabled = !undoStack.length && !saveT;
   if (r) r.disabled = !redoStack.length;
 }
-function toast(msg) {
+function toast(msg, act) {
   $$('.toast').forEach(t => t.remove());
-  const t = el('div', { className: 'toast', textContent: msg });
+  const t = el('div', { className: 'toast' + (act ? ' act' : ''), textContent: msg });
+  if (act) t.append(el('button', { textContent: act.t, onclick: () => { t.remove(); act.run(); } }));
   document.body.append(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, 1400);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, act ? 4500 : 1400);
 }
 
 /* 跟随 Chrome 账号同步：布局和颜色分块存进 chrome.storage.sync（背景图和头像太大，不同步） */
@@ -612,6 +635,7 @@ function mix(h, w, t) { const a = hexRgb(h), b = hexRgb(w); return '#' + a.map((
 const TINT_VARS = ['--base', '--card', '--tile', '--line', '--hover', '--muted', '--fg'];
 function applyPage() {
   const r = document.documentElement, s = r.style;
+  r.classList.toggle('nosel', !!page.nosel);
   r.dataset.mode = page.mode === 'auto' ? (mq.matches ? 'dark' : 'light') : page.mode === 'tint' ? 'light' : page.mode;
   TINT_VARS.forEach(v => s.removeProperty(v));
   if (page.mode === 'tint') {
@@ -784,19 +808,113 @@ function greet(h) { return h < 5 ? i18n('夜深了') : h < 11 ? i18n('早上好'
 /* ================= 各模块的渲染 ================= */
 const R = {};
 
+const SEG = { a: [8, 5, 52, 'h'], g: [8, 50, 52, 'h'], d: [8, 95, 52, 'h'], f: [5, 8, 47, 'v'], b: [55, 8, 47, 'v'], e: [5, 53, 92, 'v'], c: [55, 53, 92, 'v'] };
+const SEG_ON = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
+function segDigit() {
+  const poly = Object.entries(SEG).map(([k, [p, q, r, o]]) => {
+    const pts = o === 'h' ? [[p, q], [p + 5, q - 5], [r - 5, q - 5], [r, q], [r - 5, q + 5], [p + 5, q + 5]] : [[p, q], [p + 5, q + 5], [p + 5, r - 5], [p, r], [p - 5, r - 5], [p - 5, q + 5]];
+    return `<polygon data-s="${k}" points="${pts.map(x => x.join(',')).join(' ')}"/>`;
+  }).join('');
+  return el('span', { className: 'seg7', innerHTML: `<svg viewBox="-1 -1 62 102" aria-hidden="true">${poly}</svg>` });
+}
+function setSeg(e, n) { const on = SEG_ON[n] || ''; for (const p of e.querySelectorAll('polygon')) p.classList.toggle('on', on.includes(p.dataset.s)); }
+
+function analogFace(b) {
+  const D = Math.round(b.size * 2.6);
+  let marks = '';
+  if (b.dial === 'ticks') for (let i = 0; i < 60; i++) { const big = i % 5 === 0; marks += `<line class="tk${big ? ' big' : ''}" x1="100" y1="${big ? 12 : 12}" x2="100" y2="${big ? 26 : 19}" transform="rotate(${i * 6} 100 100)"/>`; }
+  else if (b.dial === 'numbers') for (let i = 1; i <= 12; i++) { const a = i * Math.PI / 6; marks += `<text class="num" x="${(100 + 74 * Math.sin(a)).toFixed(1)}" y="${(100 - 74 * Math.cos(a)).toFixed(1)}">${i}</text>`; }
+  else for (let i = 0; i < 12; i++) marks += `<circle class="dot${i % 3 ? '' : ' big'}" cx="100" cy="16" r="${i % 3 ? 1.8 : 3.4}" transform="rotate(${i * 30} 100 100)"/>`;
+  return el('div', { className: 'analog', style: { width: D + 'px', height: D + 'px' }, innerHTML:
+    `<svg viewBox="0 0 200 200" aria-hidden="true"><circle class="face" cx="100" cy="100" r="96"/>${marks}` +
+    `<line class="hh" x1="100" y1="112" x2="100" y2="54"/><line class="mh" x1="100" y1="116" x2="100" y2="28"/>` +
+    (b.seconds ? `<g class="sh"><line x1="100" y1="126" x2="100" y2="20"/><circle cx="100" cy="100" r="4"/></g>` : '') +
+    `<circle class="hub" cx="100" cy="100" r="5.5"/></svg>` });
+}
+
 R.clock = (b) => {
-  const box = el('div', {}, el('div', { className: 'clock', style: { fontSize: b.size + 'px' } }), b.showDate || b.greeting ? el('div', { className: 'date' }) : null);
-  box.dataset.clock = JSON.stringify({ h24: b.hour24, s: b.seconds, d: b.showDate, g: b.greeting });
+  const face = b.face || 'digital';
+  const o = { h24: b.hour24, s: b.seconds, d: b.showDate, g: b.greeting, face, lay: face === 'analog' ? 'line' : (b.layout || 'line'), anim: face === 'digital' ? (b.anim || 'none') : 'none', small: b.small !== false };
+  const box = el('div', { className: `clk face-${face} lay-${o.lay} anim-${o.anim} fill-${b.fill || 'solid'}` });
+  if (b.fill === 'gradient') { box.style.setProperty('--g1', b.c1 || '#4facfe'); box.style.setProperty('--g2', b.c2 || '#a76bff'); }
+  box.dataset.clock = JSON.stringify(o);
+  box.style.setProperty('--csz', b.size + 'px');
+  const date = o.d || o.g ? el('div', { className: 'date' }) : null;
+  let main;
+  if (face === 'analog') main = analogFace(b);
+  else {
+    const P = (p, cls = '') => el('span', { className: 'cp ' + cls, dataset: { p } });
+    const sep = () => el('span', { className: 'sep' }, ':');
+    const tail = [...(o.s ? (o.small ? [P('s', 'sm')] : [sep(), P('s')]) : []), ...(o.h24 ? [] : [P('ap', 'ap sm')])];
+    main = o.lay === 'stack'
+      ? el('div', { className: 'clock' }, el('div', { className: 'row' }, P('h')), el('div', { className: 'row' }, P('m'), ...tail))
+      : el('div', { className: 'clock' }, P('h'), sep(), P('m'), ...tail);
+    main.style.fontSize = b.size + 'px';
+    if (face === 'digital') {
+      const f = CLOCK_FONTS[b.font || 'page']; if (f?.[0]) main.style.fontFamily = f[0];
+      main.style.fontWeight = b.weight || 300;
+    }
+  }
+  if (o.lay === 'ios' && date) box.append(date, main); else box.append(...[main, date].filter(Boolean));
   return box;
 };
-function tick() {
-  const d = new Date();
+
+/* 把一段时间文字放进元素里：普通 / 滚动 / 翻页 / 数码管 */
+function setPart(e, val, mode) {
+  if (e.dataset.v === val) return;
+  const first = e.dataset.v === undefined;
+  e.dataset.v = val;
+  if (mode === 'lcd' && /^\d+$/.test(val)) {
+    while (e.children.length < val.length) e.append(segDigit());
+    while (e.children.length > val.length) e.lastChild.remove();
+    [...val].forEach((ch, i) => setSeg(e.children[i], +ch));
+    return;
+  }
+  if (mode === 'roll' && !e.classList.contains('ap')) {
+    if (first || e.children.length !== val.length) {
+      e.replaceChildren(...[...val].map(ch => el('span', { className: 'rd' }, el('span', { className: 'rv', textContent: ch }))));
+      return;
+    }
+    [...val].forEach((ch, i) => {
+      const slot = e.children[i], cur = slot.lastChild;
+      if (cur.textContent === ch) return;
+      cur.classList.remove('in'); cur.classList.add('out');
+      slot.append(el('span', { className: 'rv in', textContent: ch }));
+      setTimeout(() => cur.remove(), 500);
+    });
+    return;
+  }
+  if (mode === 'flip' && !first && !e.classList.contains('sm')) {
+    e.classList.remove('fl-in'); e.classList.add('fl-out');
+    setTimeout(() => { e.textContent = val; e.classList.replace('fl-out', 'fl-in'); setTimeout(() => e.classList.remove('fl-in'), 300); }, 200);
+    return;
+  }
+  e.textContent = val;
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+let dayPeriodFmt = null;
+function tickClock(d) {
   for (const box of $$('[data-clock]')) {
     const o = JSON.parse(box.dataset.clock);
-    $('.clock', box).textContent = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: o.s ? '2-digit' : undefined, hour12: !o.h24 });
-    const dt = $('.date', box);
-    if (dt) dt.textContent = [o.d && d.toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', weekday: 'long' }), o.g && greet(d.getHours())].filter(Boolean).join(' · ');
+    const H = d.getHours(), M = d.getMinutes(), S = d.getSeconds();
+    if (o.face === 'analog') {
+      const rot = (sel, deg) => box.querySelector(sel)?.setAttribute('transform', `rotate(${deg} 100 100)`);
+      rot('.hh', (H % 12 + M / 60) * 30); rot('.mh', (M + S / 60) * 6); rot('.sh', S * 6);
+    } else {
+      const mode = o.face === 'lcd' ? 'lcd' : o.anim;
+      const h = o.h24 ? pad2(H) : String(H % 12 || 12);
+      const parts = { h, m: pad2(M), s: pad2(S) };
+      if (!o.h24) { dayPeriodFmt = dayPeriodFmt || new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', hour12: true }); parts.ap = dayPeriodFmt.formatToParts(d).find(p => p.type === 'dayPeriod')?.value || (H < 12 ? 'AM' : 'PM'); }
+      for (const e of box.querySelectorAll('[data-p]')) setPart(e, parts[e.dataset.p] ?? '', mode);
+    }
+    const dt = box.querySelector('.date');
+    if (dt) dt.textContent = [o.d && d.toLocaleDateString(LOCALE, { month: 'long', day: 'numeric', weekday: 'long' }), o.g && greet(H)].filter(Boolean).join(' · ');
   }
+}
+
+function tick() {
+  const d = new Date();
+  tickClock(d);
   tickWorld(d);
 }
 setInterval(tick, 1000);
@@ -1119,7 +1237,7 @@ R.shortcuts = async (b) => {
     const a = el('a', { className: 'tile', href: l.url, title: l.title, draggable: canSort,
       onclick: (e) => { if (editing) e.preventDefault(); } },
       el('div', { className: 'icon ' + b.style, style: iconCss }, img), name, del);
-    a.dataset.id = l.id;
+    a.dataset.id = l.id; a._src = src; a._l = l;
     if (canSort) {
       a.addEventListener('dragstart', (e) => { e.stopPropagation(); drag = { kind: 'tile', grid }; a.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
       a.addEventListener('dragend', async (e) => {
@@ -1826,6 +1944,7 @@ async function nodeEl(n, par) {
   if (n.lay.cls) w.classList.add(...String(n.lay.cls).split(/\s+/).filter(c => /^[\w-]+$/.test(c)));
   if (n.lay.card) { w.classList.add('boxed'); (w._inner || w).classList.add('glassy'); }
   if (n.lay.frost) w.classList.add('frost');
+  if (n.lay.us === 'on' || n.lay.us === 'off') w.classList.add('us-' + n.lay.us);
   if (n.lay.hide) w.classList.add('hid');
   for (const [k, v] of Object.entries(n.colors || {})) if (v) w.style.setProperty(k, v);
   applyLay(w, n, par);
@@ -2094,6 +2213,8 @@ const PAGE_FIELDS = [
     { k: 'lang', label: i18n('界面语言'), t: 'seg', reload: true, opts: [['auto', i18n('跟随浏览器')], ['zh', '中文'], ['en', 'English']] },
     { k: 'title', label: i18n('标签页标题'), t: 'text' },
     { k: 'hideFab', label: i18n('隐藏编辑按钮'), t: 'toggle' },
+    { k: 'ctxMenu', label: i18n('右击显示模块菜单'), t: 'toggle' },
+    { k: 'nosel', label: i18n('页面文字默认不可选中'), t: 'toggle' },
     { k: 'linkTarget', label: i18n('点击网站 / 书签'), t: 'seg', opts: [['new', i18n('新标签页')], ['same', i18n('当前标签页')]] },
     { k: 'searchTarget', label: i18n('搜索结果'), t: 'seg', opts: [['same', i18n('当前标签页')], ['new', i18n('新标签页')]] },
     { k: 'iconSrc', label: i18n('缺图标时'), t: 'seg', render: true, opts: [['local', i18n('用字母')], ['site', i18n('向网站获取')], ['google', i18n('再用 Google')]] },
@@ -2164,6 +2285,7 @@ function layFields(n, par) {
   F.push({ k: 'card', label: i18n('卡片背景'), t: 'toggle' });
   if (n.kids && !isRoot) F.push({ k: 'frost', label: i18n('滚动时磨砂底'), t: 'toggle' });
   if (!isRoot) F.push({ k: 'hide', label: i18n('隐藏'), t: 'toggle' });
+  F.push({ k: 'us', label: i18n('文字可选中'), t: 'seg', opts: [['auto', i18n('跟随')], ['on', i18n('可以')], ['off', i18n('不可以')]] });
   F.push({ k: 'cls', label: i18n('CSS 类名'), t: 'text', ph: i18n('给自定义 CSS 用') });
   return F;
 }
@@ -2433,6 +2555,152 @@ window.addEventListener('click', (e) => {
   if (typeof closeMenus === 'function' && menus.length) closeMenus(0);
   openUrl(url, page.linkTarget);
 }, true);
+
+
+/* ================= 右击菜单 ================= */
+const copyText = async (s) => { try { await navigator.clipboard.writeText(s); toast(i18n('已复制')); } catch (_) { toast(i18n('复制失败')); } };
+const canSelect = (n) => n.lay.us === 'on' || (n.lay.us !== 'off' && !page.nosel);
+/* 每种模块自己的菜单项：返回 [{t, i, run, on, dis, danger}]，'-' 是分隔线 */
+const CTX = {
+  clock: (b) => [
+    ...[['digital', i18n('数字')], ['lcd', i18n('数码管')], ['analog', i18n('指针')]].map(([k, t]) => ({ t, radio: true, on: (b.face || 'digital') === k, run: () => { b.face = k; commit(); } })),
+    '-',
+    { t: i18n('24 小时制'), on: !!b.hour24, run: () => { b.hour24 = !b.hour24; commit(); } },
+    { t: i18n('显示秒'), on: !!b.seconds, run: () => { b.seconds = !b.seconds; commit(); } },
+    { t: i18n('显示日期'), on: !!b.showDate, run: () => { b.showDate = !b.showDate; commit(); } },
+  ],
+  quote: (b, e) => [
+    { t: i18n('换一句'), i: 'reset', run: () => { quoteIdx[b.id] = (quoteIdx[b.id] || 0) + 1; renderSoon(); } },
+    { t: i18n('复制这句'), i: 'copy', run: () => { const f = e.target.closest('.quote'); copyText([f?.querySelector('blockquote')?.textContent, f?.querySelector('figcaption')?.textContent].filter(Boolean).join(' ')); } },
+  ],
+  note: (b) => [{ t: i18n('复制全部文字'), i: 'copy', dis: !b.text, run: () => copyText(b.text || '') }],
+  text: (b) => [{ t: i18n('复制文字'), i: 'copy', dis: !b.text, run: () => copyText(b.text || '') }],
+  todo: (b) => {
+    const it = b.items || [], done = it.filter(x => x.done).length;
+    return [
+      { t: i18n('复制清单'), i: 'copy', dis: !it.length, run: () => copyText(it.map(x => (x.done ? '☑ ' : '☐ ') + x.text).join('\n')) },
+      { t: i18nf('清除已完成（{0}）', done), i: 'check', dis: !done, run: () => { b.items = it.filter(x => !x.done); commit(); } },
+    ];
+  },
+  focus: (b) => {
+    const f = b.focus && b.focus.date === todayKey() && b.focus.text ? b.focus : null;
+    return [
+      { t: f?.done ? i18n('标为未完成') : i18n('标为完成'), i: 'check', dis: !f, run: () => { f.done = !f.done; commit(); } },
+      { t: i18n('清除今天的专注'), i: 'x', dis: !f, run: () => { b.focus = null; commit(); } },
+    ];
+  },
+  weather: (b) => [{ t: i18n('刷新天气'), i: 'reset', dis: !(b.city || '').trim(), run: async () => {
+    const k = (b.city || '').trim().toLowerCase(); delete wxMem[k];
+    const st = (await chrome.storage.local.get('wxCache')).wxCache; if (st?.[k]) { delete st[k]; await chrome.storage.local.set({ wxCache: st }); }
+    renderSoon();
+  } }],
+  rss: (b) => [{ t: i18n('立即刷新'), i: 'reset', dis: !feedList(b).length, run: async () => {
+    rssStore = rssStore || (await chrome.storage.local.get('rssCache')).rssCache || {};
+    for (const u of feedList(b)) delete rssStore[u];
+    await chrome.storage.local.set({ rssCache: rssStore }); renderSoon();
+  } }],
+  calendar: (b) => [
+    { t: i18n('上个月'), i: 'chevl', run: () => { calShift[b.id] = (calShift[b.id] || 0) - 1; renderSoon(); } },
+    { t: i18n('下个月'), i: 'chevr', run: () => { calShift[b.id] = (calShift[b.id] || 0) + 1; renderSoon(); } },
+    { t: i18n('回到今天'), i: 'calmod', dis: !calShift[b.id], run: () => { calShift[b.id] = 0; renderSoon(); } },
+  ],
+  tabs: (n) => {
+    const ps = tabPages(n), cur = tabActive(n);
+    return [
+      ...ps.map((p, i) => ({ t: nodeName(p), radio: true, on: i === cur, run: () => setTab(n, i) })),
+      '-',
+      { t: i18n('添加一页'), i: 'plus', run: () => { n.kids.push(pageBox(i18nf('页面 {0}', n.kids.length + 1))); tabState[n.id] = n.kids[n.kids.length - 1].id; try { localStorage.setItem('hbTabs', JSON.stringify(tabState)); } catch (_) {} commit(); } },
+    ];
+  },
+};
+
+function ctxLink(a, e) {
+  const url = a.href, tile = a.closest('.tile[data-id]'), src = tile?._src, l = tile?._l;
+  const items = [
+    { t: i18n('在新标签页打开'), i: 'arrowup', run: () => openUrl(url, 'new') },
+    { t: i18n('在当前标签页打开'), i: 'link', run: () => openUrl(url, 'same') },
+    { t: i18n('复制链接'), i: 'copy', run: () => copyText(url) },
+  ];
+  if (src && l && !src.readOnly) items.push('-',
+    { t: i18n('修改网站…'), i: 'pencil', run: () => openTileModal(i18n('修改网站'), l.title, l.url, (t, u) => src.update(l.id, t, u)) },
+    { t: i18n('删除这个网站'), i: 'trash', danger: true, run: async () => { await src.remove(l.id); toast(i18n('已删除')); } });
+  return items;
+}
+
+function nodeCtx(n) {
+  const L = locate(n.id), items = [];
+  if (n.id !== 'root') {
+    items.push({ t: editing ? i18n('选中并编辑') : i18n('编辑这个模块'), i: 'sliders', run: () => { if (!editing) setEditing(true); select(n.id); } });
+  } else items.push({ t: editing ? i18n('页面设置') : i18n('编辑主页'), i: 'sliders', run: () => { if (!editing) setEditing(true); selId = null; tab = 'page'; renderSide(); } });
+  if (n.id === 'root') return [...items, { t: i18n('页面文字可以选中'), on: !page.nosel, run: () => { page.nosel = !page.nosel; applyPage(); save(); if (editing) renderSide(); } }];
+  items.push({ t: i18n('可以选中文字'), on: canSelect(n), run: () => { n.lay.us = canSelect(n) ? 'off' : 'on'; commit(); } });
+  items.push('-',
+    { t: i18n('复制一份'), i: 'copy', run: () => { dup(n.id); toast(i18n('已复制一份')); } },
+    { t: i18n('存为我的模板'), i: 'star', run: () => saveTpl(n) },
+    { t: i18n('导出为文件'), i: 'download', run: () => exportNode(n) });
+  if (editing && L?.p) items.push('-',
+    { t: i18n('上移'), i: 'arrowup', dis: L.i === 0, run: () => moveBy(n.id, -1) },
+    { t: i18n('下移'), i: 'arrowdown', dis: L.i === L.p.kids.length - 1, run: () => moveBy(n.id, 1) },
+    { t: i18n('放进新容器'), i: 'wrap', run: () => wrapInBox(n.id) },
+    ...(n.type === 'box' && !n.role ? [{ t: i18n('拆开容器'), i: 'unwrap', run: () => unwrap(n.id) }] : []));
+  items.push('-',
+    { t: i18n('隐藏'), i: 'eyeoff', run: () => { n.lay.hide = true; commit(); toast(i18n('已隐藏，可在「编辑 › 结构」里点眼睛重新显示'), { t: i18n('撤销'), run: undo }); } });
+  if (!n.role) items.push({ t: i18n('删除'), i: 'trash', danger: true, run: () => { remove(n.id); toast(i18n('已删除'), { t: i18n('撤销'), run: undo }); } });
+  return items;
+}
+
+function showCtx(groups, x, y) {
+  closeMenus(0); closeApps?.();
+  const m = el('div', { className: 'bm-menu ctx', onclick: (e) => e.stopPropagation(), oncontextmenu: (e) => e.preventDefault() });
+  const flat = [];
+  for (const g of groups.filter(g => g && g.items.length)) {
+    if (flat.length) flat.push('-');
+    if (g.title) flat.push({ head: g.title });
+    flat.push(...g.items);
+  }
+  for (const it of flat) {
+    if (it === '-') { if (m.lastChild?.classList.contains('ctx-i')) m.append(el('div', { className: 'ctx-sep' })); continue; }
+    if (it.head) { m.append(el('div', { className: 'ctx-h', textContent: it.head })); continue; }
+    const mark = it.on !== undefined ? (it.on ? (it.radio ? '<span class="ctx-dot"></span>' : ico('check')) : '') : (it.i ? ico(it.i) : '');
+    m.append(el('button', { className: 'bm-item ctx-i' + (it.danger ? ' danger' : '') + (it.dis ? ' dis' : ''), disabled: !!it.dis,
+      onclick: (e) => { e.stopPropagation(); closeMenus(0); it.run(); } },
+      el('span', { className: 'ctx-ic' + (it.on ? ' on' : ''), innerHTML: mark }), el('span', { className: 't', textContent: it.t })));
+  }
+  while (m.lastChild?.classList.contains('ctx-sep')) m.lastChild.remove();
+  m.style.visibility = 'hidden';
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  const left = x + r.width > innerWidth - 8 ? Math.max(8, x - r.width) : x;
+  const top = y + r.height > innerHeight - 8 ? Math.max(8, innerHeight - r.height - 8) : y;
+  Object.assign(m.style, { left: left + 'px', top: top + 'px', visibility: '' });
+  m.style.transformOrigin = `${x - left}px ${y - top}px`;
+  menus[0] = { el: m, nodeId: 'ctx' };
+}
+
+document.addEventListener('contextmenu', (e) => {
+  if (page.ctxMenu === false || e.shiftKey) return; // 按住 Shift 右击：浏览器自己的菜单
+  const t = e.target;
+  if (!t.closest || t.closest('#side, #modal, .bm-menu, .apps, .suggest')) return;
+  if (t.closest('input, textarea, select, [contenteditable=true], [contenteditable=plaintext-only]')) return;
+  const sel = getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim() && sel.containsNode(t, true)) return; // 选中了文字：留给浏览器（复制、查词）
+  const w = t.closest('.node[data-id]');
+  const n = w ? locate(w.dataset.id)?.n : root;
+  if (!n) return;
+  e.preventDefault();
+  if (editing && n.id !== 'root' && selId !== n.id) select(n.id);
+  const groups = [];
+  const a = t.closest('a[href]');
+  if (a && /^(https?|chrome|file|ftp):/i.test(a.href)) groups.push({ title: a.closest('.tile')?.title || a.title?.split('\n')[0] || prettyUrl(a.href), items: ctxLink(a, e) });
+  const own = n.id !== 'root' && CTX[n.type] ? CTX[n.type](n, e) : [];
+  if (n.type === 'shortcuts' && !a) {
+    const any = w.querySelector('.tile[data-id]')?._src;
+    if (any && !any.readOnly) own.push({ t: i18n('添加网站…'), i: 'plus', run: () => openTileModal(i18n('添加网站'), '', '', (tt, u) => any.add(tt, u)) });
+  }
+  groups.push({ title: nodeName(n), items: [...own, ...(own.length ? ['-'] : []), ...nodeCtx(n)] });
+  showCtx(groups, e.clientX, e.clientY);
+});
+addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0); }, true);
 
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
