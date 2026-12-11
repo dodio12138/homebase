@@ -735,21 +735,30 @@ function settleExternal() {
   if (s && s.savedAt > savedAt && !(l && l.savedAt > s.savedAt)) takeSync(s);
   else if (l && l.savedAt > savedAt) takeLocal(l);
 }
+/* 启动期间别的标签页写入的更新（比如上一个标签页关闭时才保存的最后几个字）：以前直接忽略，这个标签页就一直显示旧内容，
+   之后一保存，那几个字就被覆盖了（HB-014 测试中发现）。现在先记在 extLocal / syncWhileBoot 里，启动完成后再处理 */
+let syncWhileBoot = false;
 chrome.storage.onChanged?.addListener((ch, area) => {
   const L = ch.layout?.newValue;
-  if (!booted || area !== 'local' || !L || !(L.savedAt > savedAt)) return;
+  if (area !== 'local' || !L) return;
+  if (!booted) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
+  if (!(L.savedAt > savedAt)) return;
   if (editing || saveT) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
   takeLocal(L);
 });
 chrome.storage.onChanged?.addListener((ch, area) => {
-  if (!booted || area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false) return;
-  if (ch.syncMeta.newValue.savedAt <= savedAt) return;
+  if (area !== 'sync' || !ch.syncMeta?.newValue) return;
+  if (!booted) { syncWhileBoot = true; return; }
+  onSyncMeta(ch.syncMeta.newValue);
+});
+function onSyncMeta(meta) {
+  if (page.sync === false || !(meta.savedAt > savedAt)) return;
   pullSync().then(L => {
     if (!L || L.savedAt <= savedAt) return;
     if (editing || saveT) { if (!(extSync?.savedAt >= L.savedAt)) extSync = L; return; }
     takeSync(L);
   });
-});
+}
 /* 关标签页、刷新、切走时：马上保存没保存的改动，并推送等待中的同步（否则 250 ms / 4 秒的延迟还没到，改动就丢了） */
 function flushNow() {
   if (!booted) return;
@@ -928,7 +937,7 @@ function letterBadge(text, url, cls = 'lb') {
   try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
   const ch = (shortName(text, url) || host || '?').trim().slice(0, 1).toUpperCase();
   let h = 0; for (const c of host || ch) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return el('span', { className: cls, textContent: ch, style: { background: `hsl(${h % 360} 50% 48%)` } });
+  return el('span', { className: cls, textContent: ch, ariaHidden: 'true', style: { background: `hsl(${h % 360} 50% 48%)` } });
 }
 const smallIcon = (url, title) => smartIcon(url, 32, () => letterBadge(title, url));
 const GENERIC = /^(discover|home|首页|主页|welcome|index)$/i;
@@ -1060,9 +1069,9 @@ let focusedOnce = false;
 const ENGINE_HOME = { google: 'https://www.google.com/', bing: 'https://www.bing.com/', baidu: 'https://www.baidu.com/', ddg: 'https://duckduckgo.com/', perplexity: 'https://www.perplexity.ai/' };
 function engIcon(key, b) {
   const url = key === 'custom' ? (b.custom || '').replace('%s', '') : ENGINE_HOME[key];
-  const fb = el('span', { className: 'eng-fb', textContent: (ENGINES[key]?.[0] || '?')[0] });
-  if (!url) return fb;
-  return smartIcon(url, 32, () => el('span', { className: 'eng-fb', textContent: (ENGINES[key]?.[0] || '?')[0] }));
+  const fb = () => el('span', { className: 'eng-fb', ariaHidden: 'true', textContent: (ENGINES[key]?.[0] || '?')[0] });
+  if (!url) return fb();
+  return smartIcon(url, 32, fb);
 }
 /* 搜索记录：只存在本机（chrome.storage.local），可以逐条删除或清空 */
 let searchHist = null;
@@ -1287,6 +1296,7 @@ R.search = (b) => {
   input.addEventListener('input', suggest);
   input.addEventListener('blur', () => { if (mode === 'sg') close(); });
   input.addEventListener('keydown', (e) => {
+    if (imeBusy(e)) return; // 输入法正在选词：方向键、Tab 留给输入法
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (drop.hidden) { suggest(); return; }
       e.preventDefault();
@@ -1521,14 +1531,14 @@ R.todo = (b) => {
     const cb = el('button', { className: 'todo-cb' + (it.done ? ' on' : ''), innerHTML: ico('check'), title: it.done ? i18n('标为未完成') : i18n('完成'),
       onclick: (e) => { e.stopPropagation(); it.done = !it.done; cb.classList.toggle('on', it.done); row.classList.toggle('done', it.done); save(); setTimeout(renderSoon, b.hideDone ? 450 : 250); } });
     const tx = el('span', { className: 'todo-t', textContent: it.text, contentEditable: 'plaintext-only', spellcheck: false, onclick: stop,
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); tx.blur(); } },
+      onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); tx.blur(); } },
       onblur: () => { const t = tx.textContent.trim(); if (!t) { b.items = b.items.filter(x => x !== it); save(); renderSoon(); } else if (t !== it.text) { it.text = t; save(); } } });
     const x = el('button', { className: 'todo-x', innerHTML: ico('x'), title: i18n('删除'),
       onclick: (e) => { e.stopPropagation(); row.classList.add('gone'); setTimeout(() => { b.items = b.items.filter(y => y !== it); save(); renderSoon(); }, 200); } });
     row.append(cb, tx, x); list.append(row);
   }
   const add = el('input', { className: 'todo-add', placeholder: i18n('＋ 添加待办，回车确认'), onclick: stop,
-    onkeydown: (e) => { if (e.key === 'Enter' && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); todoFocus = b.id; save(); renderSoon(); } } });
+    onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); todoFocus = b.id; save(); renderSoon(); } } });
   if (todoFocus === b.id) { todoFocus = null; setTimeout(() => add.focus(), 0); }
   const left = b.items.filter(x => !x.done).length, done = b.items.length - left;
   box.append(list, add);
@@ -1893,7 +1903,7 @@ R.focus = (b) => {
   const box = el('div', { className: 'focus' });
   if (!f) {
     const inp = el('input', { className: 'focus-in', placeholder: i18n('写下来，回车确认'), onclick: (e) => e.stopPropagation(),
-      onkeydown: (e) => { if (e.key === 'Enter' && inp.value.trim()) { b.focus = { date: todayKey(), text: inp.value.trim(), done: false }; save(); renderSoon(); } } });
+      onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && inp.value.trim()) { b.focus = { date: todayKey(), text: inp.value.trim(), done: false }; save(); renderSoon(); } } });
     box.append(el('div', { className: 'focus-q', textContent: b.prompt, style: { fontSize: b.size + 'px' } }), inp);
     return box;
   }
@@ -2367,7 +2377,16 @@ function field(spec, obj, onChange) {
     default:
       ctl = el('input', { type: 'text', value: v ?? '', placeholder: spec.ph || '', oninput: (e) => set(e.target.value, true) });
   }
+  nameControls(ctl, spec.label, spec.k);
   return el('div', { className: 'f' + (spec.wide ? ' wide' : '') }, el('span', { textContent: spec.label }), ctl);
+}
+/* 无障碍（HB-014）：设置项的输入框、滑块、颜色选择器没有自己的名称时，用设置项的标题当名称；
+   第一个控件记下设置项的 key，侧栏重画后焦点能回到原来的位置 */
+function nameControls(ctl, label, k) {
+  if (!ctl || !ctl.querySelectorAll) return;
+  const list = [ctl, ...ctl.querySelectorAll('input, select, textarea, button')].filter(x => x.matches?.('input, select, textarea, button'));
+  for (const x of list) if (label && !x.getAttribute('aria-label') && !x.title && !(x.textContent || '').trim() && !x.labels?.length) x.setAttribute('aria-label', label);
+  if (k && list[0]) list[0].dataset.fk = k;
 }
 
 const PAGE_FIELDS = [
@@ -2489,6 +2508,9 @@ function treeEl(n, par, depth = 0) {
       onclick: (e) => { e.stopPropagation(); n.lay.hide = !n.lay.hide; commit(); } }) : null);
   row.dataset.id = n.id;
   row.onclick = () => select(n.id);
+  // 键盘：Tab 到这一行，回车或空格选中（HB-014）
+  row.tabIndex = 0; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', String(selId === n.id));
+  row.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); select(n.id); } };
   row.addEventListener('mouseenter', () => $(`.node[data-id="${n.id}"]`)?.classList.add('peek'));
   row.addEventListener('mouseleave', () => $$('.node.peek').forEach(x => x.classList.remove('peek')));
   row.addEventListener('dragstart', (e) => { treeDrag = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id); });
@@ -2502,11 +2524,18 @@ function treeEl(n, par, depth = 0) {
   });
   row.addEventListener('drop', (e) => { if (!treeDrag) return; e.preventDefault(); const id = treeDrag; treeDrag = null; moveNode(id, n.id, zoneOf(e)); });
   const li = el('li', {}, row);
-  if (n.kids?.length) li.append(el('ul', {}, n.kids.map(k => treeEl(k, n, depth + 1))));
+  if (n.kids?.length) li.append(el('ul', { role: 'group' }, n.kids.map(k => treeEl(k, n, depth + 1))));
   return li;
 }
 
+/* 侧栏重画时，焦点回到原来的那一行 / 那个设置项（HB-014；否则键盘用户每操作一次焦点就跳回页面开头） */
 function renderSide() {
+  const a = document.activeElement, body = $('#sideBody');
+  const key = a && body?.contains(a) ? (a.closest('.tr')?.dataset.id ? '.tr[data-id="' + a.closest('.tr').dataset.id + '"]' : a.dataset.fk ? '[data-fk="' + a.dataset.fk + '"]' : '') : '';
+  renderSideBody();
+  if (key) { const t = $('#sideBody ' + key); if (t) t.focus({ preventScroll: true }); }
+}
+function renderSideBody() {
   if (!editing) return;
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const body = $('#sideBody'), keepScroll = body.dataset.tab === tab ? body.scrollTop : 0;
@@ -2554,7 +2583,7 @@ function renderSide() {
         el('button', { className: 'mini', title: i18n('删除模板'), innerHTML: ico('trash'), onclick: (e) => { e.stopPropagation(); delTpl(x.id); } })))) : null,
       el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('从文件导入模块…'), onclick: importNode })));
     // 结构树
-    put(el('h5', { textContent: i18n('结构') }), el('ul', { className: 'tree' }, treeEl(root, null)),
+    put(el('h5', { textContent: i18n('结构') }), el('ul', { className: 'tree', role: 'tree', ariaLabel: i18n('结构') }, treeEl(root, null)),
       !n ? el('p', { className: 'hint', textContent: i18n('点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。') }) : null);
     if (n) {
       const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
@@ -2619,7 +2648,7 @@ function renderSide() {
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
         el('strong', { textContent: 'Homebase' }), el('small', { textContent: i18nf("版本 {0} · 点工具栏上的图标可以把当前网页加到主页", chrome.runtime.getManifest?.().version || '') }))),
       el('h5', { textContent: i18n('快捷键') }),
-      el('p', { className: 'hint', textContent: i18n('/ ：跳到搜索框　　⌘Z / ⇧⌘Z：撤销 / 重做（编辑时）　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全') }));
+      el('p', { className: 'hint', textContent: i18nf('/ ：跳到搜索框　　{0} / {1}：撤销 / 重做（编辑时）　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全', KEYS.undo, KEYS.redo) }));
   }
 }
 const TAB_ICON = { page: 'layout', block: 'blocks', colors: 'palette', more: 'more' };
@@ -2879,7 +2908,7 @@ function nodeCtx(n) {
 
 function showCtx(groups, x, y) {
   closeMenus(0); closeApps?.();
-  const m = el('div', { className: 'bm-menu ctx', onclick: (e) => e.stopPropagation(), oncontextmenu: (e) => e.preventDefault() });
+  const m = el('div', { className: 'bm-menu ctx', role: 'menu', onclick: (e) => e.stopPropagation(), oncontextmenu: (e) => e.preventDefault() });
   const flat = [];
   for (const g of groups.filter(g => g && g.items.length)) {
     if (flat.length) flat.push('-');
@@ -2890,7 +2919,7 @@ function showCtx(groups, x, y) {
     if (it === '-') { if (m.lastChild?.classList.contains('ctx-i')) m.append(el('div', { className: 'ctx-sep' })); continue; }
     if (it.head) { m.append(el('div', { className: 'ctx-h', textContent: it.head })); continue; }
     const mark = it.on !== undefined ? (it.on ? (it.radio ? '<span class="ctx-dot"></span>' : ico('check')) : '') : (it.i ? ico(it.i) : '');
-    m.append(el('button', { className: 'bm-item ctx-i' + (it.danger ? ' danger' : '') + (it.dis ? ' dis' : ''), disabled: !!it.dis,
+    m.append(el('button', { className: 'bm-item ctx-i' + (it.danger ? ' danger' : '') + (it.dis ? ' dis' : ''), role: 'menuitem', disabled: !!it.dis,
       onclick: (e) => { e.stopPropagation(); closeMenus(0); it.run(); } },
       el('span', { className: 'ctx-ic' + (it.on ? ' on' : ''), innerHTML: mark }), el('span', { className: 't', textContent: it.t })));
   }
@@ -2933,6 +2962,14 @@ document.addEventListener('contextmenu', (e) => {
   showCtx(groups, e.clientX, e.clientY);
 });
 addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0); }, true);
+
+/* 快捷键提示按系统写（HB-014）：Mac 上 ⌘Z / ⇧⌘Z，其他系统 Ctrl+Z / Ctrl+Y（两种按法在所有系统上都能用） */
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+const KEYS = IS_MAC ? { undo: '⌘Z', redo: '⇧⌘Z' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Y' };
+$('#undoBtn').title = i18nf('撤销（{0}）', KEYS.undo);
+$('#redoBtn').title = i18nf('重做（{0}）', KEYS.redo);
+/* 输入法正在选词时的按键（中文、日文输入时按回车是确认候选词，不是提交） */
+const imeBusy = (e) => e.isComposing || e.keyCode === 229;
 
 /* ================= 安全模式和以前的版本（HB-012） =================
    安全模式：地址带 ?safe（工具栏弹窗里「安全模式打开」），或者连续两次启动没完成（页面崩溃、卡死）时自动进入。
@@ -3093,5 +3130,9 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
   booted = true;
   await render();
   bootDone();
+  // 启动期间别处写入的更新：比这里读到的新，就采用（这里有没保存的改动时，保存时会把那一份存成冲突副本）
+  if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null;
+  settleExternal();
+  if (syncWhileBoot) { syncWhileBoot = false; chrome.storage.sync?.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {}); }
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => setEditing(true), 150); }
 }).catch(bootFailed);

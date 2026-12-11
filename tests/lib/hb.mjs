@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TESTS } from './server.mjs';
 
-const PROBE = readFileSync(join(TESTS, 'harness', 'probe.js'), 'utf8');
+const PROBE = readFileSync(join(TESTS, 'harness', 'probe.js'), 'utf8') + '\n' + readFileSync(join(TESTS, 'harness', 'a11y.js'), 'utf8');
 
 const day = (i) => new Date(Date.UTC(2026, 11, 11 + i)).toISOString().slice(0, 10);
 const FEED = (name) => `<?xml version="1.0"?><rss version="2.0"><channel><title>${name}</title>` +

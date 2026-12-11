@@ -58,7 +58,7 @@ $('#add').onclick = async () => {
   await commit();
   if (i < 0) { const n = $('#note'); n.hidden = false; n.textContent = i18n('已添加，打开新标签页就能看到。'); }
 };
-$('#title').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#add').click(); } };
+$('#title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('#add').click(); } };
 $('#title').onchange = async () => {
   const i = indexOf(); if (i < 0) return;
   target().links[i].title = $('#title').value.trim() || target().links[i].title;

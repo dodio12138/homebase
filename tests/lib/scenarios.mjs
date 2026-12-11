@@ -684,4 +684,160 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'a11y-names',
+    desc: '所有能操作的元素都有可读的名称（读屏软件能念出来），图片都有 alt：首页、编辑侧栏的每个标签页、右键菜单',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await new Promise(r => setTimeout(r, 800));
+        const r = await inPage(a, `const out = {};
+          out['首页'] = __hbA11y.unnamed().concat(__hbA11y.noAlt());
+          setEditing(true); await new Promise(r => setTimeout(r, 300));
+          for (const t of ['page', 'block', 'tree', 'colors', 'more']) {
+            if (t === 'block') select(findRole('main').kids[0].id);
+            tab = t; renderSide(); await new Promise(r => setTimeout(r, 200));
+            out['侧栏 ' + t] = __hbA11y.unnamed(document.querySelector('#side')).concat(__hbA11y.noAlt(document.querySelector('#side')));
+          }
+          // 每种模块的设置
+          const types = new Set(); walk(root, n => { if (!types.has(n.type)) { types.add(n.type); select(n.id); tab = 'block'; renderSide(); const u = __hbA11y.unnamed(document.querySelector('#side')); if (u.length) out['设置 ' + n.type] = u; } });
+          setEditing(false); await new Promise(r => setTimeout(r, 200));
+          const t = document.querySelector('.node[data-type=shortcuts] a.tile');
+          t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await new Promise(r => setTimeout(r, 200));
+          const m = document.querySelector('.ctx'); out['右键菜单'] = m ? __hbA11y.unnamed(m) : ['（没有打开菜单）'];
+          if (m && m.getAttribute('role') !== 'menu') out['右键菜单'].push('菜单没有 role=menu');
+          return out;`);
+        return Object.entries(r).filter(([, v]) => v.length).map(([k, v]) => `${k}：${v.length} 个没有名称，比如 ${v.slice(0, 3).join('、')}`);
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'a11y-contrast',
+    desc: '默认配色下，主题色、浅色、深色三种模式，页面和编辑侧栏的文字对比度都达到 WCAG AA（正文 4.5，大字 3）',
+    async run(b, origin) {
+      const fails = [];
+      for (const mode of ['tint', 'light', 'dark']) {
+        const seed = typical(); seed.local.layout.page.mode = mode;
+        const { page: a } = await openHomebase(b, origin, { seed });
+        try {
+          await new Promise(r => setTimeout(r, 800));
+          const r = await inPage(a, `const low = __hbA11y.lowContrast();
+            setEditing(true); await new Promise(r => setTimeout(r, 300));
+            for (const t of ['page', 'block', 'colors', 'more']) { tab = t; renderSide(); await new Promise(r => setTimeout(r, 150)); low.push(...__hbA11y.lowContrast(document.querySelector('#side')).map(x => '侧栏 ' + t + '：' + x)); }
+            return [...new Set(low)];`);
+          if (r.length) fails.push(`${mode}：${r.length} 处对比度不足，比如 ${r.slice(0, 4).join('；')}`);
+        } finally { await a.close(); }
+      }
+      return fails;
+    },
+  },
+  {
+    name: 'a11y-keyboard',
+    desc: '键盘：Tab 到的每个元素都有看得见的焦点框；结构树能用键盘选中模块，重画后焦点不丢；Esc、⌘/Ctrl+Z、/ 都能用；中文输入法选词时按回车不会提交',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const key = async (k, mods = 0, code) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code: code || k, modifiers: mods, windowsVirtualKeyCode: { Tab: 9, Escape: 27, Enter: 13, '/': 191, z: 90, ' ': 32 }[k] || 0 }); };
+      try {
+        const fails = [];
+        await a.front(); await new Promise(r => setTimeout(r, 800));
+        await inPage(a, `document.activeElement?.blur(); window.scrollTo(0, 0)`);
+        const noRing = [];
+        for (let i = 0; i < 40; i++) {
+          await key('Tab');
+          const r = await inPage(a, `const e = document.activeElement; if (!e || e === document.body) return null; const host = e.closest('form.search') || e; return __hbA11y.focusRing(e) || __hbA11y.focusRing(host) ? '' : __hbA11y.desc(e)`);
+          if (r) noRing.push(r);
+        }
+        if (noRing.length) fails.push(`${noRing.length} 个元素聚焦时没有焦点框：${[...new Set(noRing)].slice(0, 5).join('、')}`);
+        // 结构树
+        const t = await inPage(a, `setEditing(true); await new Promise(r => setTimeout(r, 300)); selId = null; tab = 'block'; renderSide(); await new Promise(r => setTimeout(r, 200));
+          const rows = [...document.querySelectorAll('#side .tr')]; const row = rows[3];
+          return { focusable: rows.filter(r => r.tabIndex >= 0).length, total: rows.length, id: row?.dataset.id }`);
+        if (t.focusable < t.total) fails.push(`结构树里 ${t.total - t.focusable} 行不能用 Tab 聚焦`);
+        await inPage(a, `document.querySelector('#side .tr[data-id="${t.id}"]')?.focus()`);
+        await key('Enter');
+        await new Promise(r => setTimeout(r, 300));
+        const sel = await inPage(a, `return { sel: selId, focus: document.activeElement?.dataset?.id || __hbA11y.desc(document.activeElement) }`);
+        if (sel.sel !== t.id) fails.push('在结构树上按回车没有选中模块');
+        if (sel.focus !== t.id) fails.push(`选中后焦点丢了（现在在 ${sel.focus}）`);
+        // Esc：菜单、编辑
+        await inPage(a, `setEditing(false); await new Promise(r => setTimeout(r, 200)); document.querySelector('.node[data-type=shortcuts] a.tile').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); await new Promise(r => setTimeout(r, 200));`);
+        await key('Escape');
+        if (await inPage(a, `return !!document.querySelector('.ctx')`)) fails.push('Esc 没有关闭右键菜单');
+        await inPage(a, `setEditing(true); await new Promise(r => setTimeout(r, 200)); document.activeElement?.blur();`);
+        await key('Escape');
+        if (await inPage(a, `return editing`)) fails.push('Esc 没有退出编辑');
+        // ⌘Z、Ctrl+Z
+        for (const [name, mods] of [['⌘Z', 4], ['Ctrl+Z', 2]]) {
+          const n0 = await inPage(a, `setEditing(true); await new Promise(r => setTimeout(r, 200)); document.activeElement?.blur(); const id = findRole('main').kids[0].id; remove(id); await new Promise(r => setTimeout(r, 400)); return findRole('main').kids.length`);
+          await key('z', mods, 'KeyZ'); await new Promise(r => setTimeout(r, 200));
+          if (await inPage(a, `return findRole('main').kids.length`) !== n0 + 1) fails.push(`${name} 没有撤销`);
+        }
+        await inPage(a, `setEditing(false); await new Promise(r => setTimeout(r, 200)); document.activeElement?.blur();`);
+        await key('/', 0, 'Slash');
+        if (await inPage(a, `return document.activeElement?.closest('.node')?.dataset.type`) !== 'search') fails.push('/ 没有跳到搜索框');
+        // 中文输入法：选词时的回车（isComposing）不提交
+        const ime = await inPage(a, `const ev = (el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229, bubbles: true, cancelable: true }));
+          const todo = (() => { let x; walk(root, n => { if (!x && n.type === 'todo') x = n; }); return x; })(); const n0 = todo.items.length;
+          const add = document.querySelector('.node[data-type=todo] .todo-add'); add.value = 'zhong'; ev(add); await new Promise(r => setTimeout(r, 300));
+          const fin = document.querySelector('.node[data-type=focus] input'); let focusSet = false;
+          if (fin) { fin.value = 'zhong'; ev(fin); await new Promise(r => setTimeout(r, 300)); let f; walk(root, n => { if (n.type === 'focus') f = n; }); focusSet = !!(f.focus && f.focus.text === 'zhong'); }
+          return { todo: todo.items.length - n0, focusSet }`);
+        if (ime.todo) fails.push('输入法选词时按回车，就把拼音加成了待办');
+        if (ime.focusSet) fails.push('输入法选词时按回车，就把拼音存成了今日焦点');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'a11y-narrow-platform',
+    desc: '窄窗口（375、600 px）不横向溢出，编辑侧栏在窗口里；Windows 上快捷键提示写 Ctrl，Mac 上写 ⌘',
+    async run(b, origin) {
+      const fails = [];
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        for (const w of [375, 600]) {
+          await a.send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false });
+          await new Promise(r => setTimeout(r, 400));
+          const r = await inPage(a, `const o1 = __hbA11y.overflowX(); setEditing(true); await new Promise(r => setTimeout(r, 300));
+            const s = document.querySelector('#side').getBoundingClientRect(); const o2 = __hbA11y.overflowX(); setEditing(false);
+            return { o1, o2, inside: s.left >= 0 && s.right <= innerWidth }`);
+          if (r.o1 > 0) fails.push(`${w} px 宽时页面横向溢出 ${r.o1} px`);
+          if (r.o2 > 0 || !r.inside) fails.push(`${w} px 宽时编辑侧栏超出窗口`);
+        }
+      } finally { await a.close(); }
+      for (const [platform, want, bad] of [['Win32', /Ctrl\+Z/, /⌘/], ['MacIntel', /⌘Z/, /Ctrl\+Z/]]) {
+        const { page: p } = await openHomebase(b, origin, { seed: { ...typical(), platform } });
+        try {
+          const r = await inPage(p, `setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 200));
+            return { help: [...document.querySelectorAll('#sideBody p.hint')].map(x => x.textContent).find(t => /撤销/.test(t)) || '', undo: document.querySelector('#undoBtn').title, redo: document.querySelector('#redoBtn').title }`);
+          const all = r.help + ' ' + r.undo + ' ' + r.redo;
+          if (!want.test(all) || bad.test(all)) fails.push(`${platform} 上快捷键提示不对：${all.slice(0, 120)}`);
+        } finally { await p.close(); }
+      }
+      return fails;
+    },
+  },
+  {
+    name: 'tabs-write-during-boot',
+    desc: '页面启动到一半时，别的标签页保存了更新的布局（比如关掉的标签页最后几个字）：启动完成后显示更新的那一份，之后保存也不会把它覆盖',
+    async run(b, origin) {
+      const seed = typical();
+      const newer = JSON.parse(JSON.stringify(seed.local.layout));
+      newer.savedAt = seed.local.layout.savedAt + 60000;
+      (function w(n) { if (n.type === 'note') { n.text = '别的标签页刚写的'; return true; } return (n.kids || []).some(w); })(newer.root);
+      const { page: a } = await openHomebase(b, origin, { seed: { ...seed, writeDuringBoot: newer } });
+      try {
+        await new Promise(r => setTimeout(r, 400));
+        const fails = [];
+        const r = await inPage(a, `return { text: H.note().text, at: savedAt }`);
+        if (r.text !== '别的标签页刚写的') fails.push(`启动期间别处写入的更新被忽略了，显示的是「${r.text}」`);
+        // 再在这里改别的东西并保存：那几个字不能被覆盖
+        await inPage(a, `page.radius = 9; save(); flushSave(); await new Promise(r => setTimeout(r, 300));`);
+        const stored = await inPage(a, `return H.stored()`);
+        const conf = await inPage(a, `return H.conflicts()`);
+        if (!stored.includes('别的标签页刚写的') && !conf.includes('别的标签页刚写的')) fails.push('之后一保存，别处写的字就被覆盖了，也没有留副本');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

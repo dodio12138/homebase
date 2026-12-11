@@ -120,7 +120,7 @@ body.editing #topbar{right:358px}
 .logo span{transition:color .15s}
 
 /* ================= 编辑界面：统一的一套样式（跟随强调色和明暗） ================= */
-:root{--ui-bg:#ffffff;--ui-bg2:#f6f7f8;--ui-raise:#ffffff;--ui-fg:#1d1f23;--ui-muted:#80868b;--ui-line:#e7e9ec;--ui-soft:#f0f2f4;--ui-hover:#e8ebee;
+:root{--ui-bg:#ffffff;--ui-bg2:#f6f7f8;--ui-raise:#ffffff;--ui-fg:#1d1f23;--ui-muted:#5f6368;--ui-line:#e7e9ec;--ui-soft:#f0f2f4;--ui-hover:#e8ebee;
   --ui-accent:var(--accent);--ui-accent-soft:color-mix(in srgb,var(--ui-accent) 13%,transparent);--ui-danger:#d93025;
   --ui-shadow:0 16px 48px rgba(15,23,42,.14),0 2px 8px rgba(15,23,42,.06);--ui-font:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif}
 html[data-mode=dark]{--ui-bg:#1f2023;--ui-bg2:#26282c;--ui-raise:#3a3c41;--ui-fg:#e8eaed;--ui-muted:#9aa0a6;--ui-line:#34373c;--ui-soft:#2b2d31;--ui-hover:#35383d;
@@ -170,7 +170,7 @@ html[data-mode=dark]{--ui-bg:#1f2023;--ui-bg2:#26282c;--ui-raise:#3a3c41;--ui-fg
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #side button.b,#side .primary,.overlay .row button{height:30px;border:0;background:var(--ui-soft);border-radius:8px;padding:0 12px;cursor:pointer;font:inherit;font-size:12.5px;color:var(--ui-fg);display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,color .15s,filter .15s}
 #side button.b:hover,.overlay .row button:hover{background:var(--ui-hover)}
-#side .primary,.overlay .row button.primary{background:var(--ui-accent);color:#fff;font-weight:600}
+#side .primary,.overlay .row button.primary{background:var(--ui-accent-strong);color:#fff;font-weight:600}
 #side .primary:hover,.overlay .row button.primary:hover{background:var(--ui-accent);filter:brightness(1.08)}
 #side .danger{color:var(--ui-danger)}
 #side button.danger:hover{background:color-mix(in srgb,var(--ui-danger) 12%,transparent)}
@@ -242,7 +242,7 @@ body.editing .fab{display:none}
 .eng-btn:hover,.search.eng-open .eng-btn{background:var(--hover)}
 .eng-btn img,.eng-btn .eng-fb{width:18px;height:18px;border-radius:4px;display:block}
 .eng-btn .caret svg{width:12px;height:12px;opacity:.55;display:block}
-.eng-fb{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;background:var(--accent);color:#fff;font:600 10.5px/1 var(--ui-font)}
+.eng-fb{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;background:var(--accent-strong);color:#fff;font:600 10.5px/1 var(--ui-font)}
 .suggest{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--search-bg,var(--card));color:var(--search-fg,var(--fg));border:1px solid var(--search-line,var(--line));border-radius:18px;padding:6px;box-shadow:0 12px 32px rgba(15,23,42,.14);z-index:40;text-align:left;max-height:60vh;overflow:auto;font-size:14px;text-shadow:none}
 .suggest[hidden]{display:none}
 .suggest.eng{right:auto;width:220px;border-radius:14px}
@@ -541,13 +541,13 @@ body.editing .node.sel>.tools,body.editing .node.hov>.tools{display:flex;animati
 .cal-wd{font-size:11px;color:var(--muted);padding:2px 0 4px}
 .cal-d{font-size:13px;line-height:30px;border-radius:50%;position:relative;font-variant-numeric:tabular-nums}
 .cal-d.we{color:var(--muted)}
-.cal-d.today{background:var(--accent);color:#fff;font-weight:600}
+.cal-d.today{background:var(--accent-strong);color:#fff;font-weight:600}
 .cal-d.ev::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent)}
 .cal-d.today.ev::after{background:#fff}
 .cal-up{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:5px;font-size:13px}
 .cal-up div{display:flex;align-items:baseline;gap:8px}
 .cal-up b{font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cal-up span{color:var(--accent);font-size:12px}
+.cal-up span{color:var(--accent-ink);font-size:12px}
 .cal-up small{color:var(--muted);font-size:11.5px}
 /* 新闻 */
 .rss h4{margin:0 0 8px;font-size:15px;font-weight:600}
@@ -731,3 +731,11 @@ html.nosel #page{-webkit-user-select:none;user-select:none;cursor:default}
 .rss-list>.stale-note{margin:0 0 6px}
 .stale-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin-top:6px;font-size:11.5px;color:var(--muted,#80868b);opacity:.9}
 .stale-note .link{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+/* 无障碍（HB-014）
+   对比度：主题色上的白字、浅色背景上的主题色文字，用加深 25% 的主题色（默认 #199da9 → 白字 5.3:1）；深色模式下主题色文字本身就够亮 */
+:root{--accent-strong:color-mix(in srgb,var(--accent) 75%,#000);--accent-ink:var(--accent-strong);--ui-accent-strong:color-mix(in srgb,var(--ui-accent) 75%,#000)}
+html[data-mode=dark]{--accent-ink:var(--accent)}
+/* 键盘焦点：按钮和链接用浏览器自己的焦点框；去掉了边框的文字框在键盘聚焦时补一个 */
+.note textarea:focus-visible,.todo-t:focus-visible,.todo-add:focus-visible,.focus-in:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:3px;border-radius:6px}
+.search:has(input:focus-visible){outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:2px}
+#side .tr:focus-visible{outline:2px solid var(--ui-accent);outline-offset:-2px}

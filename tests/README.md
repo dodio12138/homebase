@@ -114,6 +114,13 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `net-error-retry` | 天气和新闻返回 500（HB-013）：看得懂的说明和「重试」，恢复后重试能显示 | 英文原始错误、没有重试（v2.2.7） |
 | `net-hang` | 服务器一直不回应：超时后显示说明和重试；断网时打的词恢复后还能联想 | 一直「正在获取」，联想不恢复（v2.2.7） |
 | `module-isolation` | 模块报错、一直不结束：其他模块照常，能重试，编辑时能删 | 整页卡住、删不掉（v2.2.7） |
+| `a11y-names` | 能操作的元素都有可读名称（HB-014）：首页、侧栏、每种模块的设置、右键菜单 | 侧栏约 150 个没有名称（v2.2.8） |
+| `a11y-contrast` | 三种配色模式下文字对比度达到 WCAG AA | 主题色白字 3.3、侧栏灰字 3.7（v2.2.8） |
+| `a11y-keyboard` | 焦点框、结构树键盘操作、Esc、⌘/Ctrl+Z、/、输入法回车 | 没有焦点框、树不能用键盘、输入法回车会提交（v2.2.8） |
+| `a11y-narrow-platform` | 375 / 600 px 不溢出；Windows 显示 Ctrl、Mac 显示 ⌘ | Windows 上写 ⌘（v2.2.8） |
+| `tabs-write-during-boot` | 启动到一半时别的标签页保存了更新：采用它，之后保存不覆盖 | 忽略并覆盖（v2.2.8） |
+
+`tests/harness/a11y.js` 提供 `__hbA11y`：`unnamed`、`noAlt`、`focusRing`、`lowContrast`、`overflowX`。模拟环境的 `SEED.platform` 模拟别的系统，`SEED.writeDuringBoot` 在启动途中像别的标签页一样写入布局。
 
 网络模式（`openHomebase(..., { network })`，测试中途可以改 `page.network`）：`online`、`offline`、`error`（500）、`hang`（不回应）、`{ delay: ms }`。
 

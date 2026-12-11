@@ -3,6 +3,8 @@
  * 这样可以测「保存 → 刷新 → 读回」。每个测试用例用新的浏览器上下文，互不影响。 */
 (() => {
   const SEED = window.__HB_SEED || {};
+  // SEED.platform：模拟别的系统（比如 'Win32'），检查快捷键提示写的是 Ctrl 还是 ⌘
+  if (SEED.platform) { Object.defineProperty(Navigator.prototype, 'platform', { get: () => SEED.platform }); try { Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined }); } catch (_) {} }
   const KEY = '__hbMock';
   let st = null;
   try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
@@ -16,22 +18,25 @@
   window.__hbMock = st;
   /* 多个标签页共用一份存储（和真实的 chrome.storage 一样）：每次读写前先从 localStorage 取最新的，
      别的标签页写了之后，通过 storage 事件在这里触发 chrome.storage.onChanged */
+  /* 取到别的标签页写入的新数据时，不管是在 storage 事件里还是在自己读写之前取到的，都触发 onChanged（和真实的 Chrome 一样：
+     别处写入的每一次改动都会通知到这里）。以前只在 storage 事件里比较，如果这个标签页先读写了一次、已经取到了新数据，
+     事件里就比较不出差别，onChanged 就丢了（HB-014 排查 save-close-fast 偶发失败时发现） */
   const reload = () => {
     let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
-    if (s) { for (const k of Object.keys(s)) st[k] = s[k]; reindex(); }
-  };
-  window.addEventListener('storage', (e) => {
-    if (e.key !== KEY) return;
+    if (!s) return;
     const before = { local: st.local, sync: st.sync };
-    reload();
+    for (const k of Object.keys(s)) st[k] = s[k];
+    reindex();
     for (const name of ['local', 'sync']) {
+      if (!before[name] || !st[name]) continue;
       const changes = {};
       for (const k of new Set([...Object.keys(before[name]), ...Object.keys(st[name])])) {
         if (JSON.stringify(before[name][k]) !== JSON.stringify(st[name][k])) changes[k] = { oldValue: before[name][k], newValue: st[name][k] };
       }
       if (Object.keys(changes).length) setTimeout(() => fire('storage', changes, name), 0);
     }
-  });
+  };
+  window.addEventListener('storage', (e) => { if (e.key === KEY) reload(); });
 
   function defaultTree() {
     const L = (id, title, url) => ({ id: String(id), title, url });
@@ -82,8 +87,16 @@
 
   function area(name) {
     let failGet = name === 'local' && SEED.failStartup ? 1 : 0; // SEED.failStartup：启动时第一次读取就出错（模拟没有预料到的启动错误）
+    // SEED.writeDuringBoot：启动时第一次读取之后，马上像别的标签页一样写入这份更新的布局（这时页面还没启动完）
+    let boot = name === 'local' && SEED.writeDuringBoot ? SEED.writeDuringBoot : null;
     const get = (keys) => {
       if (failGet && Array.isArray(keys)) { failGet--; return Promise.reject(new Error('模拟的启动错误')); }
+      if (boot && Array.isArray(keys)) {
+        const L = boot; boot = null;
+        const r = later(deep(Object.fromEntries(keys.filter(k => k in st[name]).map(k => [k, st[name][k]]))));
+        setTimeout(() => { const old = st.local.layout; st.local.layout = deep(L); persist(); fire('storage', { layout: { oldValue: old, newValue: deep(L) } }, 'local'); }, 0);
+        return r;
+      }
       reload();
       const all = st[name];
       if (keys == null) return later(deep(all));

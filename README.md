@@ -10,7 +10,7 @@
 
 ## Features
 
-- **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z.
+- **What-you-see-is-what-you-get editor.** Click the pencil, then drag, add, duplicate or remove modules. Undo and redo with ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y on Windows and Linux). The editor's layer tree works from the keyboard, and the interface meets WCAG AA contrast in light and dark mode.
 - **Clock styles.** Digital, LCD or analog; iPhone-style layouts (date on top, or hours stacked over minutes); system, rounded, serif, condensed and other font stacks with adjustable weight; accent, gradient or glass colors; rolling or flip-card digits.
 - **Right-click menus.** Every module has its own menu: open or copy links, edit or delete a site, switch clock styles, refresh weather or news, clear finished to-dos, plus duplicate, hide, delete (with undo), save as template and export. Each module (or a whole container) can switch back to the browser's menu; the page background uses the browser's menu unless you choose otherwise. Shift + right-click always gives the browser's menu.
 - **Selectable text.** Choose per module, or for the whole page, whether text can be selected.
