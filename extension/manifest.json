@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "Homebase",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
   "icons": {
@@ -24,9 +24,11 @@
     "favicon",
     "storage",
     "unlimitedStorage",
-    "topSites",
-    "history",
     "activeTab"
+  ],
+  "optional_permissions": [
+    "history",
+    "topSites"
   ],
   "chrome_url_overrides": {
     "newtab": "index.html"
@@ -35,9 +37,7 @@
     "https://suggestqueries.google.com/*",
     "https://api.bing.com/*",
     "https://www.baidu.com/*",
-    "https://duckduckgo.com/*",
-    "https://geocoding-api.open-meteo.com/*",
-    "https://api.open-meteo.com/*"
+    "https://duckduckgo.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

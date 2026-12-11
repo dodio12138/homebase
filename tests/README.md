@@ -97,6 +97,11 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `backup-import-bad-parts` | 布局是好的，但背景图是远程地址、头像是 `javascript:`、模板有坏项 | 远程地址和坏模板被存下来，模板列表打不开（v2.2.3） |
 | `backup-import-atomic` | 导入时写入存储失败 | 存储被改了一部分，页面和存储不一致，也没有提示（v2.2.3） |
 | `backup-import-undo` | 导入后点「撤销导入」 | 没有撤销（v2.2.3） |
+| `perm-without-history-topsites` | 没有 history、topSites 权限（HB-006）：全新安装和已有布局 | 正常 |
+| `perm-rss-denied` | 新闻模块请求网站权限时用户拒绝 | 正常 |
+| `perm-grant-optional` | 在搜索模块设置、「最常访问」模块里点「允许」，以及拒绝 | 新功能 |
+
+模拟环境的 `SEED.without: ['history', 'topSites']` 会去掉对应的 API（和真实 Chrome 没授予时一样），`SEED.deny: true` 让权限请求被拒绝。
 
 v2.2.3 之后的规则：
 

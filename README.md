@@ -48,14 +48,15 @@ The zip is written to `dist/homebase-<version>.zip`.
 | Permission | Why |
 | --- | --- |
 | `bookmarks` | Show the bookmark bar, folder modules and bookmark cards |
-| `history` | Recent searches and the "recently visited" list in the search box, and finding favicons from other pages of the same site |
-| `topSites` | The "most visited" shortcut source, and first-run shortcuts |
 | `favicon` | Read site icons from Chrome's local cache |
 | `storage`, `unlimitedStorage` | Save your layout and background image on this computer |
 | `activeTab` | Let the toolbar popup read the current page's title and URL when you click it |
 | Search suggestion hosts | Typing suggestions from the search engine you choose |
-| `open-meteo.com` | Weather module |
+| Optional: `history` | Asked for when you click "Allow" in the search module settings. Shows recently visited pages and searches you made in Chrome, and helps find favicons |
+| Optional: `topSites` | Asked for when you use the "Most visited" shortcut source |
 | Optional: any site (`https://*/*`) | Asked for per site, only when you add an RSS feed to the news module |
+
+The weather module talks to open-meteo.com, which allows cross-origin requests, so it needs no permission. Full details, including what happens when you decline a permission: [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
 
 Everything stays in your browser. See [PRIVACY.md](PRIVACY.md).
 

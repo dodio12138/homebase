@@ -238,7 +238,6 @@ window.HB_EN = {
 "浏览记录": "History",
 "最近访问": "Recently visited",
 "搜索引擎：{0}（点击切换）": "Search engine: {0} (click to switch)",
-"当前环境读不到「最常访问」。": "“Most visited” isn't available in this environment.",
 "书签栏上没有「{0}」文件夹。": "There's no “{0}” folder in the bookmarks bar.",
 "新建它": "Create it",
 "修改网站": "Edit site",
@@ -604,6 +603,12 @@ window.HB_EN = {
 "撤销导入": "Undo import",
 "没有可以撤销的导入": "There's no import to undo",
 "已撤销导入": "Import undone",
+"读取浏览记录": "Read browsing history",
+"显示最近访问的网页和在 Chrome 里搜过的内容，需要你允许读取浏览记录；不允许也能用主页自己记下的搜索历史。": "To show recently visited pages and searches you made in Chrome, allow reading your browsing history. Without it, the start page's own search history still works.",
+"读取最常访问": "Read most visited sites",
+"显示最常访问的网站需要你允许读取。": "Allow access to show your most visited sites.",
+"允许": "Allow",
+"没有获得权限，相关内容不会显示": "Permission not granted. Related content won't be shown.",
 "撤销失败：": "Couldn't undo: ",
 "导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。": "The exported file includes your layout, colors, notes, to-dos, background image, avatar, and templates, and can be imported on another computer. It doesn't include search history or caches. Your settings before an import are kept, so you can undo it."
 };

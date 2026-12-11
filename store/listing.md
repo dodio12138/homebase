@@ -79,17 +79,16 @@ Replaces the new tab page with a customizable start page.
 | `bookmarks` | Show the bookmarks bar, bookmark folders and bookmark cards, and let the user edit a bookmark folder that backs a shortcuts module. |
 | `favicon` | Show site icons for shortcuts and bookmarks from Chrome's own favicon cache. |
 | `storage`, `unlimitedStorage` | Save the layout, notes, to-dos and the background image on this computer; optional sync of the layout through the user's Chrome account. |
-| `topSites` | Fill the shortcuts module with the user's most visited sites on first run and in the "Most visited" mode. |
-| `history` | Offer recent searches from the user's browsing history in the search box. |
 | `activeTab` | The toolbar popup reads the current tab's title and URL so the user can add it to the start page. |
 | Host permissions (Google, Bing, Baidu, DuckDuckGo suggest APIs) | Search suggestions while typing, from the engine the user picked. |
-| Host permissions (open-meteo.com) | Weather module. Only the city name the user entered is sent. |
+| Optional `history` | Requested only when the user clicks "Allow" in the search module settings. Shows recently visited pages and recent searches from the user's browsing history in the search box, and finds site icons from other pages of the same site. Without it, the search box works with its own search history. |
+| Optional `topSites` | Requested only when the user picks the "Most visited" source in a shortcuts module and clicks "Allow". |
 | Optional host permissions (`https://*/*`, `http://*/*`) | Requested at runtime, per site, only when the user adds an RSS feed and clicks "Allow". Used solely to download that feed. |
 
 ## Data usage (privacy practices form)
 
 - Does not collect or transmit personal data. Nothing is sent to the developer.
-- Network requests go only to: the search-suggestion service the user picked, open-meteo.com for weather, and RSS feed URLs the user entered.
+- Network requests go only to: the search-suggestion service the user picked, open-meteo.com for weather (no host permission needed; it allows cross-origin requests), RSS feed URLs the user entered, websites' own favicon files when Chrome has no cached icon (or Google's favicon service if the user picks it), and Google's static image servers for the Google apps menu. Chrome sync goes through the user's own Chrome account.
 - Privacy policy: see `PRIVACY.md` in the repository.
 
 ## Release checklist

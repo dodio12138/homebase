@@ -116,10 +116,19 @@
       { url: 'https://github.com/', title: 'GitHub' }, { url: 'chrome://settings/', title: 'Settings' }]) },
     history: { search: () => later([]) },
     permissions: {
-      contains: (o) => later((o.origins || []).every(x => st.granted.includes(x))),
-      request: (o) => { st.granted.push(...(o.origins || [])); persist(); return later(true); },
+      contains: (o) => later((o.origins || []).every(x => st.granted.includes(x)) && (o.permissions || []).every(p => !!window.chrome[p])),
+      // SEED.deny：用户在权限对话框里点了「拒绝」。授予 history / topSites 后，对应的 API 出现（和真实的 Chrome 一样）
+      request: (o) => {
+        if (SEED.deny) return later(false);
+        st.granted.push(...(o.origins || [])); persist();
+        for (const p of o.permissions || []) if (removed[p]) window.chrome[p] = removed[p];
+        return later(true);
+      },
       remove: () => later(true),
     },
     tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); } },
   };
+  // SEED.without：模拟没有这些权限（比如以后改成可选权限、用户没有授予），对应的 API 不存在
+  const removed = {};
+  for (const k of SEED.without || []) { removed[k] = window.chrome[k]; delete window.chrome[k]; }
 })();

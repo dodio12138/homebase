@@ -253,6 +253,7 @@ const TYPES = {
       { k: 'history', label: i18n('搜索历史'), t: 'toggle' },
       { k: 'histCount', label: i18n('最近搜索条数'), t: 'range', min: 0, max: 15, when: b => b.history },
       { k: 'recentCount', label: i18n('最近访问条数'), t: 'range', min: 0, max: 12, when: b => b.history },
+      { k: '', label: i18n('读取浏览记录'), t: 'perm', perm: 'history', hint: i18n('显示最近访问的网页和在 Chrome 里搜过的内容，需要你允许读取浏览记录；不允许也能用主页自己记下的搜索历史。'), when: b => b.history && !chrome.history },
     ],
   },
   shortcuts: {
@@ -262,6 +263,7 @@ const TYPES = {
       { k: 'source', label: i18n('网站来源'), t: 'seg', opts: [['list', i18n('快捷方式')], ['bookmarks', i18n('书签')], ['top', i18n('最常访问')]] },
       { k: 'folder', label: i18n('书签文件夹'), t: 'folder', when: b => b.source === 'bookmarks' },
       { k: 'sub', label: i18n('含子文件夹'), t: 'toggle', when: b => b.source === 'bookmarks' },
+      { k: '', label: i18n('读取最常访问'), t: 'perm', perm: 'topSites', when: b => b.source === 'top' && !chrome.topSites },
       { k: 'title', label: i18n('标题'), t: 'text', ph: i18n('不填则不显示') },
       { k: 'limit', label: i18n('最多显示'), t: 'range', min: 0, max: 60, unit: i18n('个'), zero: i18n('全部') },
       { k: 'style', label: i18n('图标样式'), t: 'seg', opts: [['card', i18n('方块')], ['circle', i18n('圆形')], ['plain', i18n('无底')]] },
@@ -1261,10 +1263,19 @@ R.search = (b) => {
   return form;
 };
 
+/* 可选权限（history、topSites）：用户点「允许」时才请求。授予后 chrome.history / chrome.topSites 就能用了；
+   万一这个页面里还拿不到，就保存后刷新一次 */
+async function askPerm(p) {
+  const ok = await chrome.permissions?.request({ permissions: [p] }).catch(() => false);
+  if (!ok) { toast(i18n('没有获得权限，相关内容不会显示')); return false; }
+  if (!chrome[p]) { flushSave(); location.reload(); return true; }
+  renderSoon(); renderSide();
+  return true;
+}
 /* 网站图标的三种来源：我的快捷方式（主页自己的列表）、书签文件夹、最常访问 */
 async function linkSource(b) {
   if (b.source === 'top') {
-    if (!chrome.topSites) return { links: [], note: i18n('当前环境读不到「最常访问」。') };
+    if (!chrome.topSites) return { links: [], note: el('span', {}, i18n('显示最常访问的网站需要你允许读取。'), ' ', el('button', { className: 'hb-btn', textContent: i18n('允许读取'), onclick: (e) => { e.preventDefault(); e.stopPropagation(); askPerm('topSites'); } })) };
     const top = await chrome.topSites.get();
     return { links: top.map((t, i) => ({ id: 'T' + i, title: t.title, url: t.url })), readOnly: true };
   }
@@ -2256,6 +2267,11 @@ function field(spec, obj, onChange) {
     case 'anchor':
       ctl = el('div', { className: 'anchor9' }, ['tl', 'tc', 'tr', 'cl', 'cc', 'cr', 'bl', 'bc', 'br'].map(a =>
         el('button', { className: a === v ? 'on' : '', title: { tl: i18n('左上'), tc: i18n('上中'), tr: i18n('右上'), cl: i18n('左中'), cc: i18n('正中'), cr: i18n('右中'), bl: i18n('左下'), bc: i18n('下中'), br: i18n('右下') }[a], onclick: () => set(a) })));
+      break;
+    case 'perm':
+      // 可选权限（HB-006）：没授予时显示「允许」按钮；授予后这一项由 when 隐藏
+      ctl = el('div', { className: 'perm' }, el('button', { className: 'b', textContent: i18n('允许'), onclick: (e) => { e.stopPropagation(); askPerm(spec.perm); } }),
+        spec.hint ? el('small', { className: 'hint', textContent: spec.hint }) : null);
       break;
     case 'textarea':
       ctl = el('textarea', { value: v ?? '', placeholder: spec.ph || '', className: spec.mono ? 'mono' : '', spellcheck: !spec.mono, oninput: (e) => set(e.target.value, true) });

@@ -343,4 +343,92 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'perm-without-history-topsites',
+    desc: '没有 history、topSites 权限（API 不存在）：全新安装和已有布局都能正常打开，搜索框能用，「最常访问」给出说明而不是报错',
+    async run(b, origin) {
+      const fails = [];
+      for (const [label, seed] of [['全新安装', { without: ['history', 'topSites'] }], ['已有布局', { ...typical(), without: ['history', 'topSites'] }]]) {
+        const { page: a, ready } = await openHomebase(b, origin, { seed });
+        try {
+          if (ready == null) { fails.push(`${label}：没有完成渲染`); continue; }
+          const r = await inPage(a, `
+            const inp = document.querySelector('.node[data-type=search] input');
+            inp.focus(); inp.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            inp.value = 'exa'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+            await new Promise(r => setTimeout(r, 400));
+            findRole('main').kids.push(mk('shortcuts', { source: 'top' })); save(); render();
+            await new Promise(r => setTimeout(r, 400));
+            return { search: !!inp, hasChrome: [typeof chrome.history, typeof chrome.topSites], top: document.querySelector('.node[data-type=shortcuts]:last-of-type')?.textContent || '' };`);
+          if (!r.search) fails.push(`${label}：没有搜索框`);
+          if (r.hasChrome.join() !== 'undefined,undefined') fails.push(`${label}：模拟没有生效`);
+          const errs = a.errors.filter(e => !/favicon|404/.test(e));
+          if (errs.length) fails.push(`${label}：页面报错 ${errs.slice(0, 2).join(' | ').slice(0, 160)}`);
+        } finally { await a.close(); }
+      }
+      return fails;
+    },
+  },
+  {
+    name: 'perm-rss-denied',
+    desc: '新闻模块要访问订阅源的网站，用户在权限对话框里拒绝：新闻模块显示「允许读取」按钮，其他模块照常，没有报错',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: { ...typical(), granted: [], deny: true } });
+      try {
+        const fails = [];
+        const before = await inPage(a, `return !!document.querySelector('.node[data-type=rss] .hb-btn')`);
+        if (!before) fails.push('没有授权时，新闻模块没有显示「允许读取」按钮');
+        await inPage(a, `document.querySelector('.node[data-type=rss] .hb-btn')?.click(); await new Promise(r => setTimeout(r, 500));`);
+        const after = await inPage(a, `return { btn: !!document.querySelector('.node[data-type=rss] .hb-btn'), search: !!document.querySelector('.node[data-type=search] input'), granted: __hbMock.granted.length }`);
+        if (!after.btn) fails.push('拒绝后「允许读取」按钮不见了，没法再授权');
+        if (!after.search) fails.push('拒绝后搜索框不见了');
+        if (after.granted) fails.push('拒绝了却记成已授权');
+        if (a.errors.length) fails.push('页面报错：' + a.errors.slice(0, 2).join(' | ').slice(0, 160));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'perm-grant-optional',
+    desc: 'history、topSites 是可选权限：搜索模块设置里、「最常访问」模块里都有「允许」按钮；允许后内容出现、按钮消失；拒绝时按钮还在，没有报错',
+    async run(b, origin) {
+      const fails = [];
+      for (const deny of [false, true]) {
+        const label = deny ? '拒绝' : '允许';
+        const { page: a } = await openHomebase(b, origin, { seed: { ...typical(), without: ['history', 'topSites'], deny } });
+        try {
+          const r = await inPage(a, `
+            const W = (ms) => new Promise(r => setTimeout(r, ms));
+            const out = {};
+            // 「最常访问」模块
+            const sc = mk('shortcuts', { source: 'top' }); findRole('main').kids.push(sc); save(); render(); await W(400);
+            const tile = () => document.querySelectorAll('.node[data-id="' + sc.id + '"] a.tile:not(.add)').length;
+            const btn = document.querySelector('.node[data-id="' + sc.id + '"] .hb-btn');
+            out.topBtn = !!btn; out.tilesBefore = tile();
+            btn?.click(); await W(500);
+            out.tilesAfter = tile(); out.topBtnAfter = !!document.querySelector('.node[data-id="' + sc.id + '"] .hb-btn');
+            // 搜索模块的设置
+            setEditing(true); await W(200);
+            const s = findRole('main').kids.find(k => k.type === 'search') || (() => { let x; walk(root, n => { if (!x && n.type === 'search') x = n; }); return x; })();
+            select(s.id); tab = 'block'; renderSide(); await W(200);
+            const pb = () => document.querySelector('#sideBody .perm button');
+            out.histBtn = !!pb(); pb()?.click(); await W(500);
+            out.histBtnAfter = !!pb(); out.history = typeof chrome.history;
+            setEditing(false);
+            return out;`);
+          if (!r.topBtn) fails.push(`${label}：「最常访问」没有授权时没有「允许读取」按钮`);
+          if (!r.histBtn) fails.push(`${label}：搜索模块设置里没有「允许」按钮`);
+          if (!deny) {
+            if (!(r.tilesAfter > 0) || r.topBtnAfter) fails.push(`允许后「最常访问」没有显示网站（${r.tilesBefore} → ${r.tilesAfter}）`);
+            if (r.histBtnAfter || r.history !== 'object') fails.push('允许读取浏览记录后按钮还在，或 API 还不能用');
+          } else {
+            if (!r.topBtnAfter || !r.histBtnAfter) fails.push('拒绝后「允许」按钮不见了，没法再授权');
+            if (r.history !== 'undefined') fails.push('拒绝了 API 却能用');
+          }
+          if (a.errors.length) fails.push(`${label}：页面报错 ` + a.errors.slice(0, 2).join(' | ').slice(0, 160));
+        } finally { await a.close(); }
+      }
+      return fails;
+    },
+  },
 ];
