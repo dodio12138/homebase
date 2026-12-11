@@ -1145,9 +1145,10 @@ async function fetchSuggest(src, v) {
   const [url, pick] = SUGGEST[src];
   let out = [];
   try {
-    const r = await fetch(url(encodeURIComponent(v)), { credentials: 'omit' });
-    if (r.ok && r.status !== 204) out = (pick(await r.json()) || []).filter(x => typeof x === 'string' && x.trim());
-  } catch (_) {}
+    // 3 秒拿不到就算了；断网、超时这类失败不记下来，网络恢复后同一个词还能联想（HB-013）
+    const t = await HBNet.fetchChecked(url(encodeURIComponent(v)), { as: 'text', timeout: 3000, credentials: 'omit' });
+    if (t) out = (pick(JSON.parse(t)) || []).filter(x => typeof x === 'string' && x.trim());
+  } catch (err) { if (err.kind && err.kind !== 'http' && err.kind !== 'format') return out; }
   if (sugCache.size > 300) sugCache.clear();
   sugCache.set(k, out);
   return out;
@@ -1460,10 +1461,10 @@ async function wxLoad(city) {
   const st = (await chrome.storage.local.get('wxCache')).wxCache || {};
   if (st[key] && Date.now() - st[key].at < WX_TTL) return (wxMem[key] = st[key]);
   try {
-    const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.trim())}&count=10&language=${LANG}&format=json`)).json();
+    const g = await HBNet.fetchChecked(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.trim())}&count=10&language=${LANG}&format=json`);
     const p = (g.results || []).sort((a, b) => (b.population || 0) - (a.population || 0))[0];
     if (!p) throw new Error(i18n('找不到「') + city.trim() + i18n('」，换个写法试试'));
-    const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`)).json();
+    const w = await HBNet.fetchChecked(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`);
     if (!w.current) throw new Error(w.reason || i18n('天气服务没有返回数据'));
     const rec = { at: Date.now(), place: [p.name, p.country].filter(Boolean).join(' · '), w };
     wxMem[key] = rec; st[key] = rec;
@@ -1471,7 +1472,7 @@ async function wxLoad(city) {
     chrome.storage.local.set({ wxCache: st });
     return rec;
   } catch (err) {
-    if (st[key]) return (wxMem[key] = { ...st[key], stale: true });
+    if (st[key]) return (wxMem[key] = { ...st[key], stale: true, err });
     throw err;
   }
 }
@@ -1484,7 +1485,8 @@ function wxView(rec, b) {
       el('span', { className: 'wx-ico', textContent: ic }),
       el('div', {},
         el('div', { className: 'wx-t' }, T(c.temperature_2m), el('small', { textContent: `${T(d.temperature_2m_max[0])} / ${T(d.temperature_2m_min[0])}` })),
-        el('div', { className: 'wx-d', textContent: `${desc} · ${rec.place}${rec.stale ? i18n('（离线，显示上次的数据）') : ''}` }))),
+        el('div', { className: 'wx-d', textContent: `${desc} · ${rec.place}` }))),
+    rec.stale ? staleNote(i18nf('没有更新（{0}），显示的是 {1} 的数据', netMsg(rec.err), new Date(rec.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })), () => { delete wxMem[(b.city || '').trim().toLowerCase()]; renderSoon(); }) : null,
     b.detail ? el('div', { className: 'wx-meta', textContent: i18nf("体感 {0}　湿度 {1}%　风 {2} km/h", T(c.apparent_temperature), c.relative_humidity_2m, Math.round(c.wind_speed_10m)) }) : null,
     b.days ? el('div', { className: 'wx-days' }, d.time.slice(1, 1 + b.days).map((t, i) => el('div', { className: 'wx-day' },
       el('span', { className: 'wd', textContent: new Date(t + 'T12:00').toLocaleDateString(LOCALE, { weekday: 'short' }) }),
@@ -1502,7 +1504,7 @@ R.weather = (b) => {
   clearTimeout(wxTimers[b.id]);
   wxTimers[b.id] = setTimeout(async () => {
     try { const rec = await wxLoad(city); if ((b.city || '').trim() === city) box.replaceChildren(...wxView(rec, b).filter(Boolean)); }
-    catch (err) { box.replaceChildren(el('div', { className: 'empty', textContent: i18n('天气获取失败：') + err.message })); }
+    catch (err) { box.replaceChildren(errBox(i18n('天气获取失败：') + netMsg(err), renderSoon)); }
   }, editing ? 600 : 0);
   return box;
 };
@@ -1750,9 +1752,7 @@ async function rssGet(url) {
   if (c && Date.now() - c.at < RSS_TTL) return c;
   if (!rssLoading[url]) rssLoading[url] = (async () => {
     try {
-      const r = await fetch(url, { cache: 'no-cache' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
+      const doc = new DOMParser().parseFromString(await HBNet.fetchChecked(url, { as: 'text', cache: 'no-cache' }), 'text/xml');
       if (doc.querySelector('parsererror')) throw new Error(i18n('不是 RSS / Atom 格式'));
       const src = (doc.querySelector('channel > title, feed > title')?.textContent || new URL(url).hostname).trim();
       const items = [...doc.querySelectorAll('item, entry')].slice(0, 40).map(it => {
@@ -1766,7 +1766,7 @@ async function rssGet(url) {
       chrome.storage.local.set({ rssCache: rssStore });
       return rec;
     } catch (err) {
-      if (c) return c; // 拿不到新的就先用旧的
+      if (c) return { ...c, stale: true, err }; // 拿不到新的就先用旧的，并说明没有更新
       throw err;
     } finally { delete rssLoading[url]; }
   })();
@@ -1799,10 +1799,15 @@ R.rss = async (b) => {
     const items = rs.filter(r => r.status === 'fulfilled').flatMap(r => r.value.items.map(x => ({ ...x, s: r.value.src })));
     if (feeds.length > 1) items.sort((a, z) => z.d - a.d);
     const err = rs.find(r => r.status === 'rejected')?.reason;
+    const stale = rs.filter(r => r.status === 'fulfilled' && r.value.stale);
     list.replaceChildren(...items.slice(0, b.count).map(x => el('a', { className: 'rss-a', href: x.u },
       el('span', { className: 'rss-t', textContent: x.t }),
       b.meta ? el('small', { textContent: [feeds.length > 1 ? x.s : '', x.d ? ago(x.d) : ''].filter(Boolean).join(' · ') }) : null)));
-    if (!items.length) list.append(el('div', { className: 'empty', textContent: err ? i18n('新闻获取失败：') + (err.message || err) : i18n('没有内容') }));
+    if (!items.length) list.append(err ? errBox(i18n('新闻获取失败：') + netMsg(err), renderSoon) : el('div', { className: 'empty', textContent: i18n('没有内容') }));
+    else if (err || stale.length) {
+      const n = rs.filter(r => r.status === 'rejected').length + stale.length;
+      list.prepend(staleNote(i18nf('{0} 个订阅源没有更新（{1}）', n, netMsg(err || stale[0].value.err)), renderSoon));
+    }
   });
   return box;
 };
@@ -1935,7 +1940,7 @@ async function tabsEl(n) {
   let body = null;
   if (ps[ai]) {
     try { body = await nodeEl(ps[ai], n); }
-    catch (err) { body = el('div', { className: 'node block' }, el('div', { className: 'empty' }, i18nf('模块出错：{0}', err.message))); }
+    catch (err) { body = brokenNode(ps[ai], n, err); }
   }
   if (!ps.length) w.append(el('div', { className: 'box-empty' }, editing ? i18n('分页里还没有页面：在右侧点「添加一页」') : ''));
   else if (n.place === 'bottom') w.append(...[body, bar].filter(Boolean));
@@ -2068,6 +2073,47 @@ function applyLay(w, n, par) {
     }
   }
 }
+/* 按模块隔离（HB-013）：一个模块报错只影响它自己，显示原因和「重试」；
+   一个模块 MOD_SLOW 毫秒还没画完，先放一个占位继续画别的，画完再换上（否则整页都在等它，之后的更新也会卡住） */
+const MOD_SLOW = 3000;
+async function guardRender(n) {
+  const p = Promise.resolve().then(() => R[n.type](n));
+  let timer;
+  const r = await Promise.race([p.then(v => ({ v }), e => ({ e })), new Promise(ok => { timer = setTimeout(() => ok({ slow: true }), MOD_SLOW); })]);
+  clearTimeout(timer);
+  if (r.e) return modError(r.e);
+  if (!r.slow) return r.v;
+  const ph = el('div', { className: 'wx-loading', textContent: i18n('正在加载…') });
+  p.then(v => { if (ph.isConnected && v) ph.replaceWith(v); }, e => { if (ph.isConnected) ph.replaceWith(modError(e)); });
+  return ph;
+}
+function modError(err) {
+  console.error('Homebase: 模块出错', err);
+  return errBox(i18nf('这个模块出错了：{0}', (err && err.message) || String(err)), renderSoon);
+}
+/* 整个节点都画不出来（布局数据有问题）：保留 data-id，编辑时还能选中、删除 */
+function brokenNode(k, par, err) {
+  const w = el('div', { className: 'node block' }, el('div', { className: 'inner' }, modError(err)));
+  w.dataset.id = k.id; w.dataset.type = k.type;
+  if (editing) try { editHooks(w, k, par); } catch (_) {}
+  return w;
+}
+/* 网络错误 → 看得懂的说明（HB-013） */
+function netMsg(err) {
+  switch (err && err.kind) {
+    case 'timeout': return i18n('网络太慢，请求超时了');
+    case 'offline': return i18n('没有连上网络');
+    case 'network': return i18n('连不上服务器');
+    case 'http': return i18nf('服务器出错（{0}）', err.status);
+    case 'format': return i18n('服务器返回的内容看不懂');
+    default: return (err && err.message) || String(err || '');
+  }
+}
+const errBox = (msg, retry) => el('div', { className: 'empty mod-err' }, el('span', { textContent: msg }),
+  el('button', { className: 'hb-btn', textContent: i18n('重试'), onclick: (e) => { e.stopPropagation(); retry(); } }));
+const staleNote = (msg, retry) => el('div', { className: 'stale-note' }, el('span', { textContent: msg }),
+  el('button', { className: 'link', textContent: i18n('重试'), onclick: (e) => { e.stopPropagation(); retry(); } }));
+
 async function nodeEl(n, par) {
   if (n.lay.hide && !editing) return null;
   const T = TYPES[n.type];
@@ -2079,11 +2125,11 @@ async function nodeEl(n, par) {
     if (n.lay.stack) w.classList.add('stack');
     for (const k of n.kids) {
       try { const c = await nodeEl(k, n); if (c) w.append(c); }
-      catch (err) { w.append(el('div', { className: 'node block' }, el('div', { className: 'empty' }, i18nf("模块出错：{0}", err.message)))); }
+      catch (err) { w.append(brokenNode(k, n, err)); }
     }
     if (!n.kids.length) w.append(el('div', { className: 'box-empty' }, n.id === 'root' ? i18n('页面是空的。点右下角「编辑」，在「结构」里添加模块。') : editing ? i18n('空容器：把模块拖进来') : ''));
   } else {
-    const inner = el('div', { className: 'inner' }, await R[n.type](n));
+    const inner = el('div', { className: 'inner' }, await guardRender(n));
     w = el('div', { className: `node block al-${n.align || 'left'}` }, inner);
     w._inner = inner;
   }

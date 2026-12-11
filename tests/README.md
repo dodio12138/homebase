@@ -80,6 +80,8 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 
 同步在 `extension/core/sync.js`（`HBSync`），`unit/sync.test.mjs` 测分块往返、大小计算、配额判断、错误分类（包括 Chrome 158 实际的错误写法）、重试间隔。规则见 [docs/SYNC.md](../docs/SYNC.md)。
 
+网络请求在 `extension/core/net.js`（`HBNet`），`unit/net.test.mjs` 测超时（连接和读取内容）、状态码、格式错误、失败分类。规则见 [docs/RELIABILITY.md](../docs/RELIABILITY.md)。
+
 ## 保存、冲突和备份场景 `lib/scenarios.mjs`（HB-004、HB-005）
 
 这些场景不用样本，直接开一个或几个标签页操作。同一个浏览器上下文里的标签页共用模拟的 `chrome.storage`，一个标签页写入后，其他标签页会收到 `onChanged`，和真实的扩展一样。关标签页用的是 `Target.closeTarget`，会触发 `pagehide`。
@@ -109,6 +111,11 @@ node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 | `safe-auto` | 连续两次启动没完成后自动进入安全模式；正常时计数清零 | 不会自动恢复（v2.2.6） |
 | `safe-boot-error` | 启动时出了意外的错：显示原因和入口，不写存储 | 一片空白（v2.2.6） |
 | `snapshot-restore` | 套用模板、恢复默认、刷新后找回布局和背景图，可以撤销 | 找不回（v2.2.6） |
+| `net-error-retry` | 天气和新闻返回 500（HB-013）：看得懂的说明和「重试」，恢复后重试能显示 | 英文原始错误、没有重试（v2.2.7） |
+| `net-hang` | 服务器一直不回应：超时后显示说明和重试；断网时打的词恢复后还能联想 | 一直「正在获取」，联想不恢复（v2.2.7） |
+| `module-isolation` | 模块报错、一直不结束：其他模块照常，能重试，编辑时能删 | 整页卡住、删不掉（v2.2.7） |
+
+网络模式（`openHomebase(..., { network })`，测试中途可以改 `page.network`）：`online`、`offline`、`error`（500）、`hang`（不回应）、`{ delay: ms }`。
 
 `openHomebase(..., { path: 'index.html?safe' })` 打开安全模式；模拟环境的 `SEED.ls` 预先放页面自己的 localStorage 值，`SEED.failStartup` 让启动时第一次读取出错。
 

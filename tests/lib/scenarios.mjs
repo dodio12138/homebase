@@ -596,4 +596,92 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'net-error-retry',
+    desc: '天气和新闻的服务器返回 500：显示看得懂的说明和「重试」，搜索框照常；网络恢复后点重试能显示内容',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical(), network: 'error' });
+      try {
+        const fails = [];
+        await new Promise(r => setTimeout(r, 1500));
+        const st = await inPage(a, `const q = (t) => document.querySelector('.node[data-type=' + t + ']');
+          return { wx: q('weather')?.textContent || '', rss: q('rss')?.textContent || '', wxBtn: !!q('weather')?.querySelector('button'), rssBtn: !!q('rss')?.querySelector('button'), search: !!document.querySelector('.node[data-type=search] input') }`);
+        for (const [k, t] of [['天气', st.wx], ['新闻', st.rss]]) {
+          if (/Unexpected token|JSON|is not valid|HTTP \d|Failed to fetch/.test(t)) fails.push(`${k}显示了原始的英文错误：${t.slice(0, 60)}`);
+          if (!/500|服务器/.test(t)) fails.push(`${k}没有说明是服务器出错：${t.slice(0, 60)}`);
+        }
+        if (!st.wxBtn) fails.push('天气出错后没有「重试」');
+        if (!st.rssBtn) fails.push('新闻出错后没有「重试」');
+        if (!st.search) fails.push('搜索框不见了');
+        a.network = 'online';
+        await inPage(a, `document.querySelectorAll('.node[data-type=weather] button, .node[data-type=rss] button').forEach(b => b.click()); await new Promise(r => setTimeout(r, 1500));`);
+        const ok = await inPage(a, `return { wx: document.querySelector('.node[data-type=weather]')?.textContent || '', rss: document.querySelectorAll('.node[data-type=rss] .rss-a').length }`);
+        if (!/Testville/.test(ok.wx)) fails.push('网络恢复后点重试，天气还是没有显示');
+        if (!ok.rss) fails.push('网络恢复后点重试，新闻还是没有显示');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'net-hang',
+    desc: '服务器一直不回应：页面照常打开；天气和新闻不会一直「正在获取」，超时后显示说明和「重试」；打字联想不会卡住，网络恢复后能联想',
+    async run(b, origin) {
+      const { page: a, ready } = await openHomebase(b, origin, { seed: typical(), network: 'hang' });
+      try {
+        const fails = [];
+        if (ready == null) { fails.push('服务器不回应时页面没有打开'); return fails; }
+        await new Promise(r => setTimeout(r, 10000));
+        const st = await inPage(a, `const q = (t) => document.querySelector('.node[data-type=' + t + ']');
+          return { wx: q('weather')?.textContent || '', rss: q('rss')?.textContent || '', wxBtn: !!q('weather')?.querySelector('button'), rssBtn: !!q('rss')?.querySelector('button') }`);
+        if (/正在获取/.test(st.wx) || !st.wxBtn) fails.push('10 秒后天气还在「正在获取」，没有超时和重试：' + st.wx.slice(0, 40));
+        if (/正在获取/.test(st.rss) || !st.rssBtn) fails.push('10 秒后新闻还在「正在获取」，没有超时和重试：' + st.rss.slice(0, 40));
+        // 联想：断网时打的词不会被记成「没有联想」；网络恢复后同一个词能联想
+        const typeIt = (w) => inPage(a, `const inp = document.querySelector('.node[data-type=search] input'); inp.focus();
+          inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 100));
+          inp.value = '${w}'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 1200));
+          return document.querySelector('.node[data-type=search]')?.textContent.includes('example 联想')`);
+        a.network = 'offline'; await typeIt('exam');
+        a.network = 'online'; const prev = a.fakes; a.fakes = (u) => /suggestqueries/.test(u) ? { type: 'application/json', body: JSON.stringify(['exam', ['example 联想']]) } : prev(u);
+        const n = await typeIt('exam');
+        if (!n) fails.push('网络恢复后打字联想没有出现');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'module-isolation',
+    desc: '一个模块渲染时报错、或者一直不结束：其他模块照常显示，页面能继续更新；出错的模块显示说明和「重试」，编辑时能选中、删除',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        const r1 = await inPage(a, `window.__orig = R.quote; R.quote = () => { throw new Error('故意的错误'); };
+          render(); await new Promise(r => setTimeout(r, 400));
+          const q = document.querySelector('.node[data-type=quote]');
+          return { has: !!q, text: q?.textContent || '', btn: !!q?.querySelector('button'), others: document.querySelectorAll('.node[data-type=clock], .node[data-type=search]').length }`);
+        if (!r1.has) fails.push('出错的模块没有自己的位置（编辑时选不中、删不掉）');
+        if (!/故意的错误/.test(r1.text) || !r1.btn) fails.push('出错的模块没有显示原因和「重试」');
+        if (r1.others < 2) fails.push('一个模块出错，其他模块没显示');
+        const r2 = await inPage(a, `R.quote = window.__orig; document.querySelector('.node[data-type=quote] button')?.click(); await new Promise(r => setTimeout(r, 400));
+          return document.querySelector('.node[data-type=quote]')?.textContent || ''`);
+        if (/故意的错误/.test(r2) || !r2) fails.push('点重试后模块没有恢复');
+        // 一直不结束的模块
+        const r3 = await inPage(a, `R.quote = () => new Promise(() => {});
+          const old = document.querySelector('#page').firstChild; render(); await new Promise(r => setTimeout(r, 5000));
+          const ok = document.querySelector('#page').firstChild !== old;
+          R.quote = window.__orig; render(); await new Promise(r => setTimeout(r, 4000));
+          return { ok, later: !!document.querySelector('.node[data-type=quote] .quote, .node[data-type=quote] blockquote') || /[一-龥A-Za-z]{4,}/.test(document.querySelector('.node[data-type=quote]')?.textContent || '') }`);
+        if (!r3.ok) fails.push('一个模块一直不结束，页面就不再更新');
+        if (!r3.later) fails.push('卡住的模块恢复后，页面还是不更新');
+        // 编辑时能选中、删除出错的模块
+        const r4 = await inPage(a, `R.quote = () => { throw new Error('x'); }; setEditing(true); await new Promise(r => setTimeout(r, 300));
+          const q = document.querySelector('.node[data-type=quote]'); const id = q?.dataset.id;
+          if (id) { select(id); remove(id); } await new Promise(r => setTimeout(r, 300)); R.quote = window.__orig; setEditing(false);
+          let left = 0; walk(root, n => { if (n.type === 'quote') left++; }); return { id: !!id, left }`);
+        if (!r4.id || r4.left) fails.push('编辑时删不掉出错的模块');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

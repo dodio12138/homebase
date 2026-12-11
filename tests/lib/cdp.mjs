@@ -83,7 +83,8 @@ class Browser {
   }
 }
 
-/* network: 'online'（外部请求用固定假数据回复）| 'offline'（外部请求全部失败）| { delay: ms }（外部请求延迟后再回复） */
+/* network: 'online'（外部请求用固定假数据回复）| 'offline'（外部请求全部失败）| 'error'（返回 500）
+   | 'hang'（服务器一直不回应）| { delay: ms }（外部请求延迟后再回复）。测试中途可以改，之后的请求按新的方式回复 */
 class Page {
   constructor(b, sessionId, targetId, ctx, ownsCtx = true) {
     this.b = b; this.s = sessionId; this.targetId = targetId; this.ctx = ctx; this.ownsCtx = ownsCtx;
@@ -120,6 +121,7 @@ class Page {
     const local = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url) || url.startsWith('data:');
     if (local) return this.send('Fetch.continueRequest', { requestId: id }).catch(() => {});
     this.external.push(url);
+    if (this.network === 'hang') return; // 不回应：请求一直挂着，直到页面自己放弃
     if (this.network === 'offline') return this.send('Fetch.failRequest', { requestId: id, errorReason: 'InternetDisconnected' }).catch(() => {});
     if (this.network?.delay) await sleep(this.network.delay);
     if (this.network === 'error') return this.send('Fetch.fulfillRequest', { requestId: id, responseCode: 500, responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }, { name: 'Access-Control-Allow-Origin', value: '*' }], body: Buffer.from('server error').toString('base64') }).catch(() => {});
