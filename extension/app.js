@@ -441,9 +441,10 @@ const TYPES = {
 function norm(n) {
   const T = TYPES[n?.type]; if (!T) return null;
   const o = { ...clone(T.def), ...n, id: n.id || uid() };
-  o.lay = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}), ...(n.lay || {}) };
-  if (n.type === 'box' && n.lay?.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
-  if (T.container) o.kids = (n.kids || []).map(norm).filter(Boolean); else delete o.kids;
+  const lay = n.lay && typeof n.lay === 'object' && !Array.isArray(n.lay) ? n.lay : {}; // 损坏的数据：lay 不是对象就忽略
+  o.lay = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}), ...lay };
+  if (n.type === 'box' && lay.stack === undefined) o.lay.stack = n.role === 'main'; // v2.0 的容器
+  if (T.container) o.kids = (Array.isArray(n.kids) ? n.kids : []).map(norm).filter(Boolean); else delete o.kids;
   return o;
 }
 const mk = (type, extra = {}, lay = {}) => norm({ type, ...extra, lay: { ...(TYPE_LAY[type] || {}), ...lay } });
@@ -576,8 +577,9 @@ function queueSync() {
   if (page.sync === false || !chrome.storage.sync) return;
   clearTimeout(syncT); syncT = setTimeout(pushSync, 4000);
 }
+let booted = false; // 启动完成前不推送、不接收同步：启动失败时绝不能把默认布局写出去
 async function pushSync() {
-  if (page.sync === false || !chrome.storage.sync) return;
+  if (!booted || page.sync === false || !chrome.storage.sync) return;
   const s = JSON.stringify({ v: 4, page, root }).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const parts = [];
   for (let i = 0; i < s.length; i += SYNC_CHUNK) parts.push(s.slice(i, i + SYNC_CHUNK));
@@ -602,18 +604,20 @@ async function pullSync() {
   } catch (_) { return null; }
 }
 function adoptLayout(L) {
-  const v = toV4(L); if (!v) return false;
+  let v = null;
+  try { v = toV4(L); } catch (err) { console.warn('Homebase: 布局无法读取', err); }
+  if (!v) return false;
   page = v.page; root = v.root;
   if (selId && !locate(selId)) selId = null;
   return true;
 }
 chrome.storage.onChanged?.addListener((ch, area) => {
   const L = ch.layout?.newValue;
-  if (area !== 'local' || !L || !(L.savedAt > savedAt) || editing) return;
+  if (!booted || area !== 'local' || !L || !(L.savedAt > savedAt) || editing) return;
   if (adoptLayout(L)) { savedAt = L.savedAt; lastSnap = snap(); render(); queueSync(); }
 });
 chrome.storage.onChanged?.addListener((ch, area) => {
-  if (area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false || editing) return;
+  if (!booted || area !== 'sync' || !ch.syncMeta?.newValue || page.sync === false || editing) return;
   if (ch.syncMeta.newValue.savedAt <= savedAt) return;
   pullSync().then(L => {
     if (!L || L.savedAt <= savedAt || editing || !adoptLayout(L)) return;
@@ -2735,19 +2739,30 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).t
       chrome.storage.local.set({ layout });
     }
   }
-  if (layout?.page?.sync !== false) {
-    const remote = await pullSync();
-    if (remote && remote.savedAt > (layout?.savedAt || 0)) layout = remote;
-    else if (has(layout) && (!remote || remote.savedAt < (layout.savedAt || 0))) setTimeout(pushSync, 3000);
+  const local = layout;
+  let remote = null, pushLater = false;
+  if (local?.page?.sync !== false) {
+    remote = await pullSync();
+    if (remote && remote.savedAt > (local?.savedAt || 0)) layout = remote;
+    else if (has(local) && (!remote || remote.savedAt < (local.savedAt || 0))) pushLater = true;
   }
   avatarImage = av || '';
   myTpl = Array.isArray(tp) ? tp : [];
-  const fresh = !has(layout) && !cfg;
-  if (has(layout) && adoptLayout(layout)) {
+  const fresh = local == null && !cfg;
+  let adopted = has(layout) && adoptLayout(layout);
+  if (!adopted && layout === remote && has(local)) { layout = local; adopted = adoptLayout(local); } // 同步的版本坏了：退回本地
+  if (!adopted && local != null) {
+    // 本地存的布局读不了：原样备份，显示默认布局；在用户自己改动之前不保存、不同步，不覆盖任何数据
+    const { layoutBroken: old } = await chrome.storage.local.get('layoutBroken');
+    if (JSON.stringify(old?.layout) !== JSON.stringify(local)) chrome.storage.local.set({ layoutBroken: { at: Date.now(), layout: local } });
+    setTimeout(() => toast(i18n('保存的布局无法读取，先显示默认布局；原数据已备份')), 800);
+  }
+  if (adopted) {
+    if (pushLater && layout === local) setTimeout(pushSync, 3000);
     savedAt = layout.savedAt || 0;
     if (!layout.page?.v23) { Object.assign(page, { mode: 'tint', tint: '#199da9', accent: '#199da9', bgType: 'theme', v23: true }); }
     if (!layout.root) setTimeout(save, 0); // 旧格式：迁移后马上存成新格式
-  } else if (cfg) { // 从第一版迁移
+  } else if (cfg && local == null) { // 从第一版迁移
     const kids = [P('clock'), P('search'), P('shortcuts', { source: 'bookmarks', folder: cfg.folder || '' })];
     if (cfg.showFolders !== false) kids.push(P('folders', { exclude: cfg.folder || '' }));
     root = rootBox([headerBox(), mainBox(kids)]);
@@ -2767,6 +2782,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl']).t
   let cur = 'auto'; try { cur = localStorage.getItem('hbLang') || 'auto'; } catch (_) {}
   if ((page.lang || 'auto') !== cur) { try { localStorage.setItem('hbLang', page.lang || 'auto'); } catch (_) {} if (!sessionStorage.hbLangReload) { sessionStorage.hbLangReload = 1; return location.reload(); } }
   await loadIconStore().catch(() => {});
+  booted = true;
   render();
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname); setTimeout(() => setEditing(true), 150); }
 });

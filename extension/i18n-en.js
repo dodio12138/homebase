@@ -588,5 +588,6 @@ window.HB_EN = {
 "背景右击改用浏览器菜单": "Use browser menu on background",
 "可在「页面 › 其他 › 背景右击」里改回": "Change it back in Page › Other › Right-click on background",
 "右击改用浏览器菜单": "Use browser menu here",
-"可在这个模块的「外观 › 右击菜单」里改回": "Change it back in this module's Appearance › Right-click menu"
+"可在这个模块的「外观 › 右击菜单」里改回": "Change it back in this module's Appearance › Right-click menu",
+"保存的布局无法读取，先显示默认布局；原数据已备份": "Your saved layout couldn't be read. Showing the default layout; the original data was backed up."
 };

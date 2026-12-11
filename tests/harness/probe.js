@@ -40,6 +40,7 @@
       lang: window.HB_LANG,
       pageFull: JSON.parse(JSON.stringify(page)),
       storedJson: JSON.stringify(window.__hbMock?.local?.layout ?? null),
+      localKeys: Object.keys(window.__hbMock?.local || {}).sort(),
       page: { mode: page.mode, tint: page.tint, accent: page.accent, bgType: page.bgType, v23: page.v23, sync: page.sync, lang: page.lang },
       rootId: root.id, rootType: root.type, rootRole: root.role,
       treeNodes: nodes.length, maxDepth,

@@ -10,21 +10,15 @@
  },
  "rootId": "root",
  "rootType": "box",
- "treeNodes": 12,
- "maxDepth": 3,
+ "treeNodes": 3,
+ "maxDepth": 1,
  "types": [
-  "apps",
-  "avatar",
-  "bmbar",
   "box",
-  "link",
-  "logo",
-  "search",
-  "shortcuts"
+  "note"
  ],
  "duplicateIds": [],
- "domNodes": 12,
- "hasSearch": true,
+ "domNodes": 3,
+ "hasSearch": false,
  "stored": {
   "v": 4,
   "hasRoot": true,
@@ -33,16 +27,7 @@
  "idsStableAfterReload": true,
  "shape": [
   "0:box",
-  "1:box",
-  "2:bmbar",
-  "2:box",
-  "3:link",
-  "3:link",
-  "3:apps",
-  "3:avatar",
-  "1:box",
-  "2:logo",
-  "2:search",
-  "2:shortcuts"
+  "1:note",
+  "1:box"
  ]
 }

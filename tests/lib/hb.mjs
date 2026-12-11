@@ -24,7 +24,7 @@ export async function openHomebase(browser, origin, { seed = {}, network = 'onli
   const p = reuse || await browser.newPage();
   p.network = network;
   p.fakes = fakeNet;
-  if (!reuse) await p.addInit(`window.__HB_SEED = ${JSON.stringify(seed)};\n${PROBE}`);
+  if (!reuse) await p.addInit(`window.__HB_SEED = JSON.parse(${JSON.stringify(JSON.stringify(seed))});\n${PROBE}`);
   const t0 = Date.now();
   if (reuse) await p.reload(); else await p.goto(`${origin}/ext/index.html`);
   const ready = await p.eval(`__hbWaitReady(${timeout})`, { timeout: timeout + 5000 });

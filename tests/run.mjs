@@ -57,11 +57,13 @@ async function runOne(browser, origin, f) {
     check(r2.ready !== null, '刷新后没有完成渲染');
     check(eq(shape(s.treeJson), shape(s2.treeJson)), '刷新后模块树的结构变了');
     check(s.pageJson === s2.pageJson, '刷新后页面设置变了');
-    if (s.stored) check(s.stored.v === 4 && s.stored.hasRoot, '存储里的布局不是 v4：' + JSON.stringify(s.stored));
+    if (s.stored && !f.expect?.storedUnchanged) check(s.stored.v === 4 && s.stored.hasRoot, '存储里的布局不是 v4：' + JSON.stringify(s.stored));
 
     // 样本自己的期望
     for (const [k, v] of Object.entries(f.expect || {})) {
-      if (k === 'storedContains') check(s.storedJson.includes(v), `存储里的布局应包含「${v}」，实际已经没有了`);
+      if (k === 'storedUnchanged') check(s.storedJson === JSON.stringify(f.seed.local.layout), '存储里的原始布局被改动或覆盖了');
+      else if (k === 'localHas') check(s.localKeys.includes(v), `本地存储里应有 ${v}，实际只有 ${s.localKeys.join(', ')}`);
+      else if (k === 'storedContains') check(s.storedJson.includes(v), `存储里的布局应包含「${v}」，实际已经没有了`);
       else if (k === 'minDepth') check(s.maxDepth >= v, `深度应 ≥ ${v}，实际 ${s.maxDepth}`);
       else if (k === 'noteText') { const t = JSON.parse(s.treeJson); let found = null; (function w(n) { if (!found && n.type === 'note') found = n.text; (n.kids || []).forEach(w); })(t); check(found === v, `便签内容应是「${v}」，实际「${found}」`); }
       else check(eq(get(s, k), v), `${k} 应为 ${JSON.stringify(v)}，实际 ${JSON.stringify(get(s, k))}`);

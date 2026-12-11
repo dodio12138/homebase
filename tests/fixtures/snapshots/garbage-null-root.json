@@ -27,10 +27,10 @@
  "hasSearch": true,
  "stored": {
   "v": 4,
-  "hasRoot": true,
+  "hasRoot": false,
   "hasBlocks": false
  },
- "idsStableAfterReload": true,
+ "idsStableAfterReload": false,
  "shape": [
   "0:box",
   "1:box",

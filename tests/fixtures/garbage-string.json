@@ -1,12 +1,15 @@
 {
  "name": "garbage-string",
- "desc": "无法识别的布局（layout 是字符串）：应退回默认布局、不白屏",
+ "desc": "无法识别的布局（layout 是字符串）：显示默认布局、不白屏，原始数据不被覆盖并有备份",
  "seed": {
   "local": {
    "layout": "oops"
   }
  },
  "expect": {
-  "hasSearch": true
- }
+  "hasSearch": true,
+  "storedUnchanged": true,
+  "localHas": "layoutBroken"
+ },
+ "settle": 1500
 }

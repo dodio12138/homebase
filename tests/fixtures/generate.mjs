@@ -11,6 +11,7 @@ import { openHomebase } from '../lib/hb.mjs';
 const DIR = dirname(fileURLToPath(import.meta.url));
 const SAVED = Date.UTC(2026, 11, 1); // 固定的保存时间
 const out = [];
+const tower = (depth, leaf) => { let n = leaf; for (let i = 0; i < depth; i++) n = { id: 'b' + i, type: 'box', kids: [n] }; return { id: 'root', type: 'box', role: 'root', kids: [n] }; };
 const add = (name, desc, seed, expect = {}, extra = {}) => out.push({ name, desc, seed, expect, ...extra });
 
 /* ---------- 手写样本 ---------- */
@@ -59,14 +60,19 @@ add('malformed-kids-string', '某个容器的 kids 不是数组：用户的其�
   { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'root', type: 'box', role: 'root', kids: [
     { id: 'n1', type: 'note', text: '我的便签' }, { id: 'b1', type: 'box', kids: 'not-an-array' }] } } } },
   { storedContains: '我的便签', noteText: '我的便签' },
-  { settle: 4500, knownIssue: 'HB-003：norm() 遇到非数组 kids 抛错 → 启动中断，显示默认布局；约 3 秒后同步逻辑把默认布局写回本地存储并推送到同步，用户原有布局和内容丢失' });
+  { settle: 4500, fixed: '曾经的数据丢失：norm() 遇到非数组 kids 抛错，约 3 秒后默认布局覆盖本地和同步存储。现在 kids 不是数组按空处理' });
+
+/* 读取时会栈溢出的布局（5000 层）：只要还有读不了的数据，就必须原样保留并备份，不能被默认布局覆盖 */
+add('deep-overflow-5000', '5000 层嵌套（读取时栈溢出）：显示默认布局，原始数据留在存储里并备份，等 4.5 秒也不被覆盖',
+  { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: tower(5000, { id: 'n1', type: 'note', text: '深处的便签' }) } } },
+  { storedUnchanged: true, localHas: 'layoutBroken', hasSearch: true }, { settle: 4500 });
 
 for (const [name, layout, desc] of [
   ['garbage-string', 'oops', 'layout 是字符串'],
   ['garbage-null-root', { v: 4, root: null }, 'root 是 null'],
   ['garbage-blocks', { blocks: 'x' }, 'blocks 不是数组'],
   ['garbage-unknown-root', { v: 4, root: { type: 'nope' } }, 'root 是未知类型'],
-]) add(name, `无法识别的布局（${desc}）：应退回默认布局、不白屏`, { local: { layout } }, { hasSearch: true });
+]) add(name, `无法识别的布局（${desc}）：显示默认布局、不白屏，原始数据不被覆盖并有备份`, { local: { layout } }, { hasSearch: true, storedUnchanged: true, localHas: 'layoutBroken' }, { settle: 1500 });
 
 add('garbage-clock-root', 'root 是时钟（非容器）：记录当前行为', { local: { layout: { v: 4, savedAt: SAVED, page: { v23: true }, root: { id: 'r', type: 'clock' } } } },
   {}, { allow: ['rootType'], risk: 'HB-003：root 不是容器也会被接受' });
@@ -85,6 +91,9 @@ add('sync-newer', '本地和同步都有布局，同步的更新：应采用同�
   { local: { layout: { ...tiny('本地旧版'), savedAt: SAVED } }, sync: syncOf(tiny('同步新版'), SAVED + 60000) }, { noteText: '同步新版' });
 add('sync-older', '同步的版本更旧：应保留本地版本',
   { local: { layout: { ...tiny('本地新版'), savedAt: SAVED + 60000 } }, sync: syncOf(tiny('同步旧版'), SAVED) }, { noteText: '本地新版' });
+add('sync-broken-newer', '同步的版本更新，但读取时栈溢出：应退回本地版本，本地不被覆盖',
+  { local: { layout: { ...tiny('本地好的'), savedAt: SAVED } }, sync: syncOf({ v: 4, page: { v23: true }, root: tower(5000, { id: 'n', type: 'note', text: '同步' }) }, SAVED + 60000) },
+  { noteText: '本地好的', storedContains: '本地好的' }, { settle: 4500 });
 add('sync-corrupt', '同步数据缺分块：应忽略同步，保留本地',
   { local: { layout: { ...tiny('本地'), savedAt: SAVED } }, sync: (() => { const o = syncOf(tiny('同步'), SAVED + 60000); o.syncMeta.n += 1; return o; })() }, { noteText: '本地' });
 
@@ -130,5 +139,6 @@ try {
 } finally { await browser.close(); srv.close(); }
 
 mkdirSync(DIR, { recursive: true });
-for (const f of out) writeFileSync(join(DIR, f.name + '.json'), JSON.stringify(f, null, 1) + '\n');
+const pretty = (f) => { try { return JSON.stringify(f, null, 1); } catch (_) { return JSON.stringify(f); } }; // 太深的样本缩进时会栈溢出，就不缩进
+for (const f of out) writeFileSync(join(DIR, f.name + '.json'), pretty(f) + '\n');
 console.log(`写入 ${out.length} 个样本：${out.map(f => f.name).join(', ')}`);
