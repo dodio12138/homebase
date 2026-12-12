@@ -21,6 +21,7 @@
 - **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type and your own recent searches. If you allow Homebase to read your history, the drop-down also shows pages you visited and searches you made in Chrome; hiding an entry never deletes your Chrome history.
 - **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
 - **Themes and recipes.** Seven built-in themes (Default, Classic, Night, Paper, Frosted glass, Swiss grid, Terminal) with live-accurate previews change colors, font, corners and background without touching your modules or content. Recipes combine a theme with a layout template. One undo switches back. Save your own look to My themes, export it as a file, or import a theme file and preview it on the whole page before applying.
+- **Structure tree.** Search modules by name, collapse containers, and lock modules so they can't be dragged or deleted by accident (separate from hiding). Click a row to scroll the page to that module.
 - **Simple by default.** The editor shows only the common properties (content, size, alignment, spacing, colors); everything else sits under a collapsed "Advanced settings" that says how many of them you've changed.
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
@@ -102,6 +103,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 搜索框可以切换搜索引擎，有打字联想和你在主页上的最近搜索；允许读取浏览记录后，下拉里还会显示访问过的网页和在 Chrome 里搜过的内容（删除只是隐藏，不会动你的浏览记录）。
 - 完整的书签栏和下拉菜单，放不下的收进「»」。
 - 7 个内置主题（默认、经典、夜间、纸张、毛玻璃、瑞士网格、终端），带和实际一致的预览图：一键换配色、字体、圆角和背景，模块和内容不变。主页配方 = 主题 + 布局模板。都可以一次撤销。可以把当前外观存成「我的主题」、导出成文件；导入的主题文件先整页预览，再决定应用还是取消。
+- 结构树：按名字搜索模块、折叠容器、锁定模块防止误拖误删（和隐藏是两个开关）；点一行，页面滚到那个模块。
 - 配色、背景、每个部件的颜色都能改。
 - 编辑器默认只显示常用属性（内容、尺寸、对齐、间距、颜色），其余收在「高级设置」里，并提示改过几项。
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。

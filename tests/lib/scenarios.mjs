@@ -1356,4 +1356,250 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'tree-lock',
+    desc: '锁定（HB-019）：锁定的模块和锁定容器里的模块在结构树和画布上都不能拖，删除键、上移下移、包进容器、拆开、往里加都被挡住并说明原因（提示里能直接解锁）；放不进锁定的容器（没有落点提示），放进别的容器照常；设置和内容照常能改；锁定和隐藏互不影响；能撤销；没锁的模块配置里不多字段；刷新后还在',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      try {
+        const r = await inPage(a, `
+          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const row = (id) => document.querySelector('#sideBody .tr[data-id="' + id + '"]');
+          const nodeEl = (id) => document.querySelector('.node[data-id="' + id + '"]');
+          const tool = (id, sel) => !!nodeEl(id)?.querySelector(':scope > .tools ' + sel);
+          const parentOf = (id) => locate(id)?.p?.id;
+          const tdrag = (src, dst, k) => {
+            const d = new DataTransfer(), st = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: d });
+            row(src).dispatchEvent(st);
+            const rc = row(dst).getBoundingClientRect(), at = { bubbles: true, cancelable: true, dataTransfer: d, clientX: rc.left + 10, clientY: rc.top + rc.height * k };
+            const ov = new DragEvent('dragover', at); row(dst).dispatchEvent(ov);
+            const cls = row(dst).className;
+            row(dst).dispatchEvent(new DragEvent('drop', at)); row(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+            return { started: !st.defaultPrevented, over: ov.defaultPrevented, mark: /dz-/.test(cls) };
+          };
+          const cdrag = (src, dst) => {
+            const d = new DataTransfer(); nodeEl(src).dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: d }));
+            const t = nodeEl(dst), rc = t.getBoundingClientRect();
+            const ov = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: d, clientX: rc.left + rc.width / 2, clientY: rc.top + rc.height / 2 });
+            t.dispatchEvent(ov); const mark = /dz-/.test(t.className);
+            nodeEl(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true })); clearDrop();
+            return { over: ov.defaultPrevented, mark };
+          };
+          const o = {};
+          setEditing(true); selId = null; tab = 'block'; renderSide(); await sleep(300);
+          // 1. 在结构树上锁定
+          row('note-12').querySelector('.lkb').click(); await sleep(150);
+          o.locked = locate('note-12').n.lay.lock === true;
+          o.pressed = row('note-12').querySelector('.lkb').getAttribute('aria-pressed');
+          o.rowDraggable = row('note-12').draggable;
+          o.canvas = { handle: tool('note-12', '.handle'), del: tool('note-12', '.danger'), badge: tool('note-12', '.lkb') };
+          // 2. 删除键、上移、包进容器、树上拖动
+          const order0 = JSON.stringify(findRole('main').kids.map(k => k.id));
+          select('note-12'); await sleep(80); document.activeElement?.blur();
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); await sleep(50);
+          o.delToast = H.toast(); o.delUnlockBtn = !!document.querySelector('.toast button');
+          o.stillThere = !!locate('note-12');
+          o.selhead = { pressed: document.querySelector('#sideBody .selhead .mini[aria-pressed="true"]') != null, hint: document.querySelector('#sideBody .lockhint')?.textContent || '' };
+          moveBy('note-12', -1); moveBy('note-12', 1); wrapInBox('note-12'); await sleep(50);
+          o.orderSame = JSON.stringify(findRole('main').kids.map(k => k.id)) === order0;
+          o.treeDragLocked = tdrag('note-12', 'todo-13', 0.9);
+          o.canvasDragLocked = (() => { const d = new DataTransfer(); nodeEl('note-12').dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: d })); const ok = drag?.id === 'note-12'; nodeEl('note-12').dispatchEvent(new DragEvent('dragend', { bubbles: true })); return ok; })();
+          o.orderSame2 = JSON.stringify(findRole('main').kids.map(k => k.id)) === order0;
+          // 3. 设置和内容照常能改
+          H.type('锁定后照常能写'); await sleep(50); o.text = locate('note-12').n.text;
+          // 4. 锁定和隐藏互不影响
+          row('note-12').querySelector('.eye').click(); await sleep(100);
+          o.hideThenLock = [locate('note-12').n.lay.hide, locate('note-12').n.lay.lock];
+          setEditing(false); await sleep(300); o.hiddenOutside = !nodeEl('note-12');
+          setEditing(true); tab = 'block'; renderSide(); await sleep(300);
+          row('note-12').querySelector('.lkb').click(); await sleep(100);
+          o.unlockKeepsHide = [locate('note-12').n.lay.hide, 'lock' in locate('note-12').n.lay];
+          o.hiddenDraggable = row('note-12').draggable && tool('note-12', '.handle');
+          row('note-12').querySelector('.eye').click(); await sleep(100);
+          // 5. 锁定的容器：里面的模块一起锁定
+          setLock('box-1', true); await sleep(150);
+          o.kids = { lkIn: row('box-3').classList.contains('lk-in'), drag3: row('box-3').draggable, drag4: row('link-4').draggable, handle4: tool('link-4', '.handle'), handleNote: tool('note-12', '.handle') };
+          o.dropIn = tdrag('note-12', 'box-1', 0.5);
+          o.dropBeside = tdrag('note-12', 'link-4', 0.1);
+          o.afterRefused = parentOf('note-12');
+          o.dragOut = tdrag('link-4', 'note-12', 0.1);
+          o.canvasIn = cdrag('note-12', 'box-1');
+          o.canvasOk = cdrag('note-12', 'box-8');
+          o.dropOk = tdrag('note-12', 'todo-13', 0.9);
+          o.afterOk = [parentOf('note-12'), locate('note-12').i - locate('todo-13').i];
+          const k1 = locate('box-1').n.kids.length, k3 = locate('box-3').n.kids.length;
+          select('box-1'); addNode('note'); await sleep(50);
+          dup('link-4'); unwrap('box-3'); remove('link-5'); await sleep(50);
+          o.headerSame = locate('box-1').n.kids.length === k1 && locate('box-3').n.kids.length === k3 && !!locate('link-5') && parentOf('box-3') === 'box-1';
+          setLock('clock-9', true); remove('box-8'); await sleep(50);
+          o.mainKept = !!locate('box-8'); o.mainToast = H.toast();
+          setLock('clock-9', false);
+          remove('box-3'); await sleep(50); o.box3Toast = H.toast();
+          document.querySelector('.toast button')?.click(); await sleep(100);
+          o.unlockedByToast = !HBTree.isLocked(locate('box-1').n);
+          // 6. 能撤销；没锁的模块不多字段
+          flushSave(); o.noLockStored = !H.stored().includes('"lock"');
+          setLock('note-12', true); flushSave(); o.oneLockStored = (H.stored().match(/"lock"/g) || []).length;
+          undo(); await sleep(100); o.undone = !HBTree.isLocked(locate('note-12').n);
+          redo(); await sleep(100); flushSave();
+          o.low = __hbA11y.lowContrast(document.querySelector('#side'));
+          o.unnamed = __hbA11y.unnamed(document.querySelector('#side'));
+          return o;`);
+        const want = (ok, msg) => { if (!ok) fails.push(msg); };
+        want(r.locked && r.pressed === 'true', '点结构树上的锁没有锁定（或 aria-pressed 不对）');
+        want(r.rowDraggable === false, '锁定的行还能拖');
+        want(!r.canvas.handle && !r.canvas.del && r.canvas.badge, `画布上锁定的模块还有拖动手柄或删除按钮：${JSON.stringify(r.canvas)}`);
+        want(r.stillThere && r.delToast.includes('已锁定') && r.delUnlockBtn, `删除键删掉了锁定的模块，或者没有说明：「${r.delToast}」`);
+        want(r.selhead.pressed && r.selhead.hint.includes('已锁定'), '属性面板没有显示锁定状态');
+        want(r.orderSame && r.orderSame2, '上移、下移、包进容器或拖动改变了锁定模块的位置');
+        want(!r.treeDragLocked.started, '结构树上锁定的行能开始拖动');
+        want(!r.canvasDragLocked, '画布上锁定的模块能开始拖动');
+        want(r.text === '锁定后照常能写', '锁定后模块内容不能改');
+        want(r.hideThenLock[0] === true && r.hideThenLock[1] === true && r.hiddenOutside, '隐藏锁定的模块时锁定被改了，或退出编辑后还显示');
+        want(r.unlockKeepsHide[0] === true && r.unlockKeepsHide[1] === false, `解锁时改了隐藏，或留下了 lock 字段：${JSON.stringify(r.unlockKeepsHide)}`);
+        want(r.hiddenDraggable, '隐藏（没锁定）的模块不能拖了');
+        want(r.kids.lkIn && !r.kids.drag3 && !r.kids.drag4 && !r.kids.handle4 && r.kids.handleNote, `锁定容器里的模块还能拖：${JSON.stringify(r.kids)}`);
+        want(!r.dropIn.over && !r.dropIn.mark && !r.dropBeside.over && !r.dropBeside.mark, '结构树上能放进锁定的容器（显示了落点）');
+        want(r.afterRefused === 'box-8', `被拒绝的放置还是移动了模块（现在在 ${r.afterRefused}）`);
+        want(!r.dragOut.started, '能从锁定的容器里拖出模块');
+        want(!r.canvasIn.over && !r.canvasIn.mark, '画布上能放进锁定的容器');
+        want(r.canvasOk.over && r.dropOk.over && r.afterOk[0] === 'box-8' && r.afterOk[1] === 1, `没锁的容器反而放不进了：${JSON.stringify([r.canvasOk, r.dropOk, r.afterOk])}`);
+        want(r.headerSame, '往锁定的容器里加模块、复制、拆开或删除时改了它');
+        want(r.mainKept && r.mainToast.includes('已锁定'), '删除外层容器时连锁定的模块一起删了');
+        want(r.box3Toast.includes('已锁定') && r.unlockedByToast, '提示里的「解锁」没有解锁');
+        want(r.noLockStored, '没有锁定的模块时，保存的配置里还有 lock 字段');
+        want(r.oneLockStored === 1, `锁定一个模块后配置里有 ${r.oneLockStored} 个 lock 字段`);
+        want(r.undone, '锁定不能撤销');
+        if (r.low.length) fails.push('侧栏文字对比度不够：' + r.low.slice(0, 3).join('、'));
+        if (r.unnamed.length) fails.push('侧栏有没名字的按钮：' + r.unnamed.slice(0, 3).join('、'));
+        await new Promise(res => setTimeout(res, 400));
+        await openHomebase(b, origin, { page: a });
+        const after = await inPage(a, `setEditing(true); tab = 'block'; renderSide(); await new Promise(r => setTimeout(r, 300));
+          return { lock: HBTree.isLocked(locate('note-12').n), row: document.querySelector('#sideBody .tr[data-id="note-12"]')?.classList.contains('lk') }`);
+        want(after.lock && after.row, '刷新后锁定丢了');
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'tree-search-fold',
+    desc: '结构树（HB-019）：按名称、类型搜索，只显示命中的行和它的外层（搜索时不管折叠），高亮、计数、没有结果有说明；回车选中第一个并把画布滚到它（在别的分页里也能切过去）；Esc 只清空搜索不退出编辑；折叠只记在这台电脑上、不改配置、刷新后还在；在画布上选中折叠容器里的模块会展开；方向键、Home / End 能浏览和折叠',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const key = async (k) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: { Escape: 27, Enter: 13, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35 }[k] || 0 }); };
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      try {
+        await a.front();
+        const P = `const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const row = (id) => document.querySelector('#sideBody .tr[data-id="' + id + '"]');
+          const inp = () => document.querySelector('#sideBody .tsearch');
+          const typeQ = async (v) => { const i = inp(); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await sleep(50); };
+          const vis = () => [...document.querySelectorAll('#sideBody .tree .tr')].filter(r => r.getClientRects().length).map(r => r.dataset.id);
+          const cnt = () => document.querySelector('#sideBody .tcount')?.textContent || '';`;
+        const s1 = await inPage(a, `${P}
+          setEditing(true); selId = null; tab = 'block'; renderSide(); await sleep(300);
+          flushSave(); const body = () => { const l = __hbMock.local.layout; return JSON.stringify({ page: l.page, root: l.root }); }; const stored0 = body();
+          setFold('box-8', true); await sleep(50);
+          const o = { label: inp()?.getAttribute('aria-label') || inp()?.ariaLabel || '', foldedHides: !vis().includes('note-12') };
+          await typeQ('便签');
+          const exp = []; walk(root, n => { if ((nodeName(n) + ' ' + TYPES[n.type].name).includes('便签')) exp.push(n.id); });
+          const hits = [...document.querySelectorAll('#sideBody .tr.hit')].map(r => r.dataset.id);
+          const shouldSee = new Set(); exp.forEach(id => HBTree.pathTo(root, id).forEach(n => shouldSee.add(n.id)));
+          o.exp = exp.sort(); o.hits = hits.sort(); o.vis = vis().sort(); o.shouldSee = [...shouldSee].sort();
+          o.mark = !!row('note-12')?.querySelector('.nm mark'); o.cnt = cnt();
+          o.low = __hbA11y.lowContrast(document.querySelector('#side'));
+          await typeQ('没有这个模块zzz'); o.none = { cnt: cnt(), vis: vis().length };
+          await typeQ(''); o.cleared = { vis: vis().includes('note-12'), cnt: cnt() };
+          flushSave(); /* 先把还在等的保存写下去再比；savedAt 每次写都会变，不比它 */ o.storedSame = body() === stored0; o.ls = localStorage.getItem('hbTreeFold') || '';
+          // 每个内置主题下：选中的行、隐藏的行、隐藏容器里的行、搜索时变淡的外层行，文字对比度都够
+          o.themeLow = [];
+          const saved = JSON.stringify({ page, root });
+          locate('todo-13').n.lay.hide = true; locate('box-3').n.lay.hide = true; setFold('box-8', false);
+          for (const t of HBTheme.BUILTIN) {
+            const settle = () => document.getAnimations().forEach(x => { try { x.finish(); } catch (_) {} }); // 侧栏淡入动画会改透明度，量之前先让它走完
+            // lowContrast 跳过 .hid（被隐藏的模块），结构树上隐藏的行单独量
+            const hidRows = () => ['todo-13', 'box-3', 'link-5'].map(id => row(id)?.querySelector('.nm')).filter(e => e && e.getClientRects().length)
+              .map(e => [e, __hbA11y.contrast(e)]).filter(([, c]) => c != null && c < 4.5).map(([e, c]) => e.textContent + ' ' + c.toFixed(2));
+            const measure = () => { settle(); return [...__hbA11y.lowContrast(document.querySelector('#side')), ...hidRows()]; };
+            applyTheme(t); await sleep(250); select('link-4'); await sleep(100); await typeQ('便签');
+            const low = measure();
+            await typeQ('待办'); low.push(...measure());
+            await typeQ(''); low.push(...measure());
+            if (low.length) o.themeLow.push(t.id + '：' + [...new Set(low)].slice(0, 3).join('、'));
+          }
+          o.rowsChecked = ['link-4', 'todo-13', 'box-3', 'link-5'].map(id => row(id)?.className || '').join(' | ');
+          ({ page, root } = JSON.parse(saved)); selId = null; save(); render(); setFold('box-8', true); await sleep(200);
+          return o;`);
+        want(s1.label, '搜索框没有可读的名字');
+        want(s1.foldedHides, '折叠后里面的模块还显示');
+        want(s1.exp.length >= 2 && JSON.stringify(s1.hits) === JSON.stringify(s1.exp), `搜索「便签」命中 ${s1.hits.join(',')}，应为 ${s1.exp.join(',')}`);
+        want(JSON.stringify(s1.vis) === JSON.stringify(s1.shouldSee), `搜索时显示的行不对：${s1.vis.join(',')}，应为 ${s1.shouldSee.join(',')}（搜索时要忽略折叠）`);
+        want(s1.mark && s1.cnt.includes(String(s1.exp.length)), `没有高亮或计数不对：「${s1.cnt}」`);
+        want(s1.none.cnt.includes('没有匹配') && s1.none.vis === 0, `没有结果时：${JSON.stringify(s1.none)}`);
+        want(!s1.cleared.vis && s1.cleared.cnt === '', '清空搜索后没有回到折叠状态');
+        want(s1.storedSame, '折叠或搜索改了保存的配置');
+        want(s1.ls.includes('box-8'), '折叠状态没有记在本机');
+        if (s1.low.length) fails.push('搜索时侧栏对比度不够：' + s1.low.slice(0, 3).join('、'));
+        if (s1.themeLow.length) fails.push('结构树对比度不够：' + s1.themeLow.join('；'));
+        if (!/on/.test(s1.rowsChecked) || !/hid-in/.test(s1.rowsChecked) || !/\bhid\b/.test(s1.rowsChecked)) fails.push('对比度检查没有覆盖到选中 / 隐藏的行：' + s1.rowsChecked);
+
+        // 刷新后还折叠着；在画布上选中里面的模块会展开
+        await openHomebase(b, origin, { page: a }); await a.front();
+        const s2 = await inPage(a, `${P}
+          setEditing(true); selId = null; tab = 'block'; renderSide(); await sleep(300);
+          const o = { folded: !vis().includes('note-12') && row('box-8').getAttribute('aria-expanded') === 'false' };
+          select('note-12'); await sleep(200);
+          const rc = row('note-12')?.getBoundingClientRect(), sb = document.querySelector('#sideBody').getBoundingClientRect();
+          o.unfolded = vis().includes('note-12') && !(localStorage.getItem('hbTreeFold') || '').includes('box-8');
+          o.inView = !!rc && rc.top >= sb.top - 1 && rc.bottom <= sb.bottom + 1;
+          // 回车定位：分页第二页里的便签，在页面下方
+          locate('note-29').n.name = '深处的便签'; commit(); selId = null; renderSide(); await sleep(300);
+          window.scrollTo(0, 0); await sleep(100);
+          o.belowFold = (document.querySelector('.node[data-id="tabs-25"]')?.getBoundingClientRect().top || 0) > innerHeight;
+          await typeQ('深处'); inp().focus();
+          return o;`);
+        want(s2.folded, '刷新后折叠状态丢了');
+        want(s2.unfolded && s2.inView, `在画布上选中折叠容器里的模块，结构里没有展开或看不到：${JSON.stringify(s2)}`);
+        if (!s2.belowFold) fails.push('测试前提不成立：分页模块不在首屏以下');
+        await key('Enter');
+        await new Promise(res => setTimeout(res, 300));
+        const s3 = await inPage(a, `${P}
+          const t = document.querySelector('.node[data-id="note-29"]'), rc = t?.getBoundingClientRect();
+          const o = { sel: selId, flash: !!t?.classList.contains('flash'), visible: !!rc && rc.height > 0 && rc.top >= 0 && rc.bottom <= innerHeight, focus: document.activeElement === inp(), q: inp()?.value };
+          await sleep(900); const rc2 = document.querySelector('.node[data-id="note-29"]')?.getBoundingClientRect();
+          o.visibleLater = !!rc2 && rc2.height > 0 && rc2.top >= 0 && rc2.bottom <= innerHeight;
+          return o;`);
+        want(s3.sel === 'note-29', `回车没有选中第一个结果（选中了 ${s3.sel}）`);
+        want(s3.visibleLater, '回车后画布没有滚到这个模块（或没切到它所在的分页）');
+        want(s3.flash, '定位后模块没有闪一下提示位置');
+        want(s3.focus && s3.q === '深处', '回车后焦点或搜索词丢了');
+        await key('Escape');
+        const s4 = await inPage(a, `${P} return { q: inp()?.value, editing, vis: vis().length }`);
+        want(s4.q === '' && s4.editing, `Esc 应该只清空搜索：${JSON.stringify(s4)}`);
+
+        // 方向键
+        await inPage(a, `document.querySelector('#sideBody .tr[data-id="root"]').focus()`);
+        const seq = [];
+        const focusId = () => inPage(a, `return document.activeElement?.dataset?.id || ''`);
+        await key('ArrowDown'); seq.push(await focusId());
+        await key('ArrowLeft'); seq.push(await inPage(a, `return document.querySelector('#sideBody .tr[data-id="box-1"]').getAttribute('aria-expanded') + ':' + (document.activeElement?.dataset?.id || '')`));
+        await key('ArrowRight'); seq.push(await inPage(a, `return document.querySelector('#sideBody .tr[data-id="box-1"]').getAttribute('aria-expanded')`));
+        await key('ArrowRight'); seq.push(await focusId());
+        await key('ArrowLeft'); seq.push(await focusId());
+        await key('End'); seq.push(await focusId());
+        await key('Home'); seq.push(await focusId());
+        await key('ArrowUp'); seq.push(await focusId());
+        const lastVis = await inPage(a, `${P} const v = vis(); return v[v.length - 1]`);
+        const wantSeq = ['box-1', 'false:box-1', 'true', 'bmbar-2', 'box-1', lastVis, 'root', 'root'];
+        want(JSON.stringify(seq) === JSON.stringify(wantSeq), `方向键：${seq.join(' → ')}，应为 ${wantSeq.join(' → ')}`);
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

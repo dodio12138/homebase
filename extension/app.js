@@ -140,6 +140,8 @@ const ICONS = {
   bookmark: '<path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/>',
   chevl: '<path d="m15 6-6 6 6 6"/>',
   chevr: '<path d="m9 6 6 6-6 6"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
   calmod: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.2" fill="currentColor" stroke="none"/>',
   rssmod: '<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.6" fill="currentColor" stroke="none"/>',
   quotemod: '<path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12v1a5 5 0 0 1-5 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12v1a5 5 0 0 1-5 5"/>',
@@ -151,7 +153,10 @@ const ICONS = {
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
 };
 const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
-const icoEl = (n, cls = '') => el('span', { className: cls, innerHTML: ico(n) });
+/* 同一个图标只解析一次，之后复制节点：结构树每行有好几个图标，100 个模块时重画侧栏明显变快（HB-019） */
+const ICO_TPL = new Map();
+function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
+const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
 const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
@@ -2022,6 +2027,7 @@ async function render() {
   if (rendering) { again = true; return; }
   rendering = true;
   applyPage();
+  lockSet = editing ? lockedIds() : new Set();
   let top;
   try { top = await nodeEl(root, null); }
   catch (err) { top = el('div', { className: 'empty' }, i18nf("页面出错：{0}", err.message)); }
@@ -2176,20 +2182,27 @@ function editHooks(w, n, par) {
   if (selId === n.id) w.classList.add('sel');
   w.addEventListener('click', (e) => { if (!editing) return; e.stopPropagation(); if (e.target.closest('.tools')) return; select(n.id); });
   if (n.id === 'root') return;
-  const L = n.lay, free = L.pos === 'abs' || L.pos === 'fixed';
-  const handle = el('button', { className: 'handle', innerHTML: ico(free ? 'move' : 'grip'), title: free ? i18n('按住拖动，改变位置') : i18n('按住拖动，换位置或放进别的容器') });
-  handle.addEventListener('mousedown', (e) => {
-    if (free) { e.preventDefault(); e.stopPropagation(); return freeMove(e, n, w); }
-    w.draggable = true;
-  });
-  handle.addEventListener('mouseup', () => { w.draggable = false; });
+  const L = n.lay, free = L.pos === 'abs' || L.pos === 'fixed', locked = lockSet.has(n.id);
+  let handle;
+  if (locked) { // 锁定：没有拖动手柄和删除按钮（HB-019）
+    handle = el('span', { className: 'lkb', innerHTML: ico('lock'), title: i18n('已锁定，在结构里解锁') });
+    w.classList.add('locked');
+  } else {
+    handle = el('button', { className: 'handle', innerHTML: ico(free ? 'move' : 'grip'), title: free ? i18n('按住拖动，改变位置') : i18n('按住拖动，换位置或放进别的容器') });
+    handle.addEventListener('mousedown', (e) => {
+      if (free) { e.preventDefault(); e.stopPropagation(); return freeMove(e, n, w); }
+      w.draggable = true;
+    });
+    handle.addEventListener('mouseup', () => { w.draggable = false; });
+  }
   w.append(el('div', { className: 'tools' },
     el('span', { className: 'label', textContent: nodeName(n) }), handle,
     par && par.id !== 'root' ? el('button', { innerHTML: ico('up'), title: i18n('选中外层容器'), onclick: (e) => { e.stopPropagation(); select(par.id); } }) : null,
     el('button', { innerHTML: ico('copy'), title: i18n('复制'), onclick: (e) => { e.stopPropagation(); dup(n.id); } }),
-    el('button', { className: 'danger', innerHTML: ico('trash'), title: i18n('删除'), onclick: (e) => { e.stopPropagation(); remove(n.id); } })));
+    locked ? null : el('button', { className: 'danger', innerHTML: ico('trash'), title: i18n('删除'), onclick: (e) => { e.stopPropagation(); remove(n.id); } })));
   w.addEventListener('dragstart', (e) => {
     if (drag?.kind === 'tile' || e.target !== w) return;
+    if (locked) { e.preventDefault(); return; } // 锁定的模块不能拖（HB-019）
     e.stopPropagation();
     drag = { kind: 'node', id: n.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
     setTimeout(() => w.classList.add('dragging'), 0);
@@ -2233,8 +2246,10 @@ $('#page').addEventListener('dragover', (e) => {
   const tn = locate(t.dataset.id)?.n;
   const S = locate(drag.id)?.n;
   if (!tn || !S || contains(S, tn.id)) { clearDrop(); return; }
+  const z = dropZone(t, tn, e);
+  if (HBTree.moveBlocker(root, drag.id, tn.id, z.zone, peekTab)) { clearDrop(); return; } // 锁定的容器不接收（HB-019）
   e.preventDefault();
-  showDrop(t, dropZone(t, tn, e));
+  showDrop(t, z);
 });
 $('#page').addEventListener('drop', (e) => {
   if (drag?.kind !== 'node') return;
@@ -2248,20 +2263,69 @@ $('#page').addEventListener('drop', (e) => {
 const commit = () => { save(); render(); renderSide(); };
 function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
 function markSel() { $$('.node.sel').forEach(x => x.classList.remove('sel')); if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t); }
-function select(id) { if (selId !== id) setTimeout(swapSide, 0); selId = id; tab = 'block'; if (revealInTabs(id)) render(); else markSel(); renderSide(); }
-function dup(id) { const c = HBTree.dupNode(root, id); if (!c) return; selId = c.id; commit(); }
-function remove(id) { if (!HBTree.removeNode(root, id)) return; if (selId && !locate(selId)) selId = null; commit(); }
-function moveBy(id, d) { if (HBTree.moveBy(root, id, d)) commit(); }
-function moveNode(id, tid, zone) { if (!HBTree.moveNode(root, id, tid, zone, { intoTabs: tabTarget })) return; selId = id; commit(); }
+function select(id) {
+  const moved = selId !== id;
+  if (moved) { setTimeout(swapSide, 0); unfoldTo(id); }
+  selId = id; tab = 'block'; if (revealInTabs(id)) render(); else markSel(); renderSide();
+  if (moved) $('#sideBody .tree .tr.on')?.scrollIntoView({ block: 'nearest' }); // 在画布上选中时，结构里也能看到它（HB-019）
+}
+/* 在结构里选中后，把画布滚到这个模块并闪一下（HB-019）。分页切换要等重画完 */
+function revealOnCanvas(id, tries = 0) {
+  const t = !rendering && $(`.node[data-id="${id}"]`);
+  if (!t) { if (tries < 20) setTimeout(() => revealOnCanvas(id, tries + 1), 50); return; }
+  const r = t.getBoundingClientRect(), vh = innerHeight;
+  if (r.bottom < 72 || r.top > vh - 24 || r.top < 0 || r.bottom > vh) {
+    t.scrollIntoView({ block: r.height > vh - 120 ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+  setTimeout(() => t.classList.remove('flash'), 1000);
+}
+function dup(id) { if (lockStop('dup', id)) return; const c = HBTree.dupNode(root, id); if (!c) return; selId = c.id; commit(); }
+function remove(id) { if (lockStop('remove', id)) return; if (!HBTree.removeNode(root, id)) return; if (selId && !locate(selId)) selId = null; commit(); }
+function moveBy(id, d) { if (lockStop('move', id)) return; if (HBTree.moveBy(root, id, d)) commit(); }
+function moveNode(id, tid, zone) {
+  const b = HBTree.moveBlocker(root, id, tid, zone, peekTab);
+  if (b) return lockToast(lockMsg(contains(b, id) ? 'move' : 'into', b, id), b);
+  if (!HBTree.moveNode(root, id, tid, zone, { intoTabs: tabTarget })) return; selId = id; commit();
+}
 function wrapInBox(id) {
+  if (lockStop('move', id)) return;
   const b = HBTree.wrapNode(root, id, (keep, kids) => box(i18n('容器'), { ...keep, dir: 'col', items: 'stretch' }, kids));
   if (!b) return; selId = b.id; commit();
 }
-function unwrap(id) { const next = HBTree.unwrapNode(root, id); if (next == null) return; selId = next; commit(); }
+function unwrap(id) { if (lockStop('unwrap', id)) return; const next = HBTree.unwrapNode(root, id); if (next == null) return; selId = next; commit(); }
+
+/* ---------- 锁定（HB-019） ----------
+   lay.lock：编辑时防止误拖、误删。锁定的模块（是容器时连同里面的模块）不能拖动、移动、删除、拆开，也不能往里放进或移出模块；
+   设置和模块里的内容照常能改。跟「隐藏」（lay.hide，只管显示）互不影响。规则在 core/tree.js 的 lockBlocker。
+   被挡住时提示是哪个模块锁定了，提示里可以直接解锁。 */
+function lockMsg(op, b, id) {
+  const nm = nodeName(b);
+  if (op === 'into' || op === 'dup') return i18nf('「{0}」已锁定，里面不能放进或移出模块。', nm);
+  // 每句话都直接写在 i18n 里，发布检查才能核对英文
+  if (b.id === id) return op === 'remove' ? i18nf('「{0}」已锁定，不能删除。', nm) : op === 'unwrap' ? i18nf('「{0}」已锁定，不能拆开。', nm) : i18nf('「{0}」已锁定，不能移动。', nm);
+  if (contains(b, id)) return i18nf('「{0}」已锁定，里面的模块不能移动或删除。', nm);
+  return op === 'unwrap' ? i18nf('里面的「{0}」已锁定，不能拆开这个容器。', nm) : i18nf('里面的「{0}」已锁定，不能一起删除。', nm);
+}
+function lockToast(msg, b) { toast(msg, { t: i18n('解锁'), run: () => setLock(b.id, false) }); return true; }
+function lockStop(op, id) { const b = HBTree.lockBlocker(root, op, id); return b ? lockToast(lockMsg(op, b, id), b) : false; }
+function setLock(id, on) {
+  const n = locate(id)?.n; if (!n || n.id === 'root') return;
+  if (on) n.lay.lock = true; else delete n.lay.lock; // 没锁时不留这个字段，配置和同步大小不变
+  commit();
+  if (!on) toast(i18nf('已解锁「{0}」', nodeName(n)));
+}
+/* 放进分页时会放进哪个容器（同 tabTarget，但不新建页面） */
+function peekTab(t, m) { if (m?.type === 'box') return t; const pg = tabPages(t)[tabActive(t)] || t.kids[0]; return pg?.kids ? pg : t; }
+/* 锁定的模块和锁定容器里的模块，每次渲染算一遍，给画布上的工具条用 */
+let lockSet = new Set();
+function lockedIds() { const s = new Set(); const go = (n, on) => { on = on || HBTree.isLocked(n); if (on) s.add(n.id); (n.kids || []).forEach(k => go(k, on)); }; go(root, false); return s; }
 function addNode(type, node) {
   const n = node || (type === 'box' ? box(i18n('容器'), {}, []) : type === 'tabs' ? mk('tabs', { kids: [pageBox(i18nf('页面 {0}', 1)), pageBox(i18nf('页面 {0}', 2))] }) : mk(type));
   const S = selId && locate(selId);
   let host, idx;
+  const into = S && S.n.type === 'tabs' ? peekTab(S.n, n) : S && S.n.kids ? S.n : S?.p || findRole('main') || root;
+  if (lockStop('into', into.id)) return;
   if (S && S.n.type === 'tabs') { host = tabTarget(S.n, n); idx = host.kids.length; if (host === S.n) tabState[S.n.id] = n.id; }
   else if (S && S.n.kids) { host = S.n; idx = host.kids.length; }
   else if (S?.p) { host = S.p; idx = S.i + 1; }
@@ -2745,36 +2809,128 @@ function layFields(n, par) {
   return F;
 }
 
-/* ---------- 结构树（图层） ---------- */
-let addOpen = false, treeDrag = null;
-function treeEl(n, par, depth = 0) {
+/* ---------- 结构树（图层） ----------
+   HB-019：搜索（按名称、类型）、折叠（只记在这台电脑上，不进配置）、锁定和隐藏两个独立的开关、方向键导航；
+   点一行时画布滚到那个模块。 */
+let addOpen = false, treeDrag = null, treeQ = '', treeFold = new Set();
+try { treeFold = new Set(JSON.parse(localStorage.getItem('hbTreeFold') || '[]')); } catch (_) {}
+function saveFold() {
+  const live = new Set(); HBTree.walk(root, n => live.add(n.id));
+  treeFold = new Set([...treeFold].filter(x => live.has(x)));
+  try { localStorage.setItem('hbTreeFold', JSON.stringify([...treeFold].slice(-500))); } catch (_) {}
+}
+function setFold(id, on) { if (on) treeFold.add(id); else treeFold.delete(id); saveFold(); renderSide(); }
+/* 选中的模块在折叠的容器里时，把外层都展开 */
+function unfoldTo(id) {
+  const path = (HBTree.pathTo(root, id) || []).filter(n => n.id !== id && treeFold.has(n.id));
+  if (path.length) { path.forEach(n => treeFold.delete(n.id)); saveFold(); }
+}
+function treeEl(n, par, depth = 0, inh = {}) {
   const T = TYPES[n.type];
   const extra = n.type === 'shortcuts' ? ({ list: i18n('快捷方式'), top: i18n('最常访问') }[n.source] || n.folder || i18n('书签栏')) : n.type === 'text' ? (n.text || '').slice(0, 10)
     : n.type === 'tabs' ? i18nf('{0} 页', n.kids.length) : n.kids ? (n.lay.disp === 'grid' ? i18nf("网格 {0} 列", n.lay.cols) : n.lay.dir === 'row' ? i18n('横排') : i18n('竖排')) : '';
-  const row = el('div', { className: 'tr' + (selId === n.id ? ' on' : '') + (n.lay.hide ? ' hid' : ''), draggable: n.id !== 'root' },
-    typeIco(n.type), el('span', { className: 'nm', textContent: nodeName(n) }), extra ? el('small', { textContent: extra }) : null,
-    n.id !== 'root' ? el('button', { className: 'eye', title: n.lay.hide ? i18n('显示') : i18n('隐藏'), innerHTML: ico(n.lay.hide ? 'eyeoff' : 'eye'),
-      onclick: (e) => { e.stopPropagation(); n.lay.hide = !n.lay.hide; commit(); } }) : null);
+  const isRoot = n.id === 'root', nm = nodeName(n);
+  const own = HBTree.isLocked(n), lockIn = !own && inh.lock, hideIn = !n.lay.hide && inh.hide;
+  const foldable = !isRoot && !!n.kids?.length;
+  const row = el('div', { className: 'tr' + (selId === n.id ? ' on' : '') + (n.lay.hide ? ' hid' : '') + (hideIn ? ' hid-in' : '') + (own ? ' lk' : '') + (lockIn ? ' lk-in' : ''),
+    draggable: !isRoot && !own && !lockIn },
+    el('span', { className: 'tw' + (foldable ? '' : ' none'), title: foldable ? (treeFold.has(n.id) ? i18n('展开') : i18n('折叠')) : '',
+      onclick: (e) => { if (!foldable) return; e.stopPropagation(); if (!treeQ.trim()) setFold(n.id, !treeFold.has(n.id)); } }, foldable ? icoNode('chevr') : null),
+    typeIco(n.type), el('span', { className: 'nm', textContent: nm }), extra ? el('small', { textContent: extra }) : null,
+    isRoot ? null : el('button', { className: 'lkb',
+      title: own ? i18n('解锁') : lockIn ? i18nf('跟着「{0}」一起锁定', nodeName(inh.lock)) : i18n('锁定（防止误拖、误删）'),
+      ariaLabel: own ? i18nf('解锁「{0}」', nm) : i18nf('锁定「{0}」', nm), ariaPressed: String(own),
+      onclick: (e) => { e.stopPropagation(); setLock(n.id, !own); } }, icoNode(own || lockIn ? 'lock' : 'unlock')),
+    isRoot ? null : el('button', { className: 'eye', title: n.lay.hide ? i18n('显示') : i18n('隐藏'),
+      ariaLabel: n.lay.hide ? i18nf('显示「{0}」', nm) : i18nf('隐藏「{0}」', nm),
+      onclick: (e) => { e.stopPropagation(); n.lay.hide = !n.lay.hide; commit(); } }, icoNode(n.lay.hide ? 'eyeoff' : 'eye')));
   row.dataset.id = n.id;
-  row.onclick = () => select(n.id);
-  // 键盘：Tab 到这一行，回车或空格选中（HB-014）
+  row.dataset.q = [nm, T?.name, extra].filter(Boolean).join(' ').toLowerCase();
+  if (foldable) row.dataset.fold = '1';
+  const pick = () => { select(n.id); revealOnCanvas(n.id); };
+  row.onclick = pick;
+  // 键盘：Tab 到这一行，回车或空格选中（HB-014）；上下、Home / End 换行，左右折叠 / 展开（HB-019）
   row.tabIndex = 0; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', String(selId === n.id));
-  row.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); select(n.id); } };
+  row.onkeydown = (e) => {
+    if (e.target !== row) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); return; }
+    treeNav(e, row, n, foldable);
+  };
   row.addEventListener('mouseenter', () => $(`.node[data-id="${n.id}"]`)?.classList.add('peek'));
   row.addEventListener('mouseleave', () => $$('.node.peek').forEach(x => x.classList.remove('peek')));
-  row.addEventListener('dragstart', (e) => { treeDrag = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id); });
+  row.addEventListener('dragstart', (e) => {
+    if (row.draggable === false) { e.preventDefault(); return; } // 锁定的行不能拖（HB-019）
+    treeDrag = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
+  });
   row.addEventListener('dragend', () => { treeDrag = null; $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in')); });
   const zoneOf = (e) => { const r = row.getBoundingClientRect(), k = (e.clientY - r.top) / r.height; return n.id === 'root' ? 'in' : n.kids && k > 0.25 && k < 0.75 ? 'in' : k < 0.5 ? 'before' : 'after'; };
   row.addEventListener('dragover', (e) => {
-    if (!treeDrag || treeDrag === n.id || contains(locate(treeDrag).n, n.id)) return;
-    e.preventDefault();
     $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in'));
-    row.classList.add('dz-' + zoneOf(e));
+    if (!treeDrag || treeDrag === n.id || contains(locate(treeDrag).n, n.id)) return;
+    const z = zoneOf(e);
+    if (HBTree.moveBlocker(root, treeDrag, n.id, z, peekTab)) return; // 锁定的容器不接收（HB-019）
+    e.preventDefault();
+    row.classList.add('dz-' + z);
   });
   row.addEventListener('drop', (e) => { if (!treeDrag) return; e.preventDefault(); const id = treeDrag; treeDrag = null; moveNode(id, n.id, zoneOf(e)); });
   const li = el('li', {}, row);
-  if (n.kids?.length) li.append(el('ul', { role: 'group' }, n.kids.map(k => treeEl(k, n, depth + 1))));
+  if (n.kids?.length) li.append(el('ul', { role: 'group' }, n.kids.map(k => treeEl(k, n, depth + 1, { lock: own ? n : inh.lock, hide: n.lay.hide ? n : inh.hide }))));
   return li;
+}
+function treeNav(e, row, n, foldable) {
+  const rows = $$('#sideBody .tree .tr').filter(r => r.getClientRects().length);
+  const i = rows.indexOf(row), open = row.getAttribute('aria-expanded') === 'true', searching = !!treeQ.trim();
+  let t = null;
+  if (e.key === 'ArrowDown') t = rows[i + 1];
+  else if (e.key === 'ArrowUp') t = rows[i - 1];
+  else if (e.key === 'Home') t = rows[0];
+  else if (e.key === 'End') t = rows[rows.length - 1];
+  else if (e.key === 'ArrowRight') { if (foldable && !open) { e.preventDefault(); if (!searching) setFold(n.id, false); return; } if (open) t = rows[i + 1]; }
+  else if (e.key === 'ArrowLeft') { if (foldable && open && !searching) { e.preventDefault(); setFold(n.id, true); return; } t = row.parentElement.parentElement.closest('li')?.firstElementChild; }
+  else return;
+  e.preventDefault(); t?.focus();
+}
+/* 按搜索词过滤结构树：命中的行和它的外层容器显示，其余隐藏；搜索时不管折叠。没有搜索词时按折叠状态显示 */
+function applyTreeFilter() {
+  const tree = $('#sideBody .tree'); if (!tree) return;
+  const q = treeQ.trim().toLowerCase();
+  let hits = 0;
+  const visit = (li) => {
+    const row = li.firstElementChild, sub = li.querySelector(':scope > ul');
+    let any = false;
+    if (sub) for (const c of sub.children) any = visit(c) || any;
+    const me = !!q && row.dataset.q.includes(q);
+    if (me) hits++;
+    const nm = row.querySelector('.nm'), t = nm.textContent, at = me ? t.toLowerCase().indexOf(q) : -1;
+    if (at >= 0 && t.toLowerCase().length === t.length) nm.replaceChildren(t.slice(0, at), el('mark', { textContent: t.slice(at, at + q.length) }), t.slice(at + q.length));
+    else if (nm.childElementCount) nm.textContent = t;
+    row.classList.toggle('hit', me);
+    row.classList.toggle('ctx', !!q && !me);
+    li.hidden = !!q && !me && !any;
+    if (sub) {
+      const open = q ? any : !treeFold.has(row.dataset.id) || row.dataset.fold !== '1';
+      sub.hidden = !open;
+      if (row.dataset.fold) row.setAttribute('aria-expanded', String(open));
+    }
+    return me || any;
+  };
+  visit(tree.firstElementChild);
+  tree.classList.toggle('searching', !!q);
+  const c = $('#sideBody .tcount');
+  if (c) c.textContent = q ? (hits ? i18nf('{0} 个匹配', hits) : i18n('没有匹配的模块')) : '';
+}
+function treeSearch() {
+  const inp = el('input', { type: 'search', className: 'tsearch', value: treeQ, placeholder: i18n('搜索模块'), ariaLabel: i18n('在结构里搜索模块'), autocomplete: 'off', spellcheck: false });
+  inp.dataset.fk = 'treeQ';
+  const first = () => $('#sideBody .tree .tr.hit');
+  inp.addEventListener('input', () => { treeQ = inp.value; applyTreeFilter(); });
+  inp.addEventListener('keydown', (e) => {
+    if (imeBusy(e)) return;
+    if (e.key === 'Escape' && inp.value) { e.preventDefault(); e.stopPropagation(); inp.value = treeQ = ''; applyTreeFilter(); }
+    else if (e.key === 'Enter') { const r = first(); if (r) { e.preventDefault(); select(r.dataset.id); revealOnCanvas(r.dataset.id); } }
+    else if (e.key === 'ArrowDown') { const r = first() || $$('#sideBody .tree .tr').find(x => x.getClientRects().length); if (r) { e.preventDefault(); r.focus(); } }
+  });
+  return inp;
 }
 
 /* 侧栏重画时，焦点回到原来的那一行 / 那个设置项（HB-014；否则键盘用户每操作一次焦点就跳回页面开头） */
@@ -2840,12 +2996,17 @@ function renderSideBody() {
         el('button', { className: 'mini', title: i18n('删除模板'), innerHTML: ico('trash'), onclick: (e) => { e.stopPropagation(); delTpl(x.id); } })))) : null,
       el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('从文件导入模块…'), onclick: importNode })));
     // 结构树
-    put(el('h5', { textContent: i18n('结构') }), el('ul', { className: 'tree', role: 'tree', ariaLabel: i18n('结构') }, treeEl(root, null)),
+    put(el('h5', { textContent: i18n('结构') }), treeSearch(), el('ul', { className: 'tree', role: 'tree', ariaLabel: i18n('结构') }, treeEl(root, null)),
+      el('p', { className: 'tcount', role: 'status' }),
       !n ? el('p', { className: 'hint', textContent: i18n('点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。') }) : null);
+    applyTreeFilter();
     if (n) {
       const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
       const T = TYPES[n.type];
+      const ownLock = HBTree.isLocked(n), lockBy = HBTree.lockOf(root, n.id);
       put(el('div', { className: 'selhead' }, typeIco(n.type), el('strong', { textContent: nodeName(n) }),
+        n.id !== 'root' ? el('button', { className: 'mini' + (ownLock ? ' on' : ''), title: ownLock ? i18n('解锁') : i18n('锁定（防止误拖、误删）'), ariaPressed: String(ownLock),
+          innerHTML: ico(ownLock ? 'lock' : 'unlock'), onclick: () => setLock(n.id, !ownLock) }) : null,
         par ? el('button', { className: 'mini', title: i18n('选中外层容器'), innerHTML: ico('up'), onclick: () => select(par.id) }) : null,
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('上移'), innerHTML: ico('arrowup'), onclick: () => moveBy(n.id, -1) }) : null,
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('下移'), innerHTML: ico('arrowdown'), onclick: () => moveBy(n.id, 1) }) : null,
@@ -2855,11 +3016,13 @@ function renderSideBody() {
         el('button', { className: 'mini', title: i18n('导出成文件'), innerHTML: ico('download'), onclick: () => exportNode(n) }),
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('复制'), innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
         n.id !== 'root' ? el('button', { className: 'mini danger', title: i18n('删除'), innerHTML: ico('trash'), onclick: () => remove(n.id) }) : null));
+      if (lockBy) put(el('p', { className: 'hint lockhint' }, icoEl('lock'), lockBy === n ? i18n('已锁定：不能拖动、移动或删除；设置和内容照常可以改。')
+        : i18nf('在已锁定的「{0}」里面：不能拖动、移动或删除；设置和内容照常可以改。', nodeName(lockBy))));
       const content = n.id === 'root' ? [] : [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
       const cAdv = (s) => isAdvContent(n.type, s.k);
       const cBasic = content.filter(s => !cAdv(s)), cMore = content.filter(cAdv);
       if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
-      if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
+      if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { if (lockStop('into', n.id)) return; const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
       if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。') }));
       const lay = splitTier(layFields(n, par), s => ADV_LAY.has(s.k));
@@ -3036,7 +3199,7 @@ function setEditing(on) {
   document.body.classList.toggle('editing', on);
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
   setTimeout(fitBars, 320);
-  if (!on) selId = null;
+  if (!on) { selId = null; treeQ = ''; }
   render(); renderSide();
 }
 $('#editBtn').onclick = () => setEditing(true);
@@ -3136,7 +3299,7 @@ const CTX = {
     return [
       ...ps.map((p, i) => ({ t: nodeName(p), radio: true, on: i === cur, run: () => setTab(n, i) })),
       '-',
-      { t: i18n('添加一页'), i: 'plus', run: () => { n.kids.push(pageBox(i18nf('页面 {0}', n.kids.length + 1))); tabState[n.id] = n.kids[n.kids.length - 1].id; try { localStorage.setItem('hbTabs', JSON.stringify(tabState)); } catch (_) {} commit(); } },
+      { t: i18n('添加一页'), i: 'plus', run: () => { if (lockStop('into', n.id)) return; n.kids.push(pageBox(i18nf('页面 {0}', n.kids.length + 1))); tabState[n.id] = n.kids[n.kids.length - 1].id; try { localStorage.setItem('hbTabs', JSON.stringify(tabState)); } catch (_) {} commit(); } },
     ];
   },
 };

@@ -217,3 +217,57 @@ test('随机做 2000 次操作后：ID 唯一、没有节点出现两次、只�
     assert.equal(r.id, 'root');
   }
 });
+
+/* ---------- 锁定（HB-019） ---------- */
+const lock = (r, id) => { T.locate(r, id).n.lay.lock = true; return r; };
+test('isLocked：只认 lay.lock === true；norm 保留 lock，也不给没锁的节点加这个字段', () => {
+  const r = norm({ id: 'root', type: 'box', kids: [{ id: 'x', type: 'note', lay: { lock: true } }, { id: 'y', type: 'note', lay: { lock: 'true' } }, { id: 'z', type: 'note' }] });
+  assert.equal(T.isLocked(T.locate(r, 'x').n), true);
+  assert.equal(T.isLocked(T.locate(r, 'y').n), false);
+  assert.equal('lock' in T.locate(r, 'z').n.lay, false);
+  assert.equal(T.isLocked(null), false);
+  assert.equal(T.isLocked({ lay: null }), false);
+});
+test('pathTo / lockOf / lockedIn：最近的锁定节点；容器锁定时里面的模块也算锁定', () => {
+  const r = lock(sample(), 'c');
+  assert.deepEqual(T.pathTo(r, 'd').map(n => n.id), ['root', 'm', 'c', 'd']);
+  assert.equal(T.pathTo(r, 'nope'), null);
+  assert.equal(T.lockOf(r, 'd').id, 'c');
+  assert.equal(T.lockOf(r, 'c').id, 'c');
+  assert.equal(T.lockOf(r, 'b'), null);
+  assert.equal(T.lockOf(r, 'm'), null, '外层不受里面的锁影响');
+  lock(r, 'd');
+  assert.equal(T.lockOf(r, 'd').id, 'd', '取最近的');
+  assert.equal(T.lockedIn(T.locate(r, 'm').n).id, 'c');
+  assert.equal(T.lockedIn(T.locate(r, 'h').n), null);
+});
+test('lockBlocker：拖动 / 删除 / 拆开 / 复制 / 放进去，各自被哪个锁挡住', () => {
+  const r = lock(sample(), 'c');
+  const b = (op, id) => T.lockBlocker(r, op, id)?.id ?? null;
+  assert.equal(b('move', 'c'), 'c'); assert.equal(b('move', 'd'), 'c'); assert.equal(b('move', 'b'), null);
+  assert.equal(b('move', 'm'), null, '可以整体移动外层（锁定的模块跟着走，位置关系不变）');
+  assert.equal(b('remove', 'm'), 'c', '删外层会连锁定的模块一起删');
+  assert.equal(b('remove', 'b'), null);
+  assert.equal(b('unwrap', 'c'), 'c');
+  assert.equal(b('dup', 'd'), 'c', '副本会放进锁定的容器');
+  assert.equal(b('dup', 'c'), null, '锁定的模块本身可以复制，副本放在外层');
+  assert.equal(b('into', 'c'), 'c'); assert.equal(b('into', 'm'), null);
+  assert.equal(b('move', 'nope'), null);
+  const r2 = lock(sample(), 'd');
+  assert.equal(T.lockBlocker(r2, 'unwrap', 'c').id, 'd', '直接的子模块锁定时不能拆开');
+  assert.equal(T.lockBlocker(r2, 'unwrap', 'm'), null, '更深的锁不受影响');
+});
+test('moveBlocker：拖的节点锁定，或者目标容器锁定，都不能放', () => {
+  const r = lock(sample(), 'c');
+  const mb = (...a) => T.moveBlocker(r, ...a)?.id ?? null;
+  assert.equal(mb('d', 'b', 'before'), 'c', '从锁定的容器里拖出来');
+  assert.equal(mb('b', 'c', 'in'), 'c', '放进锁定的容器');
+  assert.equal(mb('b', 'd', 'after'), 'c', '放到锁定容器里的模块旁边，等于放进那个容器');
+  assert.equal(mb('b', 'c', 'after'), null, '放到锁定容器的旁边可以');
+  assert.equal(mb('a', 'b', 'before'), null);
+  const r2 = lock(sample(), 'p2');
+  const pick = (t) => t.kids[1];
+  assert.equal(T.moveBlocker(r2, 'b', 't', 'in', pick)?.id, 'p2', '放进分页时看实际放进的那一页');
+  assert.equal(T.moveBlocker(r2, 'b', 't', 'in'), null);
+  const before = JSON.stringify(r2); T.moveBlocker(r2, 'b', 't', 'in', pick); assert.equal(JSON.stringify(r2), before, '只检查，不改树');
+});

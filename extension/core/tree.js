@@ -112,7 +112,51 @@
     return L.n.kids[0]?.id || L.p.id;
   }
 
-  const HBTree = { uid, clone, walk, locate, findRole, contains, reId, duplicateIds, createNorm, dupNode, removeNode, moveBy, moveNode, wrapNode, unwrapNode };
+  /* ---------- 锁定（HB-019） ----------
+   * lay.lock === true 的节点是「锁定」的：编辑时不能把它拖走、移动或删除；它是容器时，里面的模块也一起锁定，
+   * 不能放进、移出、调整顺序。只管编辑操作，跟显示无关（隐藏是 lay.hide，两者互不影响）；属性和模块内容照常能改。
+   * 这里只回答「会不会被锁挡住」，返回挡住它的那个锁定节点，没挡住返回 null；真正的改动仍由上面的函数做。 */
+  const isLocked = (n) => !!n && isObj(n.lay) && n.lay.lock === true;
+  /* 从根到 id 的节点列表（找不到是 null） */
+  function pathTo(root, id) {
+    const path = [];
+    const go = (n) => { path.push(n); if (n.id === id) return true; for (const k of n.kids || []) if (go(k)) return true; path.pop(); return false; };
+    return go(root) ? path : null;
+  }
+  /* 节点自己锁定，或者在锁定的容器里：返回最近的那个锁定节点 */
+  function lockOf(root, id) {
+    const path = pathTo(root, id); if (!path) return null;
+    for (let i = path.length - 1; i >= 0; i--) if (isLocked(path[i])) return path[i];
+    return null;
+  }
+  /* 子树里（含自己）第一个锁定的节点 */
+  function lockedIn(n) { let r = null; walk(n, x => { if (!r && isLocked(x)) r = x; }); return r; }
+  /* 某个操作会不会被锁挡住。op：
+   *   'move'   拖动 / 上移下移 / 包进新容器：节点自己或外层锁定
+   *   'remove' 删除：节点自己或外层锁定，或者里面有锁定的模块（删掉会连它一起删）
+   *   'unwrap' 拆开容器：容器自己或外层锁定，或者直接的子模块锁定（它们会换到外层）
+   *   'dup'    复制：副本放在同一个父容器里，父容器不能是锁定的
+   *   'into'   往容器 id 里放进模块：容器自己或外层锁定 */
+  function lockBlocker(root, op, id) {
+    const L = locate(root, id); if (!L) return null;
+    if (op === 'move') return lockOf(root, id);
+    if (op === 'remove') return lockOf(root, id) || lockedIn(L.n);
+    if (op === 'unwrap') return lockOf(root, id) || (L.n.kids || []).find(isLocked) || null;
+    if (op === 'dup') return L.p ? lockOf(root, L.p.id) : null;
+    if (op === 'into') return lockOf(root, id);
+    return null;
+  }
+  /* moveNode(root, id, tid, zone) 会不会被锁挡住：拖的节点不能锁定，放进去的那个容器也不能锁定。
+   * pickTab(tabs, node)：放进「分页」时会放进哪个容器；必须不改树（moveNode 的 intoTabs 可能会新建一页）。 */
+  function moveBlocker(root, id, tid, zone, pickTab = (t) => t) {
+    const b = lockBlocker(root, 'move', id); if (b) return b;
+    const T = locate(root, tid); if (!T) return null;
+    const host = zone === 'in' && T.n.type === 'tabs' ? (pickTab(T.n, locate(root, id)?.n) || T.n) : zone === 'in' && T.n.kids ? T.n : T.p || root;
+    return lockOf(root, host.id);
+  }
+
+  const HBTree = { uid, clone, walk, locate, findRole, contains, reId, duplicateIds, createNorm, dupNode, removeNode, moveBy, moveNode, wrapNode, unwrapNode,
+    isLocked, pathTo, lockOf, lockedIn, lockBlocker, moveBlocker };
   g.HBTree = HBTree;
   if (typeof module === 'object' && module.exports) module.exports = HBTree;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

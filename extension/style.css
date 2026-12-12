@@ -493,16 +493,20 @@ body.editing .node.sel>.tools,body.editing .node.hov>.tools{display:flex;animati
 .tree ul{margin-left:11px;padding-left:7px;border-left:1px solid var(--ui-line)}
 .tr{display:flex;align-items:center;gap:7px;padding:3px 4px 3px 6px;border-radius:7px;cursor:pointer;min-height:28px;font-size:12.5px;user-select:none}
 .tr:hover{background:var(--ui-soft)}
-.tr.on{background:var(--ui-accent-soft);color:var(--ui-accent);font-weight:600}
+.tr.on{background:var(--ui-accent-soft);color:color-mix(in srgb,var(--ui-accent) 50%,var(--ui-fg));font-weight:600}
 .tr .ti{width:20px;height:20px;border-radius:6px}
 .tr .ti svg{width:13px;height:13px}
 .tr .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tr small{flex:1;min-width:0;color:var(--ui-muted);font-size:11px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tr .eye{border:0;background:none;color:var(--ui-muted);width:22px;height:22px;padding:0;border-radius:6px;display:grid;place-items:center;cursor:pointer;opacity:0;margin-left:auto;flex:none}
-.tr:hover .eye,.tr.hid .eye{opacity:1}
-.tr .eye:hover{background:var(--ui-hover);color:var(--ui-fg)}
-.tr .eye svg{width:14px;height:14px}
-.tr.hid .nm,.tr.hid .ti{opacity:.45}
+.tr .eye,.tr .lkb{border:0;background:none;color:var(--ui-muted);width:22px;height:22px;padding:0;border-radius:6px;display:grid;place-items:center;cursor:pointer;opacity:0;flex:none}
+.tr .lkb{margin-left:auto}
+.tr:hover .eye,.tr.hid .eye,.tr:focus-within .eye,.tr:hover .lkb,.tr:focus-within .lkb,.tr.lk .lkb,.tr.lk-in .lkb{opacity:1}
+.tr .eye:focus-visible,.tr .lkb:focus-visible{opacity:1}
+.tr.lk-in .lkb{opacity:.5}
+.tr .eye:hover,.tr .lkb:hover{background:var(--ui-hover);color:var(--ui-fg)}
+.tr .eye svg,.tr .lkb svg{width:14px;height:14px}
+.tr.hid .ti{opacity:.45}
+.tr.hid:not(.on) .nm{color:var(--ui-muted)}
 .tr.dz-before{box-shadow:0 -2px 0 var(--ui-accent)}
 .tr.dz-after{box-shadow:0 2px 0 var(--ui-accent)}
 .tr.dz-in{outline:1.5px dashed var(--ui-accent);background:var(--ui-accent-soft)}
@@ -792,3 +796,26 @@ html[data-mode=dark]{--accent-ink:var(--accent)}
 body.editing #themePv{left:calc((100vw - 358px) / 2);max-width:min(560px,calc(100vw - 382px))}
 @media (max-width:760px){body.editing #themePv{left:50%;width:calc(100vw - 24px);max-width:calc(100vw - 24px);top:auto;bottom:14px}}
 @media (prefers-reduced-motion:reduce){#themePv{animation:none}#side .tc-acts{transition:none}}
+
+/* 结构树：搜索、折叠、锁定（HB-019） */
+#side .tsearch{width:100%;height:30px;padding:0 10px;margin:0 0 6px;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-bg2);font:inherit;font-size:12.5px;color:var(--ui-fg);outline:0}
+#side .tsearch::placeholder{color:var(--ui-muted)}
+.tr .tw{width:14px;height:14px;flex:none;display:grid;place-items:center;color:var(--ui-muted);margin-right:-3px;border-radius:4px}
+.tr .tw:not(.none){cursor:pointer}
+.tr .tw:not(.none):hover{background:var(--ui-hover);color:var(--ui-fg)}
+.tr .tw svg{width:11px;height:11px;transition:transform .15s var(--ease)}
+.tr[aria-expanded=true] .tw svg{transform:rotate(90deg)}
+.tree.searching .tw{opacity:.4}
+.tr mark{background:color-mix(in srgb,var(--ui-accent) 24%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.tr.ctx .ti{opacity:.5}
+.tr.ctx:not(.on) .nm{color:var(--ui-muted)}
+.tr.hid-in .ti{opacity:.6}
+.tr.hid-in:not(.on) .nm{color:var(--ui-muted)}
+.tcount{color:var(--ui-muted);font-size:11.5px;margin:6px 0 0}
+.tcount:empty{display:none}
+.lockhint{display:flex;gap:6px;align-items:flex-start}
+.lockhint svg{width:13px;height:13px;flex:none;margin-top:2px}
+.mini.on{color:var(--ui-accent);background:var(--ui-accent-soft)}
+.tools .lkb{width:28px;height:26px;display:grid;place-items:center;color:var(--ui-muted)}
+body.editing .node.flash{animation:hb-flash .9s var(--ease)}
+@keyframes hb-flash{0%,35%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ui-accent) 35%,transparent)}100%{box-shadow:0 0 0 6px transparent}}
