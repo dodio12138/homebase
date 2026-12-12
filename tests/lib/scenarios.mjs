@@ -2645,6 +2645,113 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'popup-target',
+    desc: '工具栏弹窗加到指定空间和模块（HB-029）：已加过的说出在哪里；加到另一个空间时开着的主页不会盖掉它，换过去能看到；记住上一次的目标；改名、移除；当前空间加了主页马上显示；没有可加的模块时说明怎么办',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const popup = async (tab, ctx = a.ctx) => {
+        const p = await b.newPage({ context: ctx });
+        await p.addInit(`window.__HB_TAB = ${JSON.stringify(tab)}; window.close = () => { window.__closed = true; };`);
+        await p.goto(`${origin}/ext/popup.html`);
+        await p.eval(`new Promise((ok, no) => { const t0 = Date.now(), t = setInterval(() => { if (document.body.dataset.ready) { clearInterval(t); ok(1); } else if (Date.now() - t0 > 8000) { clearInterval(t); no(new Error('弹窗 8 秒内没准备好')); } }, 20); })`);
+        return p;
+      };
+      const PS = (p) => p.eval(`JSON.stringify({ btn: document.querySelector('#add span').textContent, dis: document.querySelector('#add').disabled, note: document.querySelector('#note').hidden ? '' : document.querySelector('#note').textContent,
+        row: !document.querySelector('#whereRow').hidden, groups: [...document.querySelectorAll('#where option')].map(o => o.textContent.split(' › ')[0]), opts: [...document.querySelectorAll('#where option')].map(o => (o.selected ? '*' : '') + o.textContent.replace(' › ', '/')) })`).then(JSON.parse);
+      const pick = (p, group) => p.eval(`(() => { const o = [...document.querySelectorAll('#where option')].find(o => o.textContent.split(' › ')[0] === ${JSON.stringify(group)}); const s = document.querySelector('#where'); s.value = o.value; s.dispatchEvent(new Event('change')); return 1; })()`);
+      // 点了以后等按钮变了（写入完成）再往下，最多 3 秒：负载高时写入可能超过几百毫秒
+      const click = async (p) => { const t0 = await p.eval(`document.querySelector('#add span').textContent`); await p.eval(`document.querySelector('#add').click(); 1`);
+        for (let i = 0; i < 30; i++) { await sleep2(100); if (await p.eval(`document.querySelector('#add span').textContent`) !== t0) break; } await sleep2(100); };
+      const store = (p) => p.eval(`chrome.storage.local.get(['layout', 'spaces', 'popupTarget'])`);
+      const linksIn = (L) => { const out = []; (function w(n) { if (!n) return; if (n.type === 'shortcuts' && (n.source || 'list') === 'list') out.push(...(n.links || []).map(l => l.title + '|' + l.url)); (n.kids || []).forEach(w); })(L?.root); return out; };
+      try {
+        // 准备：第一个网站图标模块的来源改成「快捷方式」，放一个 GitHub；复制成第二个空间「工作」，回到默认空间
+        const copyId = await a.eval(`(async () => { let f; walk(root, n => { if (n.type === 'shortcuts' && !f) f = n; });
+          f.source = 'list'; f.title = ''; f.links = [{ title: 'GH', url: 'https://github.com/' }]; save(); flushSave();
+          await createSpace(true); const id = shown; spaces.list.find(e => e.id === id).name = '工作'; await chrome.storage.local.set({ spaces });
+          setEditing(false); await goSpace('default', { quiet: true }); await new Promise(r => setTimeout(r, 300)); return id; })()`);
+        want(typeof copyId === 'string' && copyId !== 'default', '准备第二个空间失败：' + copyId);
+
+        // ① 已经加过的网站：两个空间都有，按钮说已在，提示说另一个空间也有
+        let p = await popup({ url: 'https://github.com/#readme', title: 'GitHub' });
+        let s = await PS(p);
+        want(s.btn === '已在主页 · 点击移除', '已经在当前空间的网站，按钮应该说已在：' + JSON.stringify(s));
+        want(/已经加在：工作 › /.test(s.note), '应该说出另一个空间里也有：' + JSON.stringify(s));
+        want(s.row && s.groups.length === 2 && s.groups[1] === '工作' && s.opts[0].startsWith('*'), '有两个空间时应该能选，默认选当前空间：' + JSON.stringify(s));
+        want(s.opts.every(o => o.includes('/')), '有两个空间时每个选项都要写出空间名：' + JSON.stringify(s.opts));
+        await p.close();
+
+        // ② 加到另一个空间：存进 spaces，不碰 layout；开着的主页（在默认空间）收到后不会盖掉
+        p = await popup({ url: 'https://news.example.com/today', title: 'Today - Example News' });
+        s = await PS(p);
+        want(s.btn === '添加到主页' && !s.note, '没加过的网站应该能加：' + JSON.stringify(s));
+        await pick(p, '工作'); await click(p);
+        s = await PS(p);
+        want(s.btn === '已在主页 · 点击移除' && /已添加到「工作 › /.test(s.note), '加到「工作」后应该说加在哪里：' + JSON.stringify(s));
+        let st = await store(p);
+        want(linksIn(st.spaces?.data?.[copyId]).some(x => x.includes('news.example.com')), '新网站应该存进「工作」空间：' + JSON.stringify(linksIn(st.spaces?.data?.[copyId])));
+        want(!linksIn(st.layout).some(x => x.includes('news.example.com')), '不该加到当前空间');
+        want(st.popupTarget?.space === copyId, '应该记住这次的目标：' + JSON.stringify(st.popupTarget));
+        await sleep2(400);
+        // 主页在这之后改一下当前空间、保存（会写 spaces 索引）：不能把弹窗加的东西盖掉
+        await a.eval(`page.accent = '#123456'; save(); flushSave(); 1`); await sleep2(400);
+        st = await store(p);
+        want(linksIn(st.spaces?.data?.[copyId]).some(x => x.includes('news.example.com')), '主页保存后，弹窗加到「工作」的网站不该丢');
+        await p.close();
+
+        // ③ 再打开：默认选上次的目标；改名会存下来
+        p = await popup({ url: 'https://news.example.com/today', title: 'Today - Example News' });
+        s = await PS(p);
+        want(s.opts.some(o => o.startsWith('*工作/')) && s.btn === '已在主页 · 点击移除', '再打开应该选上次的「工作」：' + JSON.stringify(s));
+        await p.eval(`const t = document.querySelector('#title'); t.value = '新闻'; t.dispatchEvent(new Event('change')); 1`);
+        for (let i = 0; i < 30; i++) { await sleep2(100); st = await store(p); if (linksIn(st.spaces?.data?.[copyId]).includes('新闻|https://news.example.com/today')) break; }
+        want(linksIn(st.spaces?.data?.[copyId]).includes('新闻|https://news.example.com/today'), '改名应该存进「工作」：' + JSON.stringify(linksIn(st.spaces?.data?.[copyId])));
+
+        // ④ 选当前空间加：开着的主页马上显示；弹窗开着时主页刚存的改动（主题色）不能被弹窗盖掉
+        await a.eval(`page.accent = '#654321'; save(); flushSave(); 1`); await sleep2(300);
+        await pick(p, s.groups[0]); await click(p);
+        st = await store(p);
+        want(st.layout?.page?.accent === '#654321', '弹窗加网站时盖掉了主页刚存的改动：' + st.layout?.page?.accent);
+        // 主页这时是后台标签页，计时器被限到约 1 秒一次：最多等 3 秒
+        let shownNow = false;
+        for (let i = 0; i < 30 && !shownNow; i++) { await sleep2(100); shownNow = await a.eval(`[...document.querySelectorAll('a[href]')].some(x => x.href.startsWith('https://news.example.com/today'))`); }
+        want(shownNow, '加到当前空间后，开着的主页应该马上显示：' + JSON.stringify({ stored: linksIn((await store(p)).layout), home: await a.eval(`JSON.stringify({ saveT: !!saveT, ext: !!extLocal, editing, savedAt, shown })`) }));
+        await p.close();
+
+        // ⑤ 主页换到「工作」：看得到改过名的新网站
+        await a.eval(`goSpace(${JSON.stringify(copyId)}, { quiet: true })`); await sleep2(500);
+        const inWork = await a.eval(`(() => { const out = []; walk(root, n => { if (n.type === 'shortcuts') out.push(...(n.links || []).map(l => l.title)); }); return out; })()`);
+        want(inWork.includes('新闻'), '换到「工作」应该看到弹窗加的网站：' + JSON.stringify(inWork));
+
+        // ⑥ 现在「工作」是当前空间：选它、移除（改的是 layout）
+        p = await popup({ url: 'https://news.example.com/today', title: 'x' });
+        s = await PS(p);
+        want(s.groups[0] === '工作' && s.opts.some(o => o.startsWith('*默认空间/')), '换到「工作」后它排在最前，默认仍选上次用的（④ 加到了默认空间）：' + JSON.stringify(s));
+        await pick(p, '工作'); await click(p);
+        st = await store(p);
+        want(!linksIn(st.layout).some(x => x.includes('news.example.com')) && st.layout?.space === copyId, '移除应该改当前空间（「工作」）的布局：' + JSON.stringify(linksIn(st.layout)));
+        want(!(await p.eval(`window.__closed || false`)), '加和移除不该关掉弹窗');
+        await p.close();
+      } finally { await a.close(); }
+
+      // ⑦ 没有可以加的模块（网站图标来源是书签）：按钮不能点，说明怎么做；只有一个目标时不显示选择
+      const { page: c } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        await c.eval(`walk(root, n => { if (n.type === 'shortcuts') n.source = 'bookmarks'; }); save(); flushSave(); 1`); await sleep2(300);
+        const p = await popup({ url: 'https://example.org/', title: 'Example' }, c.ctx);
+        const s = await PS(p);
+        want(s.dis && /「快捷方式」模块/.test(s.note) && !s.row, '没有可加的模块时应该说明：' + JSON.stringify(s));
+        await p.close();
+        const p2 = await popup({ url: 'chrome://settings/', title: 'Settings' }, c.ctx);
+        want(await p2.eval(`!document.querySelector('#cant').hidden && document.querySelector('#cur').hidden`), 'chrome:// 页面应该说不能添加');
+        await p2.close();
+      } finally { await c.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'palette-cmd',
     desc: '命令面板的命令、模糊搜索和最近使用（HB-028）：搜「深色」出现命令、Enter 换成深色；不在编辑时没有「完成编辑」；模糊搜索 gthb 找到书签 GitHub、gml 找到主页上的 Gmail；打开过的链接出现在「最近使用」、刷新后还在、搜索时排在前面；危险命令（恢复默认）第一次 Enter 只提示确认（读屏文字、页面不变），换一项就取消，再按一次才执行（存了以前的版本、有提示）；清除最近使用也要确认；深色主题下确认中的那一行对比度够；1000 条书签时从输入到书签结果画出来的时间',
     async run(b, origin) {

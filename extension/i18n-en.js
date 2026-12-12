@@ -873,4 +873,8 @@ window.HB_EN = {
 "需要确认": "Needs confirmation",
 "命令": "Commands",
 "最近使用": "Recently used",
+"添加到": "Add to",
+"网站图标 {0}": "Site icons {0}",
+"已经加在：{0}": "Already in: {0}",
+"已添加到「{0}」，打开新标签页就能看到。": "Added to “{0}”. Open a new tab to see it.",
 };

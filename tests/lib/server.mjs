@@ -26,6 +26,10 @@ export function startServer() {
       if (base === EXT && rel === 'index.html') {
         body = body.toString('utf8').replace('<script src="boot.js">', '<script src="/tests/harness/mock-chrome.js"></script><script src="boot.js">');
       }
+      // 工具栏弹窗（HB-029）：同样换成模拟的 chrome API
+      if (base === EXT && rel === 'popup.html') {
+        body = body.toString('utf8').replace('<script src="i18n-en.js">', '<script src="/tests/harness/mock-chrome.js"></script><script src="i18n-en.js">');
+      }
       send(200, body, TYPES[extname(file)] || 'application/octet-stream');
     } catch (_) { send(404); }
   });

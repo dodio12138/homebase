@@ -31,7 +31,7 @@
 - **Simple by default.** The editor shows only the common properties (content, size, alignment, spacing, colors); everything else sits under a collapsed "Advanced settings" that says how many of them you've changed.
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
-- **Toolbar popup.** Add the current page to your shortcuts in one click, or jump straight into edit mode.
+- **Toolbar popup.** Add the current page to your shortcuts in one click: pick which workspace and which site-icons module it goes into (the last choice is remembered), and see where it's already been added. Or jump straight into edit mode.
 - **Sync and backup.** Layout and settings sync through your Chrome account (optional), with a size meter and automatic retries. Export and import a JSON backup at any time.
 - **Safe mode and earlier versions.** If custom CSS hides the page or it fails to load, open safe mode from the toolbar popup. Homebase also keeps the last 10 versions of your layout (when opened, before applying a template, resetting or importing) under Edit → More.
 - **Link behavior.** Choose whether sites and bookmarks open in a new tab or the current one. Search results have their own setting.
@@ -119,7 +119,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 配色、背景、每个部件的颜色都能改。
 - 编辑器默认只显示常用属性（内容、尺寸、对齐、间距、颜色），其余收在「高级设置」里，并提示改过几项。
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
-- 点工具栏上的图标，可以一键把当前网页加到主页。
+- 点工具栏上的图标，可以一键把当前网页加到主页：能选加到哪个工作空间的哪个网站图标模块（记住上一次的选择），已经加过的会说出加在哪里。
 - 布局可以跟随 Chrome 账号同步，也可以导出 / 导入备份。
 - 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开；「编辑 → 更多 → 以前的版本」里保留最近 10 份布局（打开时、套用模板 / 恢复默认 / 导入之前自动保存）。
 

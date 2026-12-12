@@ -1,68 +1,109 @@
-/* Homebase 工具栏弹窗：把当前网页加到主页的「快捷方式」，或打开 / 编辑主页 */
+/* Homebase 工具栏弹窗：把当前网页加到主页的「网站图标」模块（来源是「快捷方式」的），或打开 / 编辑主页。
+ * HB-029：可以选加到哪个工作空间的哪个模块（HBQuick，core/quickadd.js），记住上一次的选择（popupTarget）；
+ * 已经加过的网站会说出加在哪里。每次写入前重新读一遍存储，不会盖掉同时开着的主页刚存的改动。 */
 const $ = (s) => document.querySelector(s);
 const i18n = (s) => (window.HB_I18N && window.HB_I18N[s]) || s;
 const i18nf = (s, ...a) => i18n(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 window.hbTranslateDom?.(document.body);
-const norm = (u) => { try { const x = new URL(u); x.hash = ''; return x.href.replace(/\/$/, ''); } catch (_) { return u; } };
 $('#ver').textContent = 'v' + chrome.runtime.getManifest().version;
 
-let layout = null, tab = null;
-// v4 布局是一棵模块树（root.kids…），旧版是 blocks 数组
-function allNodes(L) { const out = []; const w = (n) => { out.push(n); (n.kids || []).forEach(w); }; if (L?.root) w(L.root); else (L?.blocks || []).forEach(b => out.push(b)); return out; }
-const target = () => allNodes(layout).find(b => b.type === 'shortcuts' && (b.source || 'list') === 'list');
-const indexOf = () => (target()?.links || []).findIndex(l => norm(l.url) === norm(tab.url));
+let layout = null, spaces = null, tab = null, list = [], cur = null, last = null;
+const spaceName = (e) => e?.name || (e?.id === HBQuick.DEFAULT_ID ? i18n('默认空间') : i18n('未命名空间'));
+const modLabel = (n, i, total) => n.title || (total > 1 ? i18nf('网站图标 {0}', i + 1) : i18n('网站图标'));
+const where = (t) => list.some(x => x.space !== list[0].space) ? `${t.spaceName} › ${t.label}` : t.label;
+const same = (a, b) => !!a && !!b && a.space === b.space && a.node === b.node;
+
+async function load() {
+  ({ layout = null, spaces = null, popupTarget: last = null } = await chrome.storage.local.get(['layout', 'spaces', 'popupTarget']));
+  list = HBQuick.targets(layout, spaces, { names: spaceName, label: modLabel });
+  cur = list.find(t => same(t, cur)) || HBQuick.pick(list, last, spaces?.active || layout?.space || HBQuick.DEFAULT_ID);
+}
+
+function fillSelect() {
+  const sel = $('#where'), row = $('#whereRow');
+  row.hidden = list.length < 2;
+  sel.textContent = '';
+  // 选项直接写「空间 › 模块」：收起来时也看得出是哪个空间（只有一个空间时只写模块）
+  list.forEach((t, i) => {
+    const o = document.createElement('option');
+    o.value = String(i); o.textContent = where(t);
+    sel.append(o);
+    if (same(t, cur)) o.selected = true;
+  });
+}
 
 function paint() {
-  const btn = $('#add'), note = $('#note'), i = indexOf();
+  const btn = $('#add'), note = $('#note');
   note.hidden = true;
-  if (!target()) {
+  if (!cur) {
     btn.disabled = true; btn.querySelector('span').textContent = i18n('添加到主页');
     note.hidden = false;
     note.textContent = layout ? i18n('主页上还没有「快捷方式」模块：编辑布局 → 结构 → 添加模块 →「网站图标」。') : i18n('先打开一次新标签页，再来添加。');
     return;
   }
+  const hits = HBQuick.hits(layout, spaces, list, tab.url);
+  const here = hits.some(t => same(t, cur));
   btn.disabled = false;
-  btn.classList.toggle('added', i >= 0);
-  btn.querySelector('span').textContent = i >= 0 ? i18n('已在主页 · 点击移除') : i18n('添加到主页');
-  btn.querySelector('svg').innerHTML = i >= 0 ? '<path d="m5 12.5 4.5 4.5L19 7"/>' : '<path d="M12 5v14M5 12h14"/>';
+  btn.classList.toggle('added', here);
+  btn.querySelector('span').textContent = here ? i18n('已在主页 · 点击移除') : i18n('添加到主页');
+  btn.querySelector('svg').innerHTML = here ? '<path d="m5 12.5 4.5 4.5L19 7"/>' : '<path d="M12 5v14M5 12h14"/>';
+  const elsewhere = hits.filter(t => !same(t, cur));
+  if (elsewhere.length) { note.hidden = false; note.textContent = i18nf('已经加在：{0}', elsewhere.map(where).join('、')); }
 }
-async function commit() {
-  layout.savedAt = Date.now();
-  await chrome.storage.local.set({ layout });
-  paint();
+
+/* 改一处：先重新读存储（主页可能刚存过），在最新的数据上改，再写回去 */
+async function change(op) {
+  const t = cur && { space: cur.space, node: cur.node };
+  await load();
+  const target = t && list.find(x => same(x, t));
+  if (!target) { fillSelect(); paint(); return null; }
+  cur = target;
+  const r = op(target);
+  if (!r) return null;
+  await chrome.storage.local.set(r.changed === 'layout' ? { layout: r.layout } : { spaces: r.spaces });
+  layout = r.layout; spaces = r.spaces;
+  list = HBQuick.targets(layout, spaces, { names: spaceName, label: modLabel });
+  cur = list.find(x => same(x, t)) || cur;
+  fillSelect(); paint();
+  return r;
 }
 
 (async () => {
-  [{ layout } = {}, [tab] = []] = await Promise.all([
-    chrome.storage.local.get('layout'),
-    chrome.tabs.query({ active: true, currentWindow: true }),
-  ]);
+  let tabs;
+  [, tabs = []] = await Promise.all([load(), chrome.tabs.query({ active: true, currentWindow: true })]);
+  tab = tabs[0];
   if (layout?.page?.accent) document.documentElement.style.setProperty('--accent', layout.page.accent);
-  if (!tab || !/^https?:/.test(tab.url || '')) { $('#cant').hidden = false; return; }
+  if (!tab || !/^https?:/.test(tab.url || '')) { $('#cant').hidden = false; document.body.dataset.ready = '1'; return; }
   const host = new URL(tab.url).hostname.replace(/^www\./, '');
   $('#cur').hidden = false;
   $('#fav').src = `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(tab.url)}&size=32`;
   // 「页面 – 网站名」这类标题，优先取较短的网站名
   const parts = (tab.title || '').split(/ [-–—|·] /).map(x => x.trim()).filter(Boolean);
-  const last = parts[parts.length - 1] || '';
-  $('#title').value = (parts.length > 1 && last.length <= 16 && !last.includes('@') ? last : parts[0] || host).slice(0, 40);
+  const lastPart = parts[parts.length - 1] || '';
+  $('#title').value = (parts.length > 1 && lastPart.length <= 16 && !lastPart.includes('@') ? lastPart : parts[0] || host).slice(0, 40);
   $('#host').textContent = host;
-  paint();
+  fillSelect(); paint();
+  document.body.dataset.ready = '1';
 })();
 
+$('#where').onchange = (e) => { cur = list[+e.target.value] || cur; paint(); };
 $('#add').onclick = async () => {
-  const b = target(); if (!b) return;
-  const i = indexOf();
-  if (i >= 0) b.links.splice(i, 1);
-  else b.links.push({ title: $('#title').value.trim() || new URL(tab.url).hostname, url: tab.url });
-  await commit();
-  if (i < 0) { const n = $('#note'); n.hidden = false; n.textContent = i18n('已添加，打开新标签页就能看到。'); }
+  if (!cur || !tab) return;
+  const here = HBQuick.hits(layout, spaces, list, tab.url).some(t => same(t, cur));
+  const title = $('#title').value.trim() || new URL(tab.url).hostname;
+  const r = await change((t) => here ? HBQuick.remove(layout, spaces, t, tab.url) : HBQuick.add(layout, spaces, t, { title, url: tab.url }));
+  if (!r) return;
+  if (!here) {
+    await chrome.storage.local.set({ popupTarget: { space: cur.space, node: cur.node } });
+    const n = $('#note'); n.hidden = false;
+    n.textContent = list.length > 1 ? i18nf('已添加到「{0}」，打开新标签页就能看到。', where(cur)) : i18n('已添加，打开新标签页就能看到。');
+  }
 };
 $('#title').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('#add').click(); } };
 $('#title').onchange = async () => {
-  const i = indexOf(); if (i < 0) return;
-  target().links[i].title = $('#title').value.trim() || target().links[i].title;
-  await commit();
+  if (!cur || !tab || !HBQuick.hits(layout, spaces, list, tab.url).some(t => same(t, cur))) return;
+  const title = $('#title').value.trim();
+  if (title) await change((t) => HBQuick.rename(layout, spaces, t, tab.url, title));
 };
 $('#open').onclick = () => { chrome.tabs.create({}); window.close(); };
 $('#edit').onclick = () => { chrome.tabs.create({ url: 'index.html#edit' }); window.close(); };

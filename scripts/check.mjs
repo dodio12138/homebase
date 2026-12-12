@@ -160,7 +160,11 @@ for (const js of extFiles.filter(f => f.endsWith('.js'))) {
     }
   }
   for (const f of extFiles.filter(f => f.endsWith('.html'))) {
-    for (const m of readFileSync(join(EXT, f), 'utf8').matchAll(/(?:title|placeholder|aria-label)="([^"]*[\u4e00-\u9fa5][^"]*)"/g)) if (!(m[1] in en)) missing.add(`${f}：${m[1]}`);
+    const html = readFileSync(join(EXT, f), 'utf8');
+    for (const m of html.matchAll(/(?:title|placeholder|aria-label)="([^"]*[\u4e00-\u9fa5][^"]*)"/g)) if (!(m[1] in en)) missing.add(`${f}：${m[1]}`);
+    // 标签之间的文字（hbTranslateDom 按去掉首尾空白后的整段文字翻译；HB-029 起也查，以前只查属性）
+    if (!/hbTranslateDom|i18n\.js/.test(html)) continue;
+    for (const m of html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').matchAll(/>([^<]*[\u4e00-\u9fa5][^<]*)</g)) { const t = m[1].trim(); if (t && !(t in en)) missing.add(`${f}：${t.slice(0, 40)}`); }
   }
   for (const k of missing) fail('i18n-en.js', `没有英文：${k}`);
 }

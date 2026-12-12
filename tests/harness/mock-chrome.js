@@ -167,7 +167,8 @@
       },
       remove: () => later(true),
     },
-    tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); } },
+    // tabs.query：工具栏弹窗问「当前标签页」，测试在页面开始前放进 window.__HB_TAB（HB-029）
+    tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); }, query: () => later(window.__HB_TAB ? [window.__HB_TAB] : []) },
   };
   // SEED.without：模拟没有这些权限（比如以后改成可选权限、用户没有授予），对应的 API 不存在
   const removed = {};
