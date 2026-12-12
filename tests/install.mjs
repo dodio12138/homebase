@@ -42,7 +42,8 @@ async function startChrome() {
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--lang=zh-CN',
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost',
     ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []), 'about:blank'];
-  const proc = spawn(findChrome(), args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  // Linux 上的 Chrome 按 LANGUAGE 环境变量决定界面语言，--lang 不起作用
+  const proc = spawn(findChrome(), args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...process.env, LANGUAGE: 'zh_CN' } });
   const out = proc.stdio[3], inp = proc.stdio[4];
   let id = 0, buf = '';
   const pending = new Map(), handlers = new Set();
@@ -128,7 +129,9 @@ async function fresh(c, dir) {
   if (s.history || s.topSites) fails.push('全新安装就有了 history / topSites');
   // 全新安装第一次打开时只在内存里生成默认布局，第一次改动时才写入存储（另一台设备同步过来的布局可以直接采用）
   if (s.layout !== 'null') fails.push('全新安装还没改动就写了存储');
-  if (await nt.ev(`document.documentElement.lang`) !== 'zh-CN') fails.push('界面语言没有跟随浏览器（zh-CN）');
+  // 界面语言跟随浏览器：和浏览器实际报告的语言比（Linux 上的 Chrome 按 LANGUAGE 环境变量，不看 --lang）
+  const lang = await nt.ev(`({ page: document.documentElement.lang, nav: navigator.language })`);
+  if (lang.page !== (lang.nav.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en')) fails.push(`界面语言是 ${lang.page}，浏览器语言是 ${lang.nav}，没有跟随`);
   await nt.close();
   // 工具栏弹窗
   const pop = await open(c, `chrome-extension://${id}/popup.html`, POPUP_READY);
