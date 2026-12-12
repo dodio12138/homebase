@@ -24,6 +24,7 @@
 - **Structure tree.** Search modules by name, collapse containers, and lock modules so they can't be dragged or deleted by accident (separate from hiding). Click a row to scroll the page to that module.
 - **Drag and drop.** While dragging a module, a label next to the pointer says which container it will land in and at what position, and a line marks the spot; places where it can't go say why. Drag between the structure tree and the page; press Esc to cancel.
 - **Editor width.** The editor panel collapses to a slim strip (automatically in narrow windows), and the page keeps its real layout while you edit. “Preview width” shows the page at 900, 600 or 390 px without changing your settings.
+- **Workspaces.** Keep several independent home pages (work, study, home), each with its own modules, theme and search engine. Create, duplicate, rename, reorder, archive and restore them, and switch from the editor, the switcher in the bottom-left corner or the background menu. The browser reopens on the space you used last. Account sync currently covers the default space only.
 - **Day and night themes.** Optionally switch between a day theme and a night theme by the system light / dark setting or by the time. Off by default; a theme you pick yourself stays until the next switch.
 - **Multi-select and copy style.** Shift-, ⌘- or Ctrl-click modules in the same container to group them into a new container, duplicate, delete, lock, hide, align or resize them together — each action is one undo step, and nothing happens if a locked module is in the way. Copy a module's look (card, padding, colors, alignment) and paste it onto others with ⌥⌘C / ⌥⌘V.
 - **Simple by default.** The editor shows only the common properties (content, size, alignment, spacing, colors); everything else sits under a collapsed "Advanced settings" that says how many of them you've changed.
@@ -110,6 +111,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 结构树：按名字搜索模块、折叠容器、锁定模块防止误拖误删（和隐藏是两个开关）；点一行，页面滚到那个模块。
 - 拖动模块时，鼠标旁边写着会放到哪个容器、第几个，并画出插入线；不能放的地方写明原因。结构树和页面之间可以互相拖，按 Esc 取消。
 - 编辑面板可以收起成一条窄边（窗口窄时自动收起），编辑时页面的排列和实际一样；「预览宽度」可以看 900 / 600 / 390 px 宽时的样子，不改设置。
+- 工作空间：几套互相独立的主页（比如工作、学习、生活），各有自己的模块、主题和搜索引擎。可以新建、复制、改名、排序、归档、恢复；在编辑面板顶上、主页左下角或背景右击菜单里切换，重新打开浏览器还在原来的空间。跟随账号同步目前只对默认空间有效。
 - 可以打开日夜自动切换：按系统深浅色或按时间，白天和夜间各用一个主题（默认关闭；手动换的主题保留到下一次切换）。
 - 按住 Shift、⌘ 或 Ctrl 点同一个容器里的几个模块，可以一起包进新容器、复制、删除、锁定、隐藏、对齐、改占几列，每次都是一步撤销，有被锁住的就整批不做；还可以把一个模块的样子（卡片、内边距、颜色、对齐）复制到别的模块上（⌥⌘C / ⌥⌘V）。
 - 配色、背景、每个部件的颜色都能改。

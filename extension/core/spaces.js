@@ -55,7 +55,9 @@
       const id = newId(seen, active.slice(0, 30)); seen.add(id);
       list.push({ ...entry(id), name: a.name }); data[id] = data[active]; delete data[active]; fixes.push('active-data');
     }
-    return { spaces: { v: SPACES_V, active, list, data }, fixes };
+    const out = { v: SPACES_V, active, list, data };
+    if (raw.chip === false) out.chip = false; // 不在主页上显示切换按钮（HB-025）
+    return { spaces: out, fixes };
   }
   /* 丢了信息的修正（需要先把原样的索引备份起来） */
   const LOSSY = new Set(['bad-entry', 'bad-data']);
@@ -99,12 +101,75 @@
     return { spaces, write, fixes };
   }
 
+  /* ---------- 操作（HB-025） ----------
+     都不修改输入，返回新的索引；做不了（id 不存在、对当前空间归档等）时返回 null。
+     当前空间的布局在调用方手里（存储里的 layout），所以换空间时由调用方传进来、拿走目标空间的布局 */
+  const copy = (spaces) => clone(spaces);
+  const find = (spaces, id) => spaces.list.find(x => x.id === id);
+  const live = (spaces) => spaces.list.filter(x => !x.archived);
+  /* 新建一个空间：layout 是它的布局（新的空白主页，或当前空间的副本）。after：放在这个空间后面，默认放最后 */
+  function add(spaces, { name = '', layout, now = Date.now(), after } = {}) {
+    if (!isLayout(layout) || spaces.list.length >= MAX_SPACES) return null;
+    const s = copy(spaces), id = newId(s.list.map(x => x.id));
+    const e = entry(id, { name, at: now }), i = after ? s.list.findIndex(x => x.id === after) : -1;
+    if (i >= 0) s.list.splice(i + 1, 0, e); else s.list.push(e);
+    const { space, ...L } = clone(layout); s.data[id] = { ...L, savedAt: now };
+    return { spaces: s, id };
+  }
+  function rename(spaces, id, name) {
+    const s = copy(spaces), e = find(s, id);
+    if (!e || typeof name !== 'string') return null;
+    e.name = name.trim().slice(0, MAX_NAME);
+    return s;
+  }
+  /* 换到另一个空间：current 是当前空间的布局（存进索引），返回 { spaces, layout }，layout 是目标空间的布局（从索引里拿出来） */
+  function switchTo(spaces, id, current) {
+    const e = find(spaces, id);
+    if (!e || e.archived || id === spaces.active || !isLayout(current) || !isLayout(spaces.data[id])) return null;
+    const s = copy(spaces), { space, ...cur } = clone(current);
+    const layout = s.data[id]; delete s.data[id];
+    s.data[s.active] = cur; s.active = id;
+    return { spaces: s, layout };
+  }
+  /* 归档：不显示在切换列表里，数据还在。当前空间不能归档（先换到别的空间） */
+  function archive(spaces, id) {
+    const e = find(spaces, id);
+    if (!e || e.archived || id === spaces.active) return null;
+    const s = copy(spaces); find(s, id).archived = true; return s;
+  }
+  function unarchive(spaces, id) {
+    const e = find(spaces, id);
+    if (!e || !e.archived) return null;
+    const s = copy(spaces); find(s, id).archived = false; return s;
+  }
+  /* 永久删除：只能删已归档的。返回 { spaces, removed }，removed 交给 putBack 撤销 */
+  function remove(spaces, id) {
+    const i = spaces.list.findIndex(x => x.id === id);
+    if (i < 0 || !spaces.list[i].archived || id === spaces.active) return null;
+    const s = copy(spaces), e = s.list.splice(i, 1)[0], layout = s.data[id]; delete s.data[id];
+    return { spaces: s, removed: { entry: e, layout, index: i } };
+  }
+  function putBack(spaces, removed) {
+    if (!removed || !removed.entry || find(spaces, removed.entry.id) || !isLayout(removed.layout)) return null;
+    const s = copy(spaces);
+    s.list.splice(Math.min(removed.index, s.list.length), 0, clone(removed.entry)); s.data[removed.entry.id] = clone(removed.layout);
+    return s;
+  }
+  /* 在列表里挪一位（只在没归档的空间之间挪）。dir：-1 上移，1 下移 */
+  function move(spaces, id, dir) {
+    const vis = live(spaces).map(x => x.id), i = vis.indexOf(id), j = i + dir;
+    if (i < 0 || j < 0 || j >= vis.length) return null;
+    const s = copy(spaces), a = s.list.findIndex(x => x.id === id), b = s.list.findIndex(x => x.id === vis[j]);
+    [s.list[a], s.list[b]] = [s.list[b], s.list[a]];
+    return s;
+  }
+
   /* 当前空间在索引里的条目 */
   const activeEntry = (spaces) => spaces.list.find(x => x.id === spaces.active);
   /* 完整备份里的空间部分：索引 + 其他空间的布局（当前空间的布局就是备份里的 page / root） */
-  const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data });
+  const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data, ...(spaces.chip === false ? { chip: false } : {}) });
 
-  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup };
+  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup, live, add, rename, switchTo, archive, unarchive, remove, putBack, move };
   g.HBSpaces = HBSpaces;
   if (typeof module === 'object' && module.exports) module.exports = HBSpaces;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -2232,4 +2232,130 @@ export const SCENARIOS = [
       return fails;
     },
   },
+  {
+    name: 'spaces-switch',
+    desc: '工作空间（HB-025）：新建、改名、切换（来回换内容不变、撤销记录清空）、刷新后还在同一个空间、复制当前空间、归档和恢复、删除要点两次且能撤销、当前空间不能归档；主页左下角的切换按钮和菜单；只有默认空间跟随同步；以前的版本只列当前空间的；另一个标签页跟着换，那边没保存的改动存回原来的空间；另一个空间的界面语言不一样时重新载入；无障碍',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const L = async () => (await storage(a)).local;
+      const click = (sel, text) => a.eval(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find(x => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`);
+      try {
+        await sleep(300);
+        const orig = await inPage(a, `return H.note().text`);
+        // 新建
+        await inPage(a, `setEditing(true); tab = 'more'; renderSide();`);
+        want(await a.eval(`!!document.querySelector('#spaceBox .sp-row.cur')`), '「更多」里没有工作空间列表');
+        want(await a.eval(`document.querySelector('#spaceBtn')?.textContent.trim() === '默认空间'`), '编辑面板顶上应该显示「默认空间」');
+        want(!(await a.eval(`!!document.querySelector('#spaceChip')`)), '只有一个空间时主页上不该有切换按钮');
+        want(await click('#spaceBox .btns button', '新建空间'), '找不到「新建空间」按钮');
+        await sleep(400);
+        let st = await L();
+        const W = st.spaces.active;
+        want(W !== 'default' && st.spaces.list.length === 2 && st.layout.space === W, '新建后应该换到新空间：' + JSON.stringify({ a: W, n: st.spaces.list.length, s: st.layout.space }));
+        want(has(st.spaces.data.default, orig) && !has(st.layout, orig), '原来的主页应该存进索引，新空间是空白主页');
+        want(await a.eval(`document.activeElement?.dataset.fk === 'spaceName'`), '新建后名字输入框应该有焦点');
+        await a.eval(`(() => { const i = document.activeElement; i.value = '工作'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+        await sleep(200);
+        st = await L();
+        want(st.spaces.list.find(x => x.id === W)?.name === '工作', '改名没有保存');
+        want(await a.eval(`document.querySelector('#spaceBtn').textContent.trim() === '工作'`), '编辑面板顶上的名字没有更新');
+        // 在新空间里改一下，再换回去
+        await inPage(a, `page.title = '工作标题'; save(); flushSave();`); await sleep(100);
+        const syncBefore = JSON.stringify((await storage(a)).sync || {});
+        await sleep(4500); // 同步要 4 秒后才推送
+        want(JSON.stringify((await storage(a)).sync || {}) === syncBefore, '不是默认空间时不该推送到同步');
+        want(await a.eval(`!document.querySelector('#sideBody [data-fk="sync"], #syncBox')`) && /只对「默认空间」有效/.test(await a.eval(`document.querySelector('#sideBody').textContent`)), '不是默认空间时「同步」里应该说明只对默认空间有效');
+        await inPage(a, `takeSnapshot('preset')`); await sleep(200);
+        await inPage(a, `page.title = '工作标题2'; save();`); // 还没保存（250 ms 后才存）就换空间
+        want(await click('#spaceBox .sp-n', '默认空间'), '列表里找不到默认空间'); await sleep(400);
+        st = await L();
+        want(st.spaces.active === 'default' && st.layout.space === 'default' && await inPage(a, `return H.note().text`) === orig, '换回默认空间后内容不对');
+        want(st.spaces.data[W]?.page?.title === '工作标题2', '换走以后新空间的改动（包括还没来得及保存的）应该存在索引里：' + st.spaces.data[W]?.page?.title);
+        want(await a.eval(`document.querySelector('#undoBtn').disabled`), '换空间后撤销记录应该清空（不然会把别的空间的内容撤销进来）');
+        want(/已换到「默认空间」/.test(await inPage(a, `return H.toast()`)), '换空间后应该有提示');
+        await sleep(300);
+        want(!(await a.eval(`[...document.querySelectorAll('#snapList li')].some(li => /套用模板之前/.test(li.textContent))`)), '以前的版本里不该有别的空间的快照');
+        // 刷新：还在同一个空间；换到工作再刷新
+        await inPage(a, `goSpace(${JSON.stringify(W)})`); await sleep(300);
+        await openHomebase(b, origin, { page: a }); await sleep(400);
+        want(await a.eval(`page.title`) === '工作标题2' && await a.eval(`shown`) === W, '刷新后应该还在「工作」空间');
+        want(await a.eval(`document.querySelector('#spaceChip')?.textContent.trim() === '工作'`), '有两个空间时主页左下角应该有切换按钮，显示当前空间');
+        // 切换按钮的菜单
+        await a.eval(`document.querySelector('#spaceChip').click()`); await sleep(150);
+        const items = await a.eval(`[...document.querySelectorAll('.ctx .ctx-i .t')].map(x => x.textContent)`);
+        want(JSON.stringify(items.slice(0, 2)) === '["默认空间","工作"]' && items.includes('新建空间') && items.includes('管理空间…'), '切换菜单：' + JSON.stringify(items));
+        await click('.ctx .ctx-i', '默认空间'); await sleep(400);
+        want(await a.eval(`shown`) === 'default', '在切换菜单里点「默认空间」没换过去');
+        // 复制当前空间
+        await inPage(a, `setEditing(true); tab = 'more'; renderSide();`);
+        await click('#spaceBox .btns button', '复制当前空间'); await sleep(400);
+        st = await L();
+        const C = st.spaces.active;
+        want(C !== 'default' && C !== W && st.spaces.list.find(x => x.id === C)?.name === '默认空间 的副本' && JSON.stringify(st.layout.root) === JSON.stringify(st.spaces.data.default.root), '复制当前空间：' + JSON.stringify({ C, names: st.spaces.list.map(x => x.name) }));
+        await a.eval(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`); await sleep(100);
+        want(await inPage(a, `return editing`), '在名字输入框里按 Esc 不该退出编辑');
+        want(!(await a.eval(`!!document.querySelector('#spaceBox .sp-row.cur button[title="归档"]')`)), '当前空间不该有归档按钮');
+        // 归档、恢复、删除
+        await inPage(a, `goSpace('default')`); await sleep(300);
+        await inPage(a, `tab = 'more'; renderSide();`);
+        await a.eval(`[...document.querySelectorAll('#spaceBox .sp-row')].find(r => /的副本/.test(r.textContent)).querySelector('button[title="归档"]').click()`); await sleep(300);
+        st = await L();
+        want(st.spaces.list.find(x => x.id === C)?.archived === true && !!st.spaces.data[C], '归档后应该还留着数据');
+        want(!(await a.eval(`[...document.querySelectorAll('#spaceBox .sp-list:not(.arch) .sp-row')].some(r => /的副本/.test(r.textContent))`)), '归档的空间不该出现在列表里');
+        await a.eval(`document.querySelector('#spaceBtn').click()`); await sleep(150);
+        want(!(await a.eval(`[...document.querySelectorAll('.ctx .ctx-i .t')].some(x => /的副本/.test(x.textContent))`)), '归档的空间不该出现在切换菜单里');
+        await a.eval(`closeMenus(0)`);
+        await click('#spaceBox .arch button', '恢复'); await sleep(300);
+        want((await L()).spaces.list.find(x => x.id === C)?.archived === false, '恢复后应该回到列表');
+        await inPage(a, `archiveSpace(${JSON.stringify(C)})`); await sleep(300);
+        await click('#spaceBox .arch button', '删除'); await sleep(200);
+        want(!!(await L()).spaces.data[C], '删除只点一次不该删');
+        await click('#spaceBox .arch button', '再点一次确认'); await sleep(300);
+        st = await L();
+        want(!st.spaces.list.some(x => x.id === C) && !st.spaces.data[C], '点两次后应该删除');
+        await a.eval(`document.querySelector('.toast button').click()`); await sleep(300);
+        st = await L();
+        want(st.spaces.list.some(x => x.id === C && x.archived) && !!st.spaces.data[C], '删除后点「撤销」应该回来');
+        // 无障碍
+        const ally = await a.eval(`JSON.stringify({ u: __hbA11y.unnamed(), c: __hbA11y.lowContrast() })`);
+        const A11 = JSON.parse(ally);
+        want(!A11.u.length && !A11.c.length, '无障碍：' + ally.slice(0, 300));
+        await inPage(a, `setEditing(false)`); await sleep(300);
+        const A12 = JSON.parse(await a.eval(`JSON.stringify({ u: __hbA11y.unnamed(), c: __hbA11y.lowContrast() })`));
+        want(!A12.u.length && !A12.c.length, '无障碍（主页）：' + JSON.stringify(A12).slice(0, 300));
+        // 两个标签页：B 有没保存的改动时 A 换了空间
+        const { page: bb } = await openHomebase(b, origin, { context: a.ctx });
+        try {
+          await sleep(300);
+          want(await bb.eval(`shown`) === 'default', 'B 打开时应该是默认空间');
+          await bb.eval(`page.title = 'B 没保存的'; save();`);
+          await inPage(a, `goSpace(${JSON.stringify(W)})`);
+          for (let t = 0; t < 30 && (await bb.eval(`shown`)) !== W; t++) await sleep(100);
+          await sleep(300);
+          st = await L();
+          want(await bb.eval(`shown`) === W && await bb.eval(`page.title`) === '工作标题2', 'B 应该跟着换到「工作」');
+          want(st.spaces.data.default?.page?.title === 'B 没保存的', 'B 没保存的改动应该存回默认空间：' + st.spaces.data.default?.page?.title);
+          want(st.layout.space === W && st.layout.page.title === '工作标题2', 'B 的改动不该覆盖现在的布局');
+          want(/另一个标签页换到了空间「工作」/.test(await inPage(bb, `return H.toast()`)), 'B 应该有提示');
+          // B 改名，A 跟着更新
+          await inPage(bb, `putSpaces(HBSpaces.rename(spaces, ${JSON.stringify(W)}, '工作二'))`);
+          for (let t = 0; t < 20 && !(await a.eval(`document.querySelector('#spaceChip')?.textContent.trim() === '工作二'`)); t++) await sleep(100);
+          want(await a.eval(`document.querySelector('#spaceChip')?.textContent.trim() === '工作二'`), '别的标签页改名后这里的切换按钮没更新');
+        } finally { await bb.close(); }
+        // 另一个空间的界面语言不一样：换过去时重新载入
+        await inPage(a, `page.lang = 'en'; save(); flushSave();`); await sleep(200);
+        await a.eval(`localStorage.setItem('hbLang', 'en')`);
+        await a.eval(`window.__beforeSwitch = 1`);
+        await inPage(a, `goSpace('default')`).catch(() => {});
+        for (let t = 0; t < 30 && (await a.eval(`window.__beforeSwitch === 1`).catch(() => true)); t++) await sleep(100);
+        await sleep(800);
+        want(!(await a.eval(`window.__beforeSwitch === 1`).catch(() => true)), '换到界面语言不同的空间后应该马上重新载入（不是等下次打开）');
+        want(await a.eval(`shown`).catch(() => '') === 'default' && (await a.eval(`localStorage.getItem('hbLang')`).catch(() => '')) === 'auto', '重新载入后应该是默认空间、界面语言跟着换');
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
 ];

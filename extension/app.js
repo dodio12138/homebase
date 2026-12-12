@@ -99,6 +99,8 @@ function resolveColor(name, scope) {
 const ICONS = {
   grip: '<circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
   sliders: '<path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>',
+  spaces: '<path d="m12 4 8 4-8 4-8-4 8-4z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/>',
+  archive: '<rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/>',
   copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
   pencil: '<path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
@@ -565,7 +567,9 @@ const snap = () => JSON.stringify({ page, root });
 /* 工作空间（HB-024，见 core/spaces.js）：layout 是当前空间的布局，带上空间 id；spaces 是索引和其他空间的布局。
    spacesStored：存储里是不是已经有索引（全新安装第一次改动时才和布局一起写） */
 let spaces = HBSpaces.fresh(), spacesStored = false;
-const layoutObj = () => ({ v: 4, page, root, savedAt, space: spaces.active });
+/* 页面上显示的是哪个空间（HB-025）。一般就是 spaces.active；别的标签页刚换了空间、这里还没跟上时不一样，这时这里的改动存回它自己的空间 */
+let shown = HBSpaces.DEFAULT_ID;
+const layoutObj = () => ({ v: 4, page, root, savedAt, space: shown });
 /* 写布局时要不要顺带写索引 */
 const spacesWrite = () => spacesStored ? {} : { spaces };
 /* 多个标签页 / 设备同时改（HB-004）：最后保存的那一份生效，另一份存进 layoutConflicts（最多 10 份），并提示可以换过去。
@@ -583,7 +587,13 @@ function writeLocal(prev = null) {
     if (b !== prev && b !== snap()) lost.push({ reason, layout: ext }); // 和改动前的这里一样，说明那边其实没改什么
   }
   extLocal = extSync = null;
-  savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj(), ...spacesWrite() }); spacesStored = true; queueSync();
+  savedAt = Date.now();
+  if (shown !== spaces.active) {
+    // 别的标签页刚换了空间，这里还没跟上：这些改动属于原来的空间，存回索引里那个空间，不覆盖现在的布局（HB-025）
+    const L = { v: 4, page: clone(page), root: clone(root), savedAt };
+    if (!spaces.list.some(x => x.id === shown)) { const r = HBSpaces.add(spaces, { layout: L }); if (r) { spaces = r.spaces; shown = r.id; } } // 那个空间已经删了：存成新的空间
+    spaces.data[shown] = L; chrome.storage.local.set({ spaces });
+  } else { chrome.storage.local.set({ layout: layoutObj(), ...spacesWrite() }); spacesStored = true; queueSync(); }
   if (lost.length) keepConflicts(lost, 'theirs');
 }
 async function keepConflicts(list, which) {
@@ -593,7 +603,7 @@ async function keepConflicts(list, which) {
   for (const c of list) {
     const b = bodyOf(c.layout);
     if (arr.some(x => x?.layout && bodyOf(x.layout) === b)) continue;
-    arr.push({ at: Date.now(), reason: c.reason, layout: clone(c.layout) }); added++;
+    arr.push({ at: Date.now(), reason: c.reason, space: shown, layout: clone(c.layout) }); added++;
   }
   if (added) await chrome.storage.local.set({ layoutConflicts: arr.slice(-10) });
   if (!which) return;
@@ -654,8 +664,10 @@ function syncProblem(kind) {
     : kind === 'perMinute' || kind === 'perHour' ? i18n('同步太频繁，被 Chrome 暂时限制了，稍后会自动重试。')
     : i18n('同步失败，稍后会自动重试。');
 }
+/* 同步只跟随默认空间（HB-025）：别的空间只存在这台电脑上，多个空间一起同步在 HB-026 */
+const syncOn = () => page.sync !== false && shown === HBSpaces.DEFAULT_ID;
 function queueSync() {
-  if (page.sync === false || !chrome.storage.sync) return;
+  if (!syncOn() || !chrome.storage.sync) return;
   // 写入失败、正在等重试时，不因为新的改动提前重试（被限流时提前写只会再失败）；重试时会带上最新的布局
   if (syncT && syncState.kind && !SYNC_TOO_BIG.includes(syncState.kind)) return;
   clearTimeout(syncT); syncT = setTimeout(pushSync, 4000);
@@ -663,7 +675,7 @@ function queueSync() {
 let booted = false; // 启动完成前不推送、不接收同步：启动失败时绝不能把默认布局写出去
 async function pushSync() {
   clearTimeout(syncT); syncT = null;
-  if (!booted || page.sync === false || !chrome.storage.sync) return;
+  if (!booted || !syncOn() || !chrome.storage.sync) return;
   const enc = HBSync.encode({ v: 4, page, root }, savedAt || Date.now());
   const was = syncState.kind;
   syncState.bytes = enc.bytes;
@@ -712,7 +724,7 @@ function syncStatusEl() {
   return box;
 }
 async function pullSync() {
-  if (!chrome.storage.sync) return null;
+  if (!chrome.storage.sync || shown !== HBSpaces.DEFAULT_ID) return null;
   try {
     const d = HBSync.decode(await chrome.storage.sync.get(null));
     const o = d && d.layout;
@@ -731,7 +743,7 @@ function adoptLayout(L) {
 function markPushed(t) { pushedAt = t; chrome.storage.local.set({ syncPushedAt: t }); }
 /* 采用同步来的版本。这里有还没推送的改动时，先把这里的存成副本并提示 */
 function takeSync(L) {
-  const mine = page.sync !== false && savedAt > pushedAt ? copyOf() : null;
+  const mine = syncOn() && savedAt > pushedAt ? copyOf() : null;
   if (!adoptLayout(L)) return false;
   savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
   markPushed(L.savedAt);
@@ -755,9 +767,15 @@ function settleExternal() {
    之后一保存，那几个字就被覆盖了（HB-014 测试中发现）。现在先记在 extLocal / syncWhileBoot 里，启动完成后再处理 */
 let syncWhileBoot = false;
 chrome.storage.onChanged?.addListener((ch, area) => {
+  if (area !== 'local') return;
+  // 工作空间索引（HB-025）：别的标签页新建、改名、换了空间。启动期间先记下，启动完成后再用（启动时读到的可能已经旧了）
+  const SP = ch.spaces?.newValue;
+  if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; } } }
   const L = ch.layout?.newValue;
-  if (area !== 'local' || !L) return;
-  if (!booted) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
+  if (!L) { if (SP && booted) spacesChanged(); return; }
+  if (!booted) { if (SP || !(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
+  if ((L.space || HBSpaces.DEFAULT_ID) !== shown) return followSpace(L); // 别的标签页换了空间：跟着换
+  if (SP) spacesChanged();
   if (!(L.savedAt > savedAt)) return;
   if (editing || saveT) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
   takeLocal(L);
@@ -774,7 +792,7 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   onSyncMeta(ch.syncMeta.newValue);
 });
 function onSyncMeta(meta) {
-  if (page.sync === false || !(meta.savedAt > savedAt)) return;
+  if (!syncOn() || !(meta.savedAt > savedAt)) return;
   pullSync().then(L => {
     if (!L || L.savedAt <= savedAt) return;
     if (editing || saveT) { if (!(extSync?.savedAt >= L.savedAt)) extSync = L; return; }
@@ -3430,6 +3448,7 @@ function renderSideBody() {
       page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
       chrome.storage.local.remove('bgImage'); save(); render(); renderSide();
     } });
+    put(el('h5', { textContent: i18n('工作空间') }), spacesSection());
     put(
       el('h5', { textContent: i18n('备份与迁移') }),
       el('div', { className: 'btns' },
@@ -3437,9 +3456,11 @@ function renderSideBody() {
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg })),
       el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像、我的模板和我的主题，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
-      field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
-      el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
-      syncStatusEl(),
+      ...(shown === HBSpaces.DEFAULT_ID ? [
+        field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
+        el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
+        syncStatusEl()]
+        : [el('p', { className: 'hint', textContent: i18nf('跟随账号同步只对「{0}」有效，这个空间只保存在这台电脑上。', spaceName(spaces.list.find(x => x.id === HBSpaces.DEFAULT_ID))) })]),
       el('h5', { textContent: i18n('以前的版本') }), snapshotList(),
       el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset),
       el('h5', { textContent: i18n('关于') }),
@@ -3452,6 +3473,158 @@ function renderSideBody() {
 const TAB_ICON = { page: 'layout', block: 'blocks', colors: 'palette', more: 'more' };
 $$('.tabs button').forEach(b => b.prepend(icoEl(TAB_ICON[b.dataset.tab])));
 $$('.tabs button').forEach(b => b.onclick = () => { if (tab === b.dataset.tab) return; tab = b.dataset.tab; renderSide(); swapSide(); });
+
+/* ================= 工作空间（HB-025，数据格式和操作在 core/spaces.js） =================
+   每个空间是一份完整的布局；当前空间在 layout 里，其他的在 spaces.data 里。换空间时一次写入两个键。
+   同一时间所有标签页显示同一个空间：别的标签页换了，这里跟着换（这里没保存的改动先存回原来的空间） */
+let spaceNaming = null; // 正在改名的空间 { id, v }；null 表示没有
+let spacesWhileBoot = null;
+const spaceName = (e) => !e ? '' : e.name || (e.id === HBSpaces.DEFAULT_ID ? i18n('默认空间') : i18n('未命名空间'));
+const curSpace = () => spaces.list.find(x => x.id === shown);
+async function putSpaces(next) {
+  if (!next) return false;
+  spaces = next; spacesStored = true;
+  await chrome.storage.local.set({ spaces });
+  spacesChanged();
+  return true;
+}
+function spacesChanged() { renderSpaceUI(); if (editing && tab === 'more' && !spaceNaming) renderSide(); }
+/* 换到另一个空间：先存好没保存的改动；当前空间的布局存进索引，目标空间的布局放进 layout */
+async function goSpace(id, { quiet } = {}) {
+  if (!booted || id === shown) return false;
+  endThemePreview();
+  if (saveT) flushSave();
+  const r = HBSpaces.switchTo(spaces, id, copyOf());
+  if (!r) { toast(i18n('换不过去：这个空间不存在或已归档')); return false; }
+  if (!adoptLayout(r.layout)) { toast(i18n('这个空间的布局无法读取')); return false; }
+  spaces = r.spaces; spacesStored = true; shown = id;
+  await chrome.storage.local.set({ layout: layoutObj(), spaces });
+  enterSpace(r.layout.savedAt);
+  if (!quiet) toast(i18nf('已换到「{0}」', spaceName(curSpace())));
+  return true;
+}
+/* 别的标签页换了空间 */
+function followSpace(L) {
+  endThemePreview();
+  if (saveT) flushSave(); // 这里没保存的改动属于原来的空间：writeLocal 把它存回那个空间
+  if (!adoptLayout(L)) return;
+  shown = L.space || HBSpaces.DEFAULT_ID;
+  enterSpace(L.savedAt);
+  toast(i18nf('另一个标签页换到了空间「{0}」', spaceName(curSpace())));
+}
+/* 换了空间以后：撤销记录、选中、暂存的外部更新都属于上一个空间，清掉；界面语言不一样就重新载入；回到默认空间时看看同步有没有更新 */
+function enterSpace(at) {
+  savedAt = at || Date.now(); selId = null; multi = []; extLocal = extSync = null; spaceNaming = null;
+  lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
+  let cur = 'auto'; try { cur = localStorage.getItem('hbLang') || 'auto'; } catch (_) {}
+  if ((page.lang || 'auto') !== cur) return switchLang(page.lang);
+  render(); renderSide(); renderSpaceUI();
+  if (syncOn() && chrome.storage.sync) {
+    chrome.storage.sync.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {});
+    if (savedAt > pushedAt) queueSync();
+  }
+}
+/* 新建空间（空白主页，界面语言跟现在一样）或复制当前空间，换过去，打开改名 */
+async function createSpace(dupe) {
+  if (!booted) return;
+  endThemePreview();
+  if (saveT) flushSave();
+  const name = dupe ? i18nf('{0} 的副本', spaceName(curSpace())) : i18nf('空间 {0}', spaces.list.length + 1);
+  const layout = dupe ? copyOf() : { v: 4, page: { ...clone(DEFAULT_PAGE), lang: page.lang }, root: defaultTree(), savedAt: Date.now() };
+  const r = HBSpaces.add(spaces, { name, layout, after: shown });
+  if (!r) return toast(i18nf('最多 {0} 个空间', HBSpaces.MAX_SPACES));
+  spaces = r.spaces;
+  if (!await goSpace(r.id, { quiet: true })) return;
+  if (!editing) setEditing(true);
+  tab = 'more'; spaceNaming = { id: r.id, v: name }; renderSide();
+  setTimeout(() => { const i = $('#sideBody [data-fk="spaceName"]'); if (i) { i.focus(); i.select(); i.closest('li')?.scrollIntoView({ block: 'nearest' }); } }, 60);
+  toast(dupe ? i18n('已复制当前空间，可以改个名字') : i18n('已新建空间，可以改个名字'));
+}
+async function archiveSpace(id) {
+  const e = spaces.list.find(x => x.id === id);
+  if (!await putSpaces(HBSpaces.archive(spaces, id))) return;
+  toast(i18nf('已归档「{0}」，可以在「已归档」里恢复', spaceName(e)), { t: i18n('撤销'), run: () => putSpaces(HBSpaces.unarchive(spaces, id)) }, 6000);
+}
+async function deleteSpace(id) {
+  const r = HBSpaces.remove(spaces, id);
+  if (!r || !await putSpaces(r.spaces)) return;
+  toast(i18nf('已删除空间「{0}」', spaceName(r.removed.entry)), { t: i18n('撤销'), run: () => putSpaces(HBSpaces.putBack(spaces, r.removed)) }, 8000);
+}
+function saveSpaceName() {
+  const n = spaceNaming; spaceNaming = null;
+  if (!n) return;
+  putSpaces(HBSpaces.rename(spaces, n.id, n.v)).then(ok => { if (!ok) renderSide(); });
+}
+function openSpaces() { if (!editing) setEditing(true); selId = null; tab = 'more'; renderSide(); setTimeout(() => $('#spaceBox')?.scrollIntoView({ block: 'start' }), 50); }
+const spaceItems = () => HBSpaces.live(spaces).map(x => ({ t: spaceName(x), on: x.id === shown, radio: true, run: () => goSpace(x.id) }));
+function spaceMenu(btn) {
+  const r = btn.getBoundingClientRect();
+  showCtx([{ title: i18n('工作空间'), items: [...spaceItems(), '-',
+    { t: i18n('新建空间'), i: 'plus', run: () => createSpace(false) },
+    { t: i18n('管理空间…'), i: 'sliders', run: openSpaces }] }], r.left, r.bottom + 4);
+  const m = menus[0]?.el, h = m?.offsetHeight || 0;
+  if (m && r.bottom + 4 + h > innerHeight - 8) { m.style.top = Math.max(8, r.top - h - 4) + 'px'; m.style.transformOrigin = 'bottom left'; } // 下面放不下（左下角的按钮）：放到按钮上面
+}
+/* 编辑面板顶上的空间按钮；主页左下角的切换按钮（有两个以上空间、没关掉时才显示） */
+function renderSpaceUI() {
+  const name = spaceName(curSpace()), label = i18nf('工作空间：{0}，点一下切换', name);
+  let pill = $('#spaceBtn');
+  if (!pill) { pill = el('button', { id: 'spaceBtn', className: 'sp-pill', onclick: (e) => { e.stopPropagation(); spaceMenu(pill); } }); $('#side .side-head')?.after(el('div', { className: 'sp-bar' }, pill)); }
+  pill.replaceChildren(icoEl('spaces'), el('span', { textContent: name }), icoEl('down'));
+  pill.title = i18n('切换工作空间'); pill.setAttribute('aria-label', label);
+  let chip = $('#spaceChip');
+  if (!(HBSpaces.live(spaces).length > 1 && spaces.chip !== false)) { chip?.remove(); return; }
+  if (!chip) { chip = el('button', { id: 'spaceChip', className: 'fab sp-chip', onclick: (e) => { e.stopPropagation(); spaceMenu(chip); } }); document.body.append(chip); }
+  chip.replaceChildren(icoEl('spaces'), el('span', { textContent: name }));
+  chip.title = i18n('切换工作空间'); chip.setAttribute('aria-label', label);
+}
+/* 「更多」里的工作空间列表 */
+function spacesSection() {
+  const live = HBSpaces.live(spaces), arch = spaces.list.filter(x => x.archived);
+  const mini = (icon, title, run, name) => el('button', { className: 'mini', title, ariaLabel: title + ' ' + name, onclick: run }, icoEl(icon));
+  const gap = () => el('span', { className: 'mini-gap' });
+  const syncsDefault = (shown === HBSpaces.DEFAULT_ID ? page : spaces.data[HBSpaces.DEFAULT_ID]?.page)?.sync !== false;
+  const nameRow = (x) => el('li', { className: 'sp-row naming' },
+    el('input', { type: 'text', value: spaceNaming.v, maxLength: HBSpaces.MAX_NAME, ariaLabel: i18n('空间的名字'), dataset: { fk: 'spaceName' },
+      oninput: (e) => { spaceNaming.v = e.target.value; },
+      onkeydown: (e) => { if (imeBusy(e)) return; if (e.key === 'Enter') { e.preventDefault(); saveSpaceName(); } else if (e.key === 'Escape') { e.stopPropagation(); spaceNaming = null; renderSide(); } } }),
+    el('button', { className: 'b primary', textContent: i18n('保存'), onclick: saveSpaceName }),
+    el('button', { className: 'b', textContent: i18n('取消'), onclick: () => { spaceNaming = null; renderSide(); } }));
+  const ul = el('ul', { className: 'sp-list' }, live.map((x, i) => {
+    if (spaceNaming?.id === x.id) return nameRow(x);
+    const cur = x.id === shown, nm = spaceName(x);
+    return el('li', { className: 'sp-row' + (cur ? ' cur' : '') },
+      el('button', { className: 'sp-go', title: cur ? i18n('当前空间') : i18n('换到这个空间'), ariaCurrent: cur ? 'true' : null, onclick: () => { if (!cur) goSpace(x.id); } },
+        el('span', { className: 'sp-dot' }), el('span', { className: 'sp-n', textContent: nm }),
+        x.id === HBSpaces.DEFAULT_ID && syncsDefault ? el('small', { textContent: i18n('同步') }) : null),
+      mini('pencil', i18n('重命名'), () => { spaceNaming = { id: x.id, v: x.name || nm }; renderSide(); setTimeout(() => { const t = $('#sideBody [data-fk="spaceName"]'); t?.focus(); t?.select(); }, 30); }, nm),
+      i > 0 ? mini('arrowup', i18n('上移'), () => putSpaces(HBSpaces.move(spaces, x.id, -1)), nm) : gap(),
+      i < live.length - 1 ? mini('arrowdown', i18n('下移'), () => putSpaces(HBSpaces.move(spaces, x.id, 1)), nm) : gap(),
+      cur ? gap() : mini('archive', i18n('归档'), () => archiveSpace(x.id), nm));
+  }));
+  const box = el('div', { id: 'spaceBox' }, ul,
+    el('div', { className: 'btns' },
+      el('button', { className: 'b', textContent: i18n('新建空间'), onclick: () => createSpace(false) }),
+      el('button', { className: 'b', textContent: i18n('复制当前空间'), onclick: () => createSpace(true) })));
+  const chipOpt = { chip: spaces.chip !== false };
+  if (live.length > 1) box.append(field({ k: 'chip', label: i18n('在主页上显示切换按钮'), t: 'toggle' }, chipOpt,
+    () => { const { chip, ...rest } = spaces; putSpaces(chipOpt.chip ? rest : { ...rest, chip: false }); }));
+  if (arch.length) {
+    box.append(el('h6', { textContent: i18nf('已归档（{0}）', arch.length) }));
+    box.append(el('ul', { className: 'sp-list arch' }, arch.map(x => {
+      const nm = spaceName(x);
+      let armed = false;
+      const del = el('button', { className: 'b danger', textContent: i18n('删除'), ariaLabel: i18n('删除') + ' ' + nm, onclick: () => {
+        if (!armed) { armed = true; del.textContent = i18n('再点一次确认'); setTimeout(() => { armed = false; del.textContent = i18n('删除'); }, 3000); return; }
+        deleteSpace(x.id);
+      } });
+      return el('li', { className: 'sp-row' }, el('span', { className: 'sp-go off' }, el('span', { className: 'sp-n', textContent: nm })),
+        el('button', { className: 'b', textContent: i18n('恢复'), ariaLabel: i18n('恢复') + ' ' + nm, onclick: () => putSpaces(HBSpaces.unarchive(spaces, x.id)) }), del);
+    })));
+  }
+  box.append(el('p', { className: 'hint', textContent: i18n('每个空间有自己的模块、主题、搜索引擎和页面设置；背景图、头像、我的模板和我的主题所有空间共用。归档的空间不出现在切换列表里，数据都在。') }));
+  return box;
+}
 
 /* 背景图、导入导出 */
 function pickFile(accept, cb) {
@@ -3541,7 +3714,7 @@ async function applyAll(x, extra = {}) {
   const at = Date.now();
   const sp = x.spaces || spaces;
   await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at, space: sp.active }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes, spaces: sp });
-  spaces = clone(sp); spacesStored = true;
+  spaces = clone(sp); spacesStored = true; shown = sp.active; selId = null; renderSpaceUI();
   if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
   redoStack = []; extLocal = extSync = null;
   page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl); myThemes = clone(x.myThemes);
@@ -3777,6 +3950,7 @@ document.addEventListener('contextmenu', (e) => {
     if (any && !any.readOnly) own.push({ t: i18n('添加网站…'), i: 'plus', run: () => openTileModal(i18n('添加网站'), '', '', (tt, u) => any.add(tt, u)) });
   }
   groups.push({ title: nodeName(n), items: [...own, ...(own.length ? ['-'] : []), ...nodeCtx(n)] });
+  if (n.id === 'root' && HBSpaces.live(spaces).length > 1) groups.push({ title: i18n('工作空间'), items: spaceItems() });
   showCtx(groups, e.clientX, e.clientY);
 });
 addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0); }, true);
@@ -3826,7 +4000,7 @@ async function takeSnapshot(reason, withBg) {
   // 打开主页时的快照：30 分钟内存过就不再读存储（快照可能有几百 KB）
   let last = 0; try { last = +localStorage.getItem('hbSnapAt') || 0; } catch (_) {}
   if (reason === 'open' && Date.now() - last < HBBackup.SNAP_GAP) return;
-  const entry = { at: Date.now(), reason, layout: { v: 4, page: clone(page), root: clone(root) } };
+  const entry = { at: Date.now(), reason, space: shown, layout: { v: 4, page: clone(page), root: clone(root) } };
   if (withBg && HBBackup.isImageData(bgImage)) entry.bgImage = bgImage;
   try {
     const { layoutSnapshots: old } = await chrome.storage.local.get('layoutSnapshots');
@@ -3840,7 +4014,7 @@ function snapshotList() {
   const ul = el('ul', { id: 'snapList', className: 'snaps' });
   const wrap = el('div', {}, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，保留最近 10 份。恢复前会先把当前的布局也存一份，恢复后可以撤销。') }));
   chrome.storage.local.get('layoutSnapshots').then(({ layoutSnapshots: L }) => {
-    const list = (Array.isArray(L) ? L : []).filter(HBBackup.isSnapshot).reverse();
+    const list = (Array.isArray(L) ? L : []).filter(s => HBBackup.isSnapshot(s) && (s.space || HBSpaces.DEFAULT_ID) === shown).reverse(); // 只列这个空间的（HB-025）
     if (!list.length) { ul.replaceWith(el('p', { id: 'snapList', className: 'hint', textContent: i18n('还没有保存的版本。') })); return; }
     ul.replaceChildren(...list.map(s => {
       let n = 0; try { walk(s.layout.root, () => n++); } catch (_) {}
@@ -3889,13 +4063,13 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   const local = layout;
   // 工作空间（HB-024）：第一次用这个版本时，现有的布局变成默认空间，并把原样的布局存一份 layoutV4Backup。幂等；全新安装不写
   const M = HBSpaces.migrate({ layout: local, spaces: spRaw, layoutV4Backup: v4b });
-  spaces = M.spaces; spacesStored = spRaw != null || !!M.write.spaces;
+  spaces = M.spaces; spacesStored = spRaw != null || !!M.write.spaces; shown = spaces.active;
   if (Object.keys(M.write).length) chrome.storage.local.set(M.write);
   if (M.fixes.length && !M.fixes.includes('migrated')) console.warn('Homebase: 工作空间索引有问题，已修正', M.fixes);
   // 以前的版本没记录推送时间：当作已经推送过（和以前的行为一样，不会凭空产生冲突副本）
   pushedAt = typeof sp === 'number' ? sp : (local?.savedAt || 0);
   let remote = null, pushLater = false, unpushed = null;
-  if (local?.page?.sync !== false) {
+  if (local?.page?.sync !== false && shown === HBSpaces.DEFAULT_ID) {
     remote = await pullSync();
     if (remote && remote.savedAt > (local?.savedAt || 0)) {
       layout = remote;
@@ -3960,8 +4134,10 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if (dn) dayNightToast(dn);
   scheduleDayNight();
   // 启动期间别处写入的更新：比这里读到的新，就采用（这里有没保存的改动时，保存时会把那一份存成冲突副本）
-  if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null;
-  settleExternal();
+  if (spacesWhileBoot) { const c = HBSpaces.clean(spacesWhileBoot); spacesWhileBoot = null; if (c) spaces = c.spaces; }
+  renderSpaceUI();
+  if (extLocal && (extLocal.space || HBSpaces.DEFAULT_ID) !== shown) { const L = extLocal; extLocal = null; followSpace(L); } // 启动期间别的标签页换了空间
+  else { if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null; settleExternal(); }
   if (syncWhileBoot) { syncWhileBoot = false; chrome.storage.sync?.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {}); }
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => setEditing(true), 150); }
 }).catch(bootFailed);

@@ -90,3 +90,68 @@ test('newId / forBackup / activeEntry', () => {
   const b = S.forBackup(sp); b.list[0].name = 'x';
   assert.equal(sp.list[0].name, '', 'forBackup 是副本');
 });
+
+/* ---------- HB-025：操作 ---------- */
+const base = () => S.migrate({ layout: L('默认的') }, { now: NOW }).spaces;
+test('add：新空间的布局进 data（去掉 space 标记、savedAt 是创建时间）；after 决定位置；不修改输入；到上限返回 null', () => {
+  const sp = base(), before = JSON.stringify(sp);
+  const r = S.add(sp, { name: '  工作 ', layout: L('新的', { space: 'default' }), now: 7 });
+  assert.equal(JSON.stringify(sp), before);
+  assert.ok(S.isId(r.id) && r.id !== 'default');
+  assert.deepEqual(r.spaces.list.map(x => x.name), ['', '工作']);
+  assert.equal(r.spaces.data[r.id].root.kids[0].text, '新的');
+  assert.equal(r.spaces.data[r.id].savedAt, 7);
+  assert.equal('space' in r.spaces.data[r.id], false);
+  assert.equal(r.spaces.active, 'default', '新建不换过去');
+  const r2 = S.add(r.spaces, { name: '中间', layout: L(), after: 'default' });
+  assert.deepEqual(r2.spaces.list.map(x => x.name), ['', '中间', '工作']);
+  assert.equal(S.add(sp, { layout: { nope: 1 } }), null);
+  let big = sp; for (let i = 1; i < S.MAX_SPACES; i++) big = S.add(big, { layout: L() }).spaces;
+  assert.equal(big.list.length, S.MAX_SPACES); assert.equal(S.add(big, { layout: L() }), null);
+});
+test('switchTo：当前布局存进 data，目标布局拿出来；来回换内容不变；不能换到归档的、不存在的、当前的', () => {
+  const a = S.add(base(), { name: 'W', layout: L('W 的') });
+  const cur = L('默认的', { space: 'default', savedAt: 9 });
+  const r = S.switchTo(a.spaces, a.id, cur);
+  assert.equal(r.spaces.active, a.id);
+  assert.equal(r.layout.root.kids[0].text, 'W 的');
+  assert.equal(r.spaces.data[a.id], undefined);
+  assert.equal(r.spaces.data.default.root.kids[0].text, '默认的');
+  assert.equal(r.spaces.data.default.savedAt, 9);
+  assert.equal('space' in r.spaces.data.default, false);
+  const back = S.switchTo(r.spaces, 'default', { ...r.layout, space: a.id });
+  assert.equal(back.layout.root.kids[0].text, '默认的');
+  assert.equal(back.spaces.data[a.id].root.kids[0].text, 'W 的');
+  assert.deepEqual(S.clean(back.spaces).fixes, [], '换完以后索引是干净的');
+  assert.equal(S.switchTo(a.spaces, 'default', cur), null, '已经是当前空间');
+  assert.equal(S.switchTo(a.spaces, 'nope', cur), null);
+  assert.equal(S.switchTo(S.archive(a.spaces, a.id), a.id, cur), null, '归档的不能换过去');
+  assert.equal(S.switchTo(a.spaces, a.id, null), null, '当前布局读不了时不换（不能把它丢了）');
+});
+test('rename / archive / unarchive / remove / putBack / move', () => {
+  let sp = S.add(base(), { name: 'A', layout: L('A') }).spaces;
+  const A = sp.list[1].id;
+  sp = S.add(sp, { name: 'B', layout: L('B') }).spaces; const B = sp.list[2].id;
+  assert.equal(S.rename(sp, A, ' x'.repeat(30)).list[1].name.length, 40);
+  assert.equal(S.rename(sp, 'nope', 'x'), null);
+  assert.equal(S.archive(sp, 'default'), null, '当前空间不能归档');
+  const ar = S.archive(sp, A);
+  assert.equal(ar.list[1].archived, true); assert.ok(ar.data[A], '归档不删数据');
+  assert.deepEqual(S.live(ar).map(x => x.id), ['default', B]);
+  assert.equal(S.unarchive(ar, A).list[1].archived, false);
+  assert.equal(S.remove(sp, A), null, '没归档的不能删');
+  const rm = S.remove(ar, A);
+  assert.deepEqual(rm.spaces.list.map(x => x.id), ['default', B]); assert.equal(rm.spaces.data[A], undefined);
+  const pb = S.putBack(rm.spaces, rm.removed);
+  assert.deepEqual(pb, ar, '撤销删除后和删除前一样');
+  assert.equal(S.putBack(pb, rm.removed), null, '已经在了');
+  assert.deepEqual(S.move(sp, B, -1).list.map(x => x.id), ['default', B, A]);
+  assert.equal(S.move(sp, 'default', -1), null); assert.equal(S.move(sp, B, 1), null);
+  assert.deepEqual(S.move(ar, B, -1).list.map(x => x.id), [B, A, 'default'], '跳过归档的：B 和默认空间换位置，归档的 A 不动');
+});
+test('clean / forBackup 保留「不显示切换按钮」', () => {
+  const sp = { ...base(), chip: false };
+  assert.equal(S.clean(sp).spaces.chip, false);
+  assert.equal(S.forBackup(sp).chip, false);
+  assert.equal('chip' in S.clean(base()).spaces, false);
+});
