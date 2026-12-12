@@ -18,8 +18,15 @@
   const isLayout = (L) => isObj(L) && (isObj(L.root) || Array.isArray(L.blocks));
   const isId = (id) => typeof id === 'string' && ID.test(id);
 
+  /* 列表里的一项。HB-026 的同步状态只在打开同步的空间上有：sync（跟随账号同步）、rev（最后一次推送或拉取的修订号）、pushedAt（那个版本的 savedAt） */
   function entry(id, x = {}) {
-    return { id, name: typeof x.name === 'string' ? x.name.trim().slice(0, MAX_NAME) : '', at: Number.isFinite(x.at) ? x.at : 0, archived: x.archived === true };
+    const e = { id, name: typeof x.name === 'string' ? x.name.trim().slice(0, MAX_NAME) : '', at: Number.isFinite(x.at) ? x.at : 0, archived: x.archived === true };
+    if (x.sync === true) {
+      e.sync = true;
+      if (Number.isInteger(x.rev) && x.rev > 0) e.rev = x.rev;
+      if (Number.isFinite(x.pushedAt) && x.pushedAt > 0) e.pushedAt = x.pushedAt;
+    }
+    return e;
   }
   /* 只有一个默认空间的索引 */
   function fresh(now = 0, id = DEFAULT_ID) { return { v: SPACES_V, active: id, list: [entry(id, { at: now })], data: {} }; }
@@ -164,12 +171,37 @@
     return s;
   }
 
+  /* ---------- 同步（HB-026） ----------
+     收到同步里一个空间的版本 remote = { rev, savedAt, layout } 时怎么办。e 是本地的条目（没有就是 undefined），local 是本地这个空间的布局。
+     same(a, b)：两份布局内容一样（由调用方比较，这里不关心格式）。返回：
+       'create'        本地没有这个空间：新建
+       'ignore'        本地关了这个空间的同步
+       'seen'          这个版本已经推送或拉取过（修订号和保存时间都一样）
+       'same'          内容一样，只记下修订号
+       'take'          本地没有没推送的改动：用同步来的
+     同步里的修订号不比本地记的新、却又不是那个版本：另一台电脑同时推送，把这里推送的那份盖掉了。这里的那份在同步里已经没了，算两边都改了
+       'conflict-take' 两边都改了，同步来的更新：用同步来的，本地的存成副本
+       'conflict-keep' 两边都改了，本地的更新：留着本地的（之后推送），同步来的存成副本 */
+  function syncPull(e, local, remote, same) {
+    if (!remote || !Number.isInteger(remote.rev) || !isLayout(remote.layout)) return 'ignore';
+    if (!e) return 'create';
+    if (!e.sync) return 'ignore';
+    const rev = e.rev || 0;
+    if (remote.rev === rev && remote.savedAt === e.pushedAt) return 'seen';
+    if (!isLayout(local) || same(local, remote.layout)) return isLayout(local) ? 'same' : 'take';
+    const dirty = !e.pushedAt || (local.savedAt || 0) > e.pushedAt || remote.rev <= rev;
+    if (!dirty) return 'take';
+    return (remote.savedAt || 0) >= (local.savedAt || 0) ? 'conflict-take' : 'conflict-keep';
+  }
+  /* 这个空间有没有要推送的改动 */
+  const syncDirty = (e, local) => !!e && e.sync === true && isLayout(local) && (!e.pushedAt || (local.savedAt || 0) > e.pushedAt);
+
   /* 当前空间在索引里的条目 */
   const activeEntry = (spaces) => spaces.list.find(x => x.id === spaces.active);
   /* 完整备份里的空间部分：索引 + 其他空间的布局（当前空间的布局就是备份里的 page / root） */
   const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data, ...(spaces.chip === false ? { chip: false } : {}) });
 
-  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup, live, add, rename, switchTo, archive, unarchive, remove, putBack, move };
+  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup, live, add, rename, switchTo, archive, unarchive, remove, putBack, move, syncPull, syncDirty };
   g.HBSpaces = HBSpaces;
   if (typeof module === 'object' && module.exports) module.exports = HBSpaces;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

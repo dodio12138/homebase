@@ -2265,7 +2265,7 @@ export const SCENARIOS = [
         const syncBefore = JSON.stringify((await storage(a)).sync || {});
         await sleep(4500); // 同步要 4 秒后才推送
         want(JSON.stringify((await storage(a)).sync || {}) === syncBefore, '不是默认空间时不该推送到同步');
-        want(await a.eval(`!document.querySelector('#sideBody [data-fk="sync"], #syncBox')`) && /只对「默认空间」有效/.test(await a.eval(`document.querySelector('#sideBody').textContent`)), '不是默认空间时「同步」里应该说明只对默认空间有效');
+        want(await a.eval(`!document.querySelector('#syncBox')`) && /每个空间单独选择要不要同步/.test(await a.eval(`document.querySelector('#sideBody').textContent`)), '新空间默认不同步，「同步」里应该说明每个空间单独选择');
         await inPage(a, `takeSnapshot('preset')`); await sleep(200);
         await inPage(a, `page.title = '工作标题2'; save();`); // 还没保存（250 ms 后才存）就换空间
         want(await click('#spaceBox .sp-n', '默认空间'), '列表里找不到默认空间'); await sleep(400);
@@ -2352,6 +2352,159 @@ export const SCENARIOS = [
         await sleep(800);
         want(!(await a.eval(`window.__beforeSwitch === 1`).catch(() => true)), '换到界面语言不同的空间后应该马上重新载入（不是等下次打开）');
         want(await a.eval(`shown`).catch(() => '') === 'default' && (await a.eval(`localStorage.getItem('hbLang')`).catch(() => '')) === 'auto', '重新载入后应该是默认空间、界面语言跟着换');
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'spaces-sync',
+    desc: '工作空间的同步（HB-026）：新空间默认不同步，打开后推送到单独的键（默认空间的键不变，旧版本照样能读）；另一台电脑改了不在显示的空间、改了正在显示的空间（两边都改了时留副本、能换回来）、新建了空间、停止同步了空间；关掉时同步里的那份删掉；打开时拉取关着时的更新；容量不够时说明是哪个空间，关掉别的空间的同步后自动再试；同一台电脑另一个标签页不产生冲突副本',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const st = async () => storage(a);
+      // 另一台电脑推送了这个空间：以这里的布局为底，改标题
+      const remote = (id, title, rev, ahead = 2000, name) => inPage(a, `
+        const base = JSON.parse(JSON.stringify(layoutOfSpace(${JSON.stringify(id)}) || { v: 4, page: clone(DEFAULT_PAGE), root: defaultTree() }));
+        base.page.title = ${JSON.stringify(title)};
+        const enc = HBSync.encodeSpace(${JSON.stringify(id)}, { v: 4, page: base.page, root: base.root }, { savedAt: Date.now() + ${ahead}, rev: ${rev}, name: ${JSON.stringify(name ?? '工作')} });
+        await chrome.storage.sync.set(enc.items);`);
+      const entryOf = (id) => a.eval(`JSON.stringify(spaces.list.find(x => x.id === ${JSON.stringify(id)}) || null)`).then(JSON.parse);
+      try {
+        await sleep(3600); // 默认空间打开 3 秒后第一次推送
+        await inPage(a, `await createSpace(false)`); await sleep(300);
+        const W = await a.eval(`shown`);
+        await inPage(a, `spaceNaming = null; await putSpaces(HBSpaces.rename(spaces, shown, '工作'));`);
+        await sleep(4600);
+        want(!Object.keys((await st()).sync).some(k => k.startsWith('spm_')), '新空间默认不该同步');
+        // 打开同步（点「更多 › 同步」里的开关）
+        await inPage(a, `setEditing(true); tab = 'more'; renderSide();`);
+        await a.eval(`document.querySelector('#sideBody [data-fk="sync"]')?.click() ?? [...document.querySelectorAll('#sideBody .tg, #sideBody label')].find(x => /跟随账号同步/.test(x.textContent))?.querySelector('input,button')?.click()`);
+        await sleep(600);
+        let S = await st(), dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want((await entryOf(W))?.sync === true, '点开关后应该打开同步');
+        want(dec && dec.rev === 1 && dec.name === '工作' && JSON.stringify(dec.layout.root) === JSON.stringify(await a.eval(`JSON.stringify(root)`).then(JSON.parse)), '打开后应该推送到 spm_ / spc_ 键：' + JSON.stringify(dec && { rev: dec.rev, name: dec.name }));
+        want(!!S.sync.syncMeta && (() => { try { return !!JSON.parse(Array.from({ length: S.sync.syncMeta.n }, (_, i) => S.sync['sync_' + i]).join('')).root; } catch (_) { return false; } })(), '默认空间的同步键（旧版本读的）应该还在、能读');
+        want(/已同步，修订 1/.test(await a.eval(`document.querySelector('#syncBox')?.textContent || ''`)), '同步状态里应该显示修订号');
+        want(await a.eval(`[...document.querySelectorAll('#spaceBox .sp-row')].find(r => /工作/.test(r.textContent))?.textContent.includes('同步')`), '空间列表里应该标出「同步」');
+        // 改一下：4 秒后推送
+        await inPage(a, `page.title = 'W1'; save(); flushSave();`); await sleep(4600);
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.rev === 2 && dec.layout.page.title === 'W1', '改动后应该推送（修订 2）：' + JSON.stringify(dec && [dec.rev, dec.layout.page.title]));
+        want((await st()).local.spaces.list.find(x => x.id === W)?.rev === 2, '推送后本地存的修订号也要更新（不然下次打开会再推一遍）');
+        // 离开时还没推送，另一台电脑推送了一个更旧的改动：不在显示的空间里两边都改了，留这里的、那份存成这个空间的副本
+        await inPage(a, `page.title = 'W-离开前'; save(); flushSave(); clearTimeout(spT); spT = null; await goSpace('default'); clearTimeout(spT); spT = null;`);
+        await remote(W, 'W-更旧的', 3, -600000); await sleep(600);
+        S = await st();
+        want(await a.eval(`spaces.data[${JSON.stringify(W)}]?.page.title`) === 'W-离开前' && (S.local.layoutConflicts || []).some(c => c.space === W && c.layout.page.title === 'W-更旧的'), '不在显示的空间两边都改了：应该留这里更新的、那份存成这个空间的副本');
+        await inPage(a, `await pushSpaces()`); await sleep(200);
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.rev === 4 && dec.layout.page.title === 'W-离开前', '留下的这份应该推送出去（修订 4）：' + JSON.stringify(dec && [dec.rev, dec.layout.page.title]));
+        // 另一台电脑改了不在显示的空间
+        await inPage(a, `await goSpace('default')`); await sleep(300);
+        await remote(W, 'W-远程', 5); await sleep(600);
+        want(await a.eval(`spaces.data[${JSON.stringify(W)}]?.page.title`) === 'W-远程' && (await entryOf(W)).rev === 5, '另一台电脑的改动应该进到不在显示的空间里');
+        want(await a.eval(`shown`) === 'default' && await inPage(a, `return H.note().text`) !== null, '不该换掉正在显示的默认空间');
+        // 正在显示的空间：两边都改了
+        await inPage(a, `await goSpace(${JSON.stringify(W)})`); await sleep(300);
+        await inPage(a, `page.title = 'W-本地'; save(); flushSave(); clearTimeout(spT); spT = null; setEditing(false);`); await sleep(100);
+        await remote(W, 'W-远程2', 6, 5000); await sleep(700);
+        S = await st();
+        want(await a.eval(`page.title`) === 'W-远程2', '另一台电脑的更新（更新）应该用上：' + await a.eval(`page.title`));
+        want((S.local.layoutConflicts || []).some(c => c.space === W && c.layout.page.title === 'W-本地'), '这里没推送的改动应该存成这个空间的冲突副本');
+        want(/在另一台电脑上也改了/.test(await inPage(a, `return H.toast()`)), '两边都改了应该提示');
+        await a.eval(`document.querySelector('.toast button')?.click()`); await sleep(500);
+        want(await a.eval(`page.title`) === 'W-本地', '点「换回我的」应该换回来');
+        await sleep(4600);
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.rev === 7 && dec.layout.page.title === 'W-本地', '换回来以后应该推送（修订 7）：' + JSON.stringify(dec && [dec.rev, dec.layout.page.title]));
+        // 另一台电脑新建了空间、又停止同步
+        await inPage(a, `const enc = HBSync.encodeSpace('far-1', { v: 4, page: clone(DEFAULT_PAGE), root: defaultTree() }, { savedAt: Date.now(), rev: 1, name: '远程空间' }); await chrome.storage.sync.set(enc.items);`);
+        await sleep(600);
+        let far = await entryOf('far-1');
+        want(far?.sync === true && far.name === '远程空间' && await a.eval(`!!spaces.data['far-1']?.root`), '另一台电脑新建的空间应该出现：' + JSON.stringify(far));
+        want(/从另一台电脑同步来了空间「远程空间」/.test(await inPage(a, `return H.toast()`)), '新空间同步来时应该提示');
+        await inPage(a, `await chrome.storage.sync.remove(HBSync.spaceKeys(__hbMock.sync, 'far-1'))`); await sleep(500);
+        far = await entryOf('far-1');
+        want(far && !far.sync && await a.eval(`!!spaces.data['far-1']?.root`), '另一台电脑停止同步后，这里的内容应该留着、不再同步：' + JSON.stringify(far));
+        want(/停止同步或删除了/.test(await inPage(a, `return H.toast()`)), '停止同步时应该提示');
+        // 关着的时候另一台电脑改了：打开时拉取
+        await a.eval(`(() => { const m = JSON.parse(localStorage.getItem('__hbMock')); const base = { v: 4, page: { ...m.local.layout.page, title: 'W-关着时' }, root: m.local.layout.root };
+          const enc = HBSync.encodeSpace(${JSON.stringify(W)}, base, { savedAt: Date.now() + 9000, rev: 8, name: '工作' });
+          Object.keys(m.sync).filter(k => k.startsWith('spc_${W}_')).forEach(k => delete m.sync[k]); Object.assign(m.sync, enc.items); localStorage.setItem('__hbMock', JSON.stringify(m)); })()`);
+        await openHomebase(b, origin, { page: a }); await sleep(2200);
+        want(await a.eval(`shown`) === W && await a.eval(`page.title`) === 'W-关着时' && (await entryOf(W)).rev === 8, '打开时应该拉取关着时的更新：' + await a.eval(`page.title`));
+        // 容量不够：另一个空间占了大部分
+        await inPage(a, `await createSpace(false); spaceNaming = null; await putSpaces(HBSpaces.rename(spaces, shown, '大的'));
+          findRole('main').kids.push(mk('note', { text: 'x'.repeat(55000) })); save(); flushSave(); await setSpaceSync(shown, true);`);
+        await sleep(800);
+        const X = await a.eval(`shown`);
+        want(!!(await st()).sync['spm_' + X], '大的空间（55 KB）自己放得下，应该推送了：' + await a.eval(`JSON.stringify({ spSync, others: syncState.others, def: syncState.bytes, keys: Object.keys(__hbMock.sync).filter(k => !/_\\d+$/.test(k)) })`));
+        await inPage(a, `await goSpace(${JSON.stringify(W)}); findRole('main').kids.push(mk('note', { text: 'w'.repeat(40000) })); save(); flushSave(); await pushSpaces();`);
+        await sleep(400);
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.rev === 8 && !JSON.stringify(dec.layout).includes('wwwwwwww'), '放不下时同步里原来的那份不该被改动');
+        want(/「工作」没有同步/.test(await inPage(a, `return H.toast()`)), '放不下时应该提示是哪个空间：' + await inPage(a, `return H.toast()`));
+        await inPage(a, `setEditing(true); tab = 'more'; renderSide();`); await sleep(100);
+        want(/超过了 Chrome 同步的容量/.test(await a.eval(`document.querySelector('#syncBox')?.textContent || ''`)) && /其他空间|KB/.test(await a.eval(`document.querySelector('#syncBox')?.textContent || ''`)), '「同步」里应该说明容量不够');
+        want(/容量不够，没同步/.test(await a.eval(`document.querySelector('#spaceBox')?.textContent || ''`)), '空间列表里应该标出没同步');
+        // 默认空间推送时也要把其他空间占的算上：放不下时不写、提示里说到别的空间
+        await inPage(a, `setEditing(false); await goSpace('default'); document.querySelectorAll('.toast').forEach(t => t.remove());
+          findRole('main').kids.push(mk('note', { text: 'd'.repeat(45000) })); save(); flushSave(); await pushSync();`); await sleep(300);
+        want(!(await a.eval(`(H => H.syncText())({ syncText: () => { const s = __hbMock.sync; let t = ''; for (let i = 0; i < s.syncMeta.n; i++) t += s['sync_' + i] || ''; return t; } })`)).includes('ddddd'), '默认空间加上其他空间放不下时不该写');
+        want(/同步的空间加起来超过了/.test(await inPage(a, `return H.toast()`)), '默认空间放不下时应该说明是同步的空间加起来超了：' + await inPage(a, `return H.toast()`));
+        await inPage(a, `const m = findRole('main'); m.kids = m.kids.filter(k => !JSON.stringify(k).includes('ddddd')); save(); flushSave(); await pushSync();`); await sleep(300);
+        await sleep(1500); // 换空间后 1 秒的那次推送先过去（那时还放不下），下面只看关掉同步后的自动再试
+        want(!JSON.stringify(await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`)).includes('wwwwwwww'), '大空间还在同步时工作空间应该还是放不下');
+        // 关掉大空间的同步：同步里那份删掉，工作空间自动再试
+        await inPage(a, `await setSpaceSync(${JSON.stringify(X)}, false);`); await sleep(1000);
+        S = await st();
+        want(!S.sync['spm_' + X] && !Object.keys(S.sync).some(k => k.startsWith('spc_' + X + '_')), '关掉同步后同步里的那份应该删掉');
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.rev === 9 && JSON.stringify(dec.layout).includes('wwwwwwww'), '空出容量后应该自动再推送工作空间：' + JSON.stringify(dec && dec.rev));
+        want(/「工作」已恢复同步/.test(await inPage(a, `return H.toast()`)), '恢复同步时应该提示');
+        // 变小以后多出来的分块要删掉
+        await inPage(a, `await goSpace(${JSON.stringify(W)}); const m = findRole('main'); m.kids = m.kids.filter(k => !JSON.stringify(k).includes('wwwww')); save(); flushSave(); await pushSpaces();`); await sleep(300);
+        S = await st();
+        want(Object.keys(S.sync).filter(k => k.startsWith('spc_' + W + '_')).length === S.sync['spm_' + W]?.n, '空间变小后多出来的分块应该删掉：' + Object.keys(S.sync).filter(k => k.startsWith('spc_' + W + '_')).length + ' / ' + S.sync['spm_' + W]?.n);
+        // 正在编辑时另一台电脑推送了：拉取推迟，这时也不能推送盖掉那份；退出编辑后按冲突处理，两份都留
+        const r0 = (await st()).sync['spm_' + W].rev;
+        await inPage(a, `setEditing(true); page.title = 'W-编辑中'; save(); flushSave();`);
+        await remote(W, 'W-编辑时远程', r0 + 1, 3000); await sleep(500);
+        await inPage(a, `await pushSpaces()`); await sleep(400);
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(dec?.layout.page.title === 'W-编辑时远程', '编辑时不该推送盖掉另一台电脑的新版本：' + dec?.layout.page.title);
+        await inPage(a, `setEditing(false)`); await sleep(2500);
+        S = await st();
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, ${JSON.stringify(W)}))`).then(JSON.parse);
+        want(await a.eval(`page.title`) === 'W-编辑时远程' && (S.local.layoutConflicts || []).some(c => c.space === W && c.layout.page.title === 'W-编辑中') && dec?.layout.page.title === 'W-编辑时远程',
+          '退出编辑后：用另一台电脑更新的那份，编辑的存成副本：' + JSON.stringify([await a.eval(`page.title`), dec?.layout.page.title]));
+        // 不在编辑、刚改了还没保存（250 毫秒内）时另一台电脑推送了：保存完再拉取，不用等下一次退出编辑
+        const r1 = (await st()).sync['spm_' + W].rev;
+        await inPage(a, `page.title = 'W-待保存'; save();
+          const enc = HBSync.encodeSpace(${JSON.stringify(W)}, { v: 4, page: { ...clone(page), title: 'W-保存时远程' }, root: clone(root) }, { savedAt: Date.now() + 3000, rev: ${r1 + 1}, name: '工作' });
+          await chrome.storage.sync.set(enc.items);`); await sleep(1800);
+        want(await a.eval(`page.title`) === 'W-保存时远程', '还没保存完时同步来的更新应该在保存后拉取：' + await a.eval(`page.title`));
+        // 这里关着同步、同步里却有这个空间（另一台电脑后来又推送了，修订 9）：重新打开同步时不能直接盖掉那份
+        await inPage(a, `const enc = HBSync.encodeSpace('far-1', { v: 4, page: { ...clone(DEFAULT_PAGE), title: '远程第二版' }, root: defaultTree() }, { savedAt: Date.now() + 1000, rev: 9, name: '远程空间' }); await chrome.storage.sync.set(enc.items);`); await sleep(400);
+        want(await a.eval(`spaces.data['far-1']?.page.title`) !== '远程第二版', '关着同步时不该收另一台电脑的版本');
+        await inPage(a, `await setSpaceSync('far-1', true)`); await sleep(600);
+        S = await st();
+        dec = await a.eval(`JSON.stringify(HBSync.decodeSpace(__hbMock.sync, 'far-1'))`).then(JSON.parse);
+        want(dec?.rev === 9 && dec.layout.page.title === '远程第二版', '重新打开同步时不该直接盖掉同步里另一台电脑的那份：' + JSON.stringify(dec && [dec.rev, dec.layout.page.title]));
+        want(await a.eval(`spaces.data['far-1']?.page.title`) === '远程第二版' && (S.local.layoutConflicts || []).some(c => c.space === 'far-1'), '重新打开同步时：用同步里更新的那份，这里原来的存成副本');
+        // 同一台电脑的另一个标签页：自己推送引起的事件不算冲突
+        const conflicts0 = ((await st()).local.layoutConflicts || []).length;
+        const { page: bb } = await openHomebase(b, origin, { context: a.ctx });
+        try {
+          await sleep(1800);
+          await inPage(a, `setEditing(false); page.title = 'A 改的'; save(); flushSave(); await pushSpaces();`); await sleep(1200);
+          want(await bb.eval(`page.title`) === 'A 改的', '另一个标签页应该跟着更新');
+          want(((await st()).local.layoutConflicts || []).length === conflicts0, '同一台电脑的两个标签页不该产生冲突副本');
+          want(!/另一台电脑/.test(await inPage(bb, `return H.toast()`)), '另一个标签页不该提示「另一台电脑」');
+        } finally { await bb.close(); }
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
       } finally { await a.close(); }

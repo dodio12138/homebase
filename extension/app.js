@@ -587,7 +587,7 @@ function writeLocal(prev = null) {
     if (b !== prev && b !== snap()) lost.push({ reason, layout: ext }); // 和改动前的这里一样，说明那边其实没改什么
   }
   extLocal = extSync = null;
-  savedAt = Date.now();
+  savedAt = Math.max(Date.now(), savedAt + 1); // 只增不减：同步来的版本保存时间可能比这台电脑的时钟还晚，之后的改动也要算「更新」（HB-026）
   if (shown !== spaces.active) {
     // 别的标签页刚换了空间，这里还没跟上：这些改动属于原来的空间，存回索引里那个空间，不覆盖现在的布局（HB-025）
     const L = { v: 4, page: clone(page), root: clone(root), savedAt };
@@ -603,7 +603,7 @@ async function keepConflicts(list, which) {
   for (const c of list) {
     const b = bodyOf(c.layout);
     if (arr.some(x => x?.layout && bodyOf(x.layout) === b)) continue;
-    arr.push({ at: Date.now(), reason: c.reason, space: shown, layout: clone(c.layout) }); added++;
+    arr.push({ at: Date.now(), reason: c.reason, space: c.space || shown, layout: clone(c.layout) }); added++;
   }
   if (added) await chrome.storage.local.set({ layoutConflicts: arr.slice(-10) });
   if (!which) return;
@@ -657,16 +657,17 @@ function toast(msg, act, ms) {
    syncState：kind 为空表示上次成功；'total' / 'item' / 'items' 表示布局太大没有写（原来的同步数据保持不变）；
    其他表示写入失败，稍后自动重试 */
 let syncT = null;
-const syncState = { kind: '', err: '', bytes: 0, at: 0, attempt: 0 };
+const syncState = { kind: '', err: '', bytes: 0, others: 0, othersN: 0, at: 0, attempt: 0 };
 const SYNC_TOO_BIG = ['total', 'item', 'items'];
 function syncProblem(kind) {
-  return SYNC_TOO_BIG.includes(kind) ? i18n('布局超过了 Chrome 同步的容量上限，改动只保存在这台电脑上。删掉一些模块或长便签后会自动恢复同步。')
+  return SYNC_TOO_BIG.includes(kind) ? (syncState.others ? i18n('同步的空间加起来超过了 Chrome 同步的容量上限，这个空间的改动只保存在这台电脑上。删掉一些模块或长便签，或关掉别的空间的同步后会自动恢复。') : i18n('布局超过了 Chrome 同步的容量上限，改动只保存在这台电脑上。删掉一些模块或长便签后会自动恢复同步。'))
     : kind === 'perMinute' || kind === 'perHour' ? i18n('同步太频繁，被 Chrome 暂时限制了，稍后会自动重试。')
     : i18n('同步失败，稍后会自动重试。');
 }
-/* 同步只跟随默认空间（HB-025）：别的空间只存在这台电脑上，多个空间一起同步在 HB-026 */
+/* 默认空间用下面这套（syncMeta / sync_N，和以前一样）；其他空间各自选择要不要同步，见「工作空间的同步」（HB-026） */
 const syncOn = () => page.sync !== false && shown === HBSpaces.DEFAULT_ID;
 function queueSync() {
+  if (shown !== HBSpaces.DEFAULT_ID) { if (curSpace()?.sync && chrome.storage.sync) { clearTimeout(spT); spT = setTimeout(pushSpaces, 4000); } return; }
   if (!syncOn() || !chrome.storage.sync) return;
   // 写入失败、正在等重试时，不因为新的改动提前重试（被限流时提前写只会再失败）；重试时会带上最新的布局
   if (syncT && syncState.kind && !SYNC_TOO_BIG.includes(syncState.kind)) return;
@@ -679,7 +680,9 @@ async function pushSync() {
   const enc = HBSync.encode({ v: 4, page, root }, savedAt || Date.now());
   const was = syncState.kind;
   syncState.bytes = enc.bytes;
-  const fit = HBSync.fits(enc);
+  // 其他同步的空间（HB-026）占的容量也要算上。用拉取、推送其他空间时记下的数，不在每次推送前读一遍同步：
+  // 记的数旧了、实际放不下时，Chrome 整个拒绝这次写入，走下面「太大」的处理，同步里原来的数据不会被改坏
+  const fit = HBSync.fitsWith(enc, syncState.others, syncState.othersN);
   if (!fit.ok) return syncFailed(fit.reason, '', was);
   try {
     await chrome.storage.sync.set(enc.items);
@@ -714,9 +717,9 @@ function syncStatusEl() {
   if (page.sync === false || !chrome.storage.sync) return null;
   if (!syncState.bytes) syncState.bytes = HBSync.encode({ v: 4, page, root }, savedAt || 0).bytes;
   const kb = (n) => (n / 1024).toFixed(1);
-  const used = syncState.bytes / HBSync.LIMITS.total;
+  const used = (syncState.bytes + syncState.others) / HBSync.LIMITS.total;
   const bar = el('div', { className: 'sync-bar' + (used > 0.98 ? ' full' : used > 0.8 ? ' near' : '') }, el('i', { style: `width:${Math.min(100, used * 100).toFixed(1)}%` }));
-  const line = i18nf('已用 {0} KB / 100 KB', kb(syncState.bytes)) + (syncState.at && !syncState.kind ? i18nf('　上次同步 {0}', new Date(syncState.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : '');
+  const line = i18nf('已用 {0} KB / 100 KB', kb(syncState.bytes + syncState.others)) + (syncState.others ? i18nf('（其他空间 {0} KB）', kb(syncState.others)) : '') + (syncState.at && !syncState.kind ? i18nf('　上次同步 {0}', new Date(syncState.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : '');
   const box = el('div', { id: 'syncBox', className: 'sync-status' }, bar, el('small', { className: 'hint', textContent: line }));
   if (syncState.kind) box.append(el('p', { className: 'hint warn', textContent: syncProblem(syncState.kind) }),
     el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('立即重试'), onclick: () => pushSync() })));
@@ -786,6 +789,17 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   myThemes = HBTheme.cleanLibrary(ch.myThemes.newValue, themeCtx());
   if (editing && tab === 'page' && themeNaming == null) renderSide();
 });
+/* 别的电脑推送或停止同步了某个空间（HB-026） */
+chrome.storage.onChanged?.addListener((ch, area) => {
+  if (area !== 'sync') return;
+  const ids = Object.keys(ch).filter(k => k.startsWith(HBSync.SP_META)).map(k => k.slice(HBSync.SP_META.length));
+  if (!ids.length) return;
+  if (!booted) { spPullLater = true; return; }
+  const gone = ids.filter(id => !ch[HBSync.SP_META + id].newValue);
+  if (gone.some(id => remoteGone(id))) saveSpacesQuiet();
+  const rest = ids.filter(id => ch[HBSync.SP_META + id].newValue);
+  if (rest.length) pullSpaces(rest);
+});
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'sync' || !ch.syncMeta?.newValue) return;
   if (!booted) { syncWhileBoot = true; return; }
@@ -804,6 +818,7 @@ function flushNow() {
   if (!booted) return;
   if (saveT) flushSave();
   if (syncT) pushSync();
+  if (spT) pushSpaces();
 }
 addEventListener('pagehide', flushNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
@@ -3460,7 +3475,7 @@ function renderSideBody() {
         field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
         el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
         syncStatusEl()]
-        : [el('p', { className: 'hint', textContent: i18nf('跟随账号同步只对「{0}」有效，这个空间只保存在这台电脑上。', spaceName(spaces.list.find(x => x.id === HBSpaces.DEFAULT_ID))) })]),
+        : spaceSyncSection()),
       el('h5', { textContent: i18n('以前的版本') }), snapshotList(),
       el('h5', { textContent: i18n('重置') }), el('div', { className: 'btns' }, reset),
       el('h5', { textContent: i18n('关于') }),
@@ -3523,6 +3538,8 @@ function enterSpace(at) {
     chrome.storage.sync.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {});
     if (savedAt > pushedAt) queueSync();
   }
+  if (curSpace()?.sync) pullSpaces([shown]);
+  clearTimeout(spT); spT = setTimeout(pushSpaces, 1000); // 刚离开的空间可能还有没推送的改动（HB-026）
 }
 /* 新建空间（空白主页，界面语言跟现在一样）或复制当前空间，换过去，打开改名 */
 async function createSpace(dupe) {
@@ -3548,7 +3565,12 @@ async function archiveSpace(id) {
 async function deleteSpace(id) {
   const r = HBSpaces.remove(spaces, id);
   if (!r || !await putSpaces(r.spaces)) return;
-  toast(i18nf('已删除空间「{0}」', spaceName(r.removed.entry)), { t: i18n('撤销'), run: () => putSpaces(HBSpaces.putBack(spaces, r.removed)) }, 8000);
+  if (r.removed.entry.sync) dropRemote(id); // 别的电脑上的那份留着，只是不再同步（HB-026）
+  toast(i18nf('已删除空间「{0}」', spaceName(r.removed.entry)), { t: i18n('撤销'), run: async () => {
+    const back = HBSpaces.putBack(spaces, r.removed);
+    if (back) { const e = back.list.find(x => x.id === id); if (e?.sync) { delete e.rev; delete e.pushedAt; } } // 重新推送一份
+    if (await putSpaces(back)) pushSpaces();
+  } }, 8000);
 }
 function saveSpaceName() {
   const n = spaceNaming; spaceNaming = null;
@@ -3596,7 +3618,9 @@ function spacesSection() {
     return el('li', { className: 'sp-row' + (cur ? ' cur' : '') },
       el('button', { className: 'sp-go', title: cur ? i18n('当前空间') : i18n('换到这个空间'), ariaCurrent: cur ? 'true' : null, onclick: () => { if (!cur) goSpace(x.id); } },
         el('span', { className: 'sp-dot' }), el('span', { className: 'sp-n', textContent: nm }),
-        x.id === HBSpaces.DEFAULT_ID && syncsDefault ? el('small', { textContent: i18n('同步') }) : null),
+        // 放不下时只显示提醒（两个标签挤在一起名字就看不到了）
+        x.sync && SYNC_TOO_BIG.includes(spSync[x.id]?.kind) ? el('small', { className: 'warn', textContent: i18n('容量不够，没同步') })
+          : (x.id === HBSpaces.DEFAULT_ID ? syncsDefault : x.sync) ? el('small', { textContent: i18n('同步') }) : null),
       mini('pencil', i18n('重命名'), () => { spaceNaming = { id: x.id, v: x.name || nm }; renderSide(); setTimeout(() => { const t = $('#sideBody [data-fk="spaceName"]'); t?.focus(); t?.select(); }, 30); }, nm),
       i > 0 ? mini('arrowup', i18n('上移'), () => putSpaces(HBSpaces.move(spaces, x.id, -1)), nm) : gap(),
       i < live.length - 1 ? mini('arrowdown', i18n('下移'), () => putSpaces(HBSpaces.move(spaces, x.id, 1)), nm) : gap(),
@@ -3624,6 +3648,177 @@ function spacesSection() {
   }
   box.append(el('p', { className: 'hint', textContent: i18n('每个空间有自己的模块、主题、搜索引擎和页面设置；背景图、头像、我的模板和我的主题所有空间共用。归档的空间不出现在切换列表里，数据都在。') }));
   return box;
+}
+
+/* ================= 工作空间的同步（HB-026，编码在 core/sync.js，判断在 core/spaces.js 的 syncPull） =================
+   默认空间还是上面那套（syncMeta / sync_N）。其他空间每个自己选择要不要同步（默认不同步），打开后存在 spm_<id> / spc_<id>_N。
+   所有同步的内容共用 100 KB：放不下的空间不写，并说明是哪个空间、怎么办；空出容量或这个空间变小时再试。
+   本地的条目记着最后一次推送或拉取的修订号 rev 和那个版本的 savedAt（pushedAt）：
+   同步里的修订号更新、本地又有没推送的改动时，两份都留下（更新的那份用着，另一份存成冲突副本） */
+let spT = null, spAttempt = 0, spPullLater = false;
+const spSync = {}; // 每个空间最后一次推送的结果 { kind, at }：kind 为空表示成功
+const layoutOfSpace = (id) => id === shown ? { v: 4, page, root, savedAt } : spaces.data[id];
+const saveSpacesQuiet = () => { chrome.storage.local.set({ spaces }); renderSpaceUI(); if (editing && tab === 'more' && !spaceNaming) renderSide(); };
+const sameBody = (a, b) => bodyOf(a) === bodyOf(b);
+/* 其他空间在同步里占多少（默认空间推送时要算上） */
+function countOthers(all) { const ks = Object.keys(all).filter(HBSync.isSpaceKey); syncState.others = HBSync.bytesOf(all, ks); syncState.othersN = ks.length; }
+async function pushSpaces() {
+  clearTimeout(spT); spT = null;
+  if (!booted || !chrome.storage.sync) return;
+  const todo = spaces.list.filter(e => e.id !== HBSpaces.DEFAULT_ID && e.sync && (spSync[e.id]?.kind || HBSpaces.syncDirty(e, layoutOfSpace(e.id))));
+  if (!todo.length) return;
+  let all;
+  try { all = await chrome.storage.sync.get(null); } catch (err) { return spFailed(null, HBSync.classify(err.message || err)); }
+  let wrote = false; const behind = [];
+  for (const t of todo) {
+    const e = spaces.list.find(x => x.id === t.id), L = e && layoutOfSpace(e.id);
+    if (!e || !e.sync || !HBSpaces.isLayout(L)) continue;
+    // 同步里有这里还没看过的版本（比如正在编辑时另一台电脑推送了，拉取推迟了）：先拉取、按冲突处理，不能直接盖掉
+    const R = all[HBSync.SP_META + e.id];
+    if (R && (R.rev > (e.rev || 0) || (R.rev === e.rev && R.savedAt !== e.pushedAt))) { behind.push(e.id); continue; }
+    const rev = Math.max(e.rev || 0, all[HBSync.SP_META + e.id]?.rev || 0) + 1, at = L.savedAt || Date.now();
+    const enc = HBSync.encodeSpace(e.id, { v: 4, page: L.page, root: L.root }, { savedAt: at, rev, name: e.name });
+    const mine = HBSync.spaceKeys(all, e.id), others = Object.keys(all).filter(k => !mine.includes(k));
+    const fit = HBSync.fitsWith(enc, HBSync.bytesOf(all, others), others.length);
+    if (!fit.ok) { spFailed(e, fit.reason); continue; }
+    const prev = { rev: e.rev, pushedAt: e.pushedAt };
+    e.rev = rev; e.pushedAt = at; // 先记下：自己写入触发的事件不当成别的电脑的更新
+    try {
+      await chrome.storage.sync.set(enc.items);
+      const stale = mine.filter(k => !(k in enc.items));
+      if (stale.length) await chrome.storage.sync.remove(stale);
+      stale.forEach(k => delete all[k]); Object.assign(all, enc.items);
+      const was = spSync[e.id]?.kind;
+      spSync[e.id] = { kind: '', at: Date.now() }; spAttempt = 0; wrote = true;
+      if (was) toast(i18nf('「{0}」已恢复同步', spaceName(e)));
+    } catch (err) {
+      const cur = spaces.list.find(x => x.id === e.id); if (cur) { cur.rev = prev.rev; cur.pushedAt = prev.pushedAt; }
+      spFailed(e, HBSync.classify(err.message || String(err)));
+    }
+  }
+  countOthers(all);
+  if (wrote) chrome.storage.local.set({ spaces });
+  renderSpaceUI();
+  if (editing && tab === 'more' && !spaceNaming) renderSide();
+  if (behind.length) pullSpaces(behind); // 拉取后还有没推送的改动会再安排推送
+}
+/* 没写成：太大的第一次提示（说是哪个空间）；其他错误按间隔重试 */
+function spFailed(e, kind) {
+  const was = e && spSync[e.id]?.kind;
+  if (e) spSync[e.id] = { kind, at: Date.now() };
+  if (SYNC_TOO_BIG.includes(kind)) {
+    if (e && !SYNC_TOO_BIG.includes(was)) toast(i18nf('「{0}」没有同步：同步的内容加起来超过了 Chrome 同步的容量（100 KB）。关掉别的空间的同步或删掉一些内容后会自动再试。', spaceName(e)), { t: i18n('查看'), run: openSyncPanel }, 8000);
+    return;
+  }
+  spAttempt++;
+  const ms = HBSync.retryDelay(kind, spAttempt - 1);
+  if (ms != null) { clearTimeout(spT); spT = setTimeout(pushSpaces, ms); }
+  if (spAttempt === 3) toast(syncProblem(kind), { t: i18n('查看'), run: openSyncPanel }, 8000);
+}
+/* 拉取同步里的空间。only：只看这几个（事件里变了的）；不传就全部看一遍，顺便发现别的电脑上停止同步的 */
+async function pullSpaces(only) {
+  if (!booted || !chrome.storage.sync) return;
+  let all;
+  try { all = await chrome.storage.sync.get(null); } catch (_) { return; }
+  countOthers(all);
+  const ids = HBSync.spaceIds(all);
+  let changed = false;
+  for (const id of ids) if (!Array.isArray(only) || only.includes(id)) changed = takeRemoteSpace(id, HBSync.decodeSpace(all, id)) || changed;
+  if (!Array.isArray(only)) for (const e of [...spaces.list]) if (e.sync && e.rev && e.id !== HBSpaces.DEFAULT_ID && !ids.includes(e.id)) changed = remoteGone(e.id) || changed;
+  if (changed) saveSpacesQuiet();
+  // 拉取推迟了（正在编辑）就先不推送：退出编辑拉取后再安排
+  if (!spPullLater && spaces.list.some(e => e.sync && e.id !== HBSpaces.DEFAULT_ID && HBSpaces.syncDirty(e, layoutOfSpace(e.id)))) { clearTimeout(spT); spT = setTimeout(pushSpaces, 1500); }
+}
+/* 同步里一个空间的版本 R → 按 syncPull 的判断处理。改了本地的索引就返回 true（调用方统一保存） */
+function takeRemoteSpace(id, R) {
+  if (!R) return false; // 缺块：另一台电脑正写到一半，等它写完的事件
+  if (id === shown && (editing || saveT)) { // 正在改当前空间：退出编辑后再看；只是还没保存就保存完再看
+    if (editing) spPullLater = true; else setTimeout(() => pullSpaces([id]), 600);
+    return false;
+  }
+  const e = spaces.list.find(x => x.id === id), local = e && layoutOfSpace(id);
+  let v = null; try { v = toV4({ ...R.layout }); } catch (_) {}
+  if (!v) return false;
+  const remote = { v: 4, page: v.page, root: v.root, savedAt: R.savedAt };
+  const d = HBSpaces.syncPull(e, local, { ...R, layout: remote }, sameBody);
+  const mark = (x) => { x.rev = R.rev; x.pushedAt = R.savedAt; x.name = HBSpaces.entry(id, { name: R.name }).name; };
+  if (d === 'create') {
+    if (spaces.list.length >= HBSpaces.MAX_SPACES) return false;
+    const n = { ...HBSpaces.entry(id, { name: R.name, at: Date.now() }), sync: true };
+    mark(n); spaces.list.push(n); spaces.data[id] = remote;
+    toast(i18nf('从另一台电脑同步来了空间「{0}」', spaceName(n)));
+    return true;
+  }
+  if (d === 'ignore' || d === 'seen') return false;
+  if (d === 'same') { mark(e); return true; }
+  const nm = spaceName(e);
+  if (d === 'conflict-keep') { // 本地的更新：留着，之后推送；同步来的存成副本。记下看过这一版（本地的保存时间更晚，仍然算没推送）
+    e.rev = R.rev; e.pushedAt = R.savedAt;
+    keepConflicts([{ reason: 'sync', layout: remote, space: id }]);
+    toast(i18nf('「{0}」在另一台电脑上也改了，那一份已存为副本', nm), { t: i18n('换成那一份'), run: () => swapSpaceTo(id, remote) }, 10000);
+    return true;
+  }
+  if (d === 'conflict-take') keepConflicts([{ reason: 'sync', layout: clone(local), space: id }]);
+  putRemoteSpace(id, remote);
+  mark(e);
+  if (d === 'conflict-take') toast(i18nf('「{0}」在另一台电脑上也改了，这里没同步的改动已存为副本', nm), { t: i18n('换回我的'), run: () => swapSpaceTo(id, local) }, 10000);
+  return true;
+}
+function putRemoteSpace(id, L) {
+  if (id !== shown) { spaces.data[id] = clone(L); return; }
+  if (!adoptLayout(L)) return;
+  savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
+  chrome.storage.local.set({ layout: layoutObj() }); render();
+}
+/* 换成冲突副本（当前空间用原来的 swapTo）；现在这一份也存成副本，之后推送 */
+function swapSpaceTo(id, L) {
+  if (id === shown) return swapTo(L);
+  const mine = spaces.data[id];
+  if (!HBSpaces.isLayout(L) || !mine) return;
+  keepConflicts([{ reason: 'swap', layout: mine, space: id }]);
+  spaces.data[id] = { ...clone(L), savedAt: Math.max(Date.now(), (mine.savedAt || 0) + 1, (L.savedAt || 0) + 1) };
+  saveSpacesQuiet(); pushSpaces();
+}
+/* 别的电脑上停止同步或删除了这个空间：这里的内容留着，不再同步 */
+function remoteGone(id) {
+  const e = spaces.list.find(x => x.id === id);
+  if (!e || !e.sync || id === HBSpaces.DEFAULT_ID) return false;
+  e.sync = false; delete e.rev; delete e.pushedAt; delete spSync[id];
+  toast(i18nf('「{0}」在另一台电脑上停止同步或删除了。这里的内容还在，不再同步。', spaceName(e)));
+  return true;
+}
+async function dropRemote(id) {
+  if (!chrome.storage.sync) return;
+  try { const all = await chrome.storage.sync.get(null); const ks = HBSync.spaceKeys(all, id); if (ks.length) await chrome.storage.sync.remove(ks); ks.forEach(k => delete all[k]); countOthers(all); } catch (_) {}
+  pushSpaces(); // 空出了容量：之前没放下的再试一次
+}
+async function setSpaceSync(id, on) {
+  const next = clone(spaces), e = next.list.find(x => x.id === id);
+  if (!e || id === HBSpaces.DEFAULT_ID) return;
+  if (on) { e.sync = true; delete e.rev; delete e.pushedAt; } else { delete e.sync; delete e.rev; delete e.pushedAt; delete spSync[id]; }
+  await putSpaces(next);
+  // 打开时先看同步里有没有这个空间（另一台电脑推送过）：有就按冲突处理（两份都留），不直接盖掉
+  if (on) { await pullSpaces([id]); pushSpaces(); } else dropRemote(id);
+}
+/* 「更多 › 同步」：不是默认空间时 */
+function spaceSyncSection() {
+  const e = curSpace();
+  if (!e || !chrome.storage.sync) return [];
+  const opt = { sync: !!e.sync }, st = spSync[e.id];
+  const out = [field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, opt, () => setSpaceSync(e.id, opt.sync)),
+    el('p', { className: 'hint', textContent: i18n('每个空间单独选择要不要同步，默认不同步。所有同步的空间（包括默认空间）共用 Chrome 同步的 100 KB；放不下的空间只保存在这台电脑上，并在这里说明。') })];
+  if (!e.sync) return out;
+  const kb = (n) => (n / 1024).toFixed(1);
+  const used = (syncState.bytes + syncState.others) / HBSync.LIMITS.total;
+  const line = st?.kind ? '' : e.pushedAt ? i18nf('已同步，修订 {0}', e.rev || 0) : i18n('等待同步…');
+  const box = el('div', { id: 'syncBox', className: 'sync-status' },
+    el('div', { className: 'sync-bar' + (used > 0.98 ? ' full' : used > 0.8 ? ' near' : '') }, el('i', { style: `width:${Math.min(100, used * 100).toFixed(1)}%` })),
+    el('small', { className: 'hint', textContent: i18nf('已用 {0} KB / 100 KB', kb(syncState.bytes + syncState.others)) + (line ? '　' + line : '') }));
+  if (st?.kind) box.append(el('p', { className: 'hint warn', textContent: SYNC_TOO_BIG.includes(st.kind)
+    ? i18n('同步的内容加起来超过了 Chrome 同步的容量，这个空间没有同步，改动只保存在这台电脑上。关掉别的空间的同步或删掉一些内容后会自动再试。') : syncProblem(st.kind) }),
+    el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('立即重试'), onclick: () => pushSpaces() })));
+  out.push(box);
+  return out;
 }
 
 /* 背景图、导入导出 */
@@ -3747,6 +3942,7 @@ function setEditing(on) {
   if (!on) { selId = null; treeQ = ''; multi = []; }
   render(); renderSide();
   if (!on) setTimeout(checkDayNight, 0); // 编辑时到了切换时间：退出编辑后再换（HB-023）
+  if (!on && spPullLater) { spPullLater = false; setTimeout(pullSpaces, 0); } // 编辑时同步来的当前空间的更新（HB-026）
 }
 $('#editBtn').onclick = () => setEditing(true);
 $('#doneBtn').onclick = () => setEditing(false);
@@ -4139,5 +4335,6 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if (extLocal && (extLocal.space || HBSpaces.DEFAULT_ID) !== shown) { const L = extLocal; extLocal = null; followSpace(L); } // 启动期间别的标签页换了空间
   else { if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null; settleExternal(); }
   if (syncWhileBoot) { syncWhileBoot = false; chrome.storage.sync?.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {}); }
+  setTimeout(() => { spPullLater = false; pullSpaces(); }, 1200); // 其他空间的同步（HB-026）：打开时看一遍，顺便推送上次没推出去的
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => setEditing(true), 150); }
 }).catch(bootFailed);

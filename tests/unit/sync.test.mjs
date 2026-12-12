@@ -74,3 +74,33 @@ test('retryDelay：太大不重试，限流等到窗口过去，其他错误逐�
   for (let i = 1; i < d.length; i++) assert.ok(d[i] >= d[i - 1]);
   assert.ok(d[4] <= 60 * 60e3, '最长不超过一小时');
 });
+
+/* ---------- HB-026：其他工作空间 ---------- */
+test('encodeSpace / decodeSpace：往返一样（中文、引号、反斜杠）；键名不和默认空间混；缺块或格式不对返回 null', () => {
+  const L = { v: 4, page: { title: '中文 "引号" \\ 反斜杠' }, root: { id: 'root', type: 'box', kids: [{ id: 'n', type: 'note', text: '长'.repeat(5000) }] } };
+  const e = S.encodeSpace('work-1', L, { savedAt: 9, rev: 3, name: '工作 \\ "x"' });
+  assert.ok(e.n > 1, '长内容分成多块');
+  assert.ok(Object.keys(e.items).every(k => k === 'spm_work-1' || /^spc_work-1_\d+$/.test(k)));
+  assert.ok(Object.values(e.items).every(v => typeof v !== 'string' || /^[\x00-\x7f]*$/.test(v)), '分块全是 ASCII');
+  const all = { ...e.items, syncMeta: { n: 0, savedAt: 1 } };
+  const d = S.decodeSpace(all, 'work-1');
+  assert.deepEqual(d.layout, L); assert.equal(d.savedAt, 9); assert.equal(d.rev, 3); assert.equal(d.name, '工作 \\ "x"');
+  const miss = { ...all }; delete miss['spc_work-1_1'];
+  assert.equal(S.decodeSpace(miss, 'work-1'), null, '缺块');
+  assert.equal(S.decodeSpace({ 'spm_x': { n: 2, savedAt: 1, rev: 1 }, 'spc_x_0': '{"v":4,"page":{},"root":{"id":"root"}}' }, 'x'), null, '少一块时即使剩下的能解析也不用');
+  assert.equal(S.decodeSpace({ 'spm_x': { n: 0, savedAt: 1 } }, 'x'), null, '没有修订号');
+  assert.equal(S.decodeSpace({ 'spm_x': { n: 1, savedAt: 1, rev: 1 }, 'spc_x_0': '{bad' }, 'x'), null, '解析失败');
+  assert.equal(S.decodeSpace({}, 'x'), null);
+});
+test('spaceIds / spaceKeys / bytesOf / fitsWith：其他空间和默认空间的键分得开；放不下时说明原因', () => {
+  const a = S.encodeSpace('a', { v: 4, page: {}, root: { id: 'root', kids: [] } }, { savedAt: 1, rev: 1 });
+  const ab = S.encodeSpace('a-b', { v: 4, page: {}, root: { id: 'root', kids: [] } }, { savedAt: 1, rev: 1 });
+  const all = { ...a.items, ...ab.items, syncMeta: { n: 1, savedAt: 1 }, sync_0: 'x', 'spc_a_x': 'junk' };
+  assert.deepEqual(S.spaceIds(all).sort(), ['a', 'a-b']);
+  assert.deepEqual(S.spaceKeys(all, 'a').sort(), ['spc_a_0', 'spm_a'], 'a 和 a-b 不混');
+  assert.ok(S.isSpaceKey('spm_a') && S.isSpaceKey('spc_a_0') && !S.isSpaceKey('sync_0') && !S.isSpaceKey('syncMeta'));
+  assert.equal(S.bytesOf(all, ['spm_a', 'spc_a_0']), a.bytes);
+  assert.deepEqual(S.fitsWith(a, 0, 0), { ok: true });
+  assert.deepEqual(S.fitsWith(a, S.LIMITS.total - S.MARGIN - a.bytes + 1, 0), { ok: false, reason: 'total' });
+  assert.deepEqual(S.fitsWith(a, 0, S.LIMITS.items - a.n), { ok: false, reason: 'items' });
+});

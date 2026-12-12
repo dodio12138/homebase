@@ -155,3 +155,39 @@ test('clean / forBackup 保留「不显示切换按钮」', () => {
   assert.equal(S.forBackup(sp).chip, false);
   assert.equal('chip' in S.clean(base()).spaces, false);
 });
+
+/* ---------- HB-026：同步 ---------- */
+const same = (a, b) => JSON.stringify({ p: a.page, r: a.root }) === JSON.stringify({ p: b.page, r: b.root });
+test('entry 只在打开同步时带 sync / rev / pushedAt；clean 保留', () => {
+  assert.deepEqual(S.entry('x', { sync: true, rev: 3, pushedAt: 9 }), { id: 'x', name: '', at: 0, archived: false, sync: true, rev: 3, pushedAt: 9 });
+  assert.deepEqual(S.entry('x', { sync: false, rev: 3, pushedAt: 9 }), { id: 'x', name: '', at: 0, archived: false });
+  assert.deepEqual(S.entry('x', { sync: true, rev: -1, pushedAt: 'x' }), { id: 'x', name: '', at: 0, archived: false, sync: true });
+  const c = S.clean({ v: 1, active: 'default', list: [{ id: 'default' }, { id: 'w', sync: true, rev: 2, pushedAt: 7 }], data: { w: L() } });
+  assert.deepEqual(c.spaces.list[1], { id: 'w', name: '', at: 0, archived: false, sync: true, rev: 2, pushedAt: 7 });
+});
+test('syncPull：新空间、关了同步、看过的版本、内容一样、直接用、两边都改了（按保存时间决定谁留下）', () => {
+  const R = (text, rev, savedAt) => ({ rev, savedAt, layout: L(text) });
+  const e = { id: 'w', sync: true, rev: 2, pushedAt: 100 };
+  const local = (text, savedAt) => ({ ...L(text), savedAt });
+  assert.equal(S.syncPull(undefined, null, R('x', 1, 5), same), 'create');
+  assert.equal(S.syncPull({ ...e, sync: false }, local('a', 100), R('x', 3, 200), same), 'ignore');
+  assert.equal(S.syncPull(e, local('a', 100), R('x', 2, 100), same), 'seen', '自己推送的那一版');
+  assert.equal(S.syncPull(e, local('a', 100), R('x', 2, 150), same), 'conflict-take', '修订号一样但不是同一版：另一台电脑同时推送，盖掉了这里推送的那份，两份都要留');
+  assert.equal(S.syncPull(e, local('a', 100), R('x', 1, 90), same), 'conflict-keep', '修订号更小、不是看过的版本：同样是被盖掉了；这里的更新就留这里的');
+  assert.equal(S.syncPull(e, local('a', 100), R('a', 1, 90), same), 'same', '内容一样就不算冲突');
+  assert.equal(S.syncPull(e, local('a', 100), R('a', 3, 200), same), 'same');
+  assert.equal(S.syncPull(e, local('a', 100), R('b', 3, 200), same), 'take', '本地没改：直接用');
+  assert.equal(S.syncPull(e, local('a', 150), R('b', 3, 200), same), 'conflict-take', '两边都改了，同步来的更新');
+  assert.equal(S.syncPull(e, local('a', 250), R('b', 3, 200), same), 'conflict-keep', '两边都改了，本地的更新');
+  assert.equal(S.syncPull(e, local('a', 50), R('b', 3, 10), same), 'take', '时钟往回调了也看修订号：本地没改就用同步来的');
+  assert.equal(S.syncPull({ ...e, pushedAt: undefined }, local('a', 1), R('b', 3, 200), same), 'conflict-take', '没推送过的本地内容算改过');
+  assert.equal(S.syncPull(e, local('a', 100), { rev: 3, savedAt: 1, layout: { nope: 1 } }, same), 'ignore', '读不了的不用');
+});
+test('syncDirty', () => {
+  const l = (savedAt) => ({ ...L(), savedAt });
+  assert.equal(S.syncDirty({ sync: true, pushedAt: 5 }, l(5)), false);
+  assert.equal(S.syncDirty({ sync: true, pushedAt: 5 }, l(6)), true);
+  assert.equal(S.syncDirty({ sync: true }, l(1)), true, '没推送过');
+  assert.equal(S.syncDirty({ sync: false }, l(9)), false);
+  assert.equal(S.syncDirty(undefined, l(9)), false);
+});

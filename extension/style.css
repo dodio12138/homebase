@@ -864,3 +864,5 @@ button.sp-go:hover{background:var(--ui-soft)}
 .sp-row.naming input{flex:1;min-width:0}
 .sp-list.arch .b{flex:none}
 #spaceBox h6{margin:10px 0 4px;font-size:12px;font-weight:500;color:var(--ui-muted)}
+.sp-go small.warn{color:#b3261e}
+html[data-mode=dark] .sp-go small.warn{color:#ff9e97}

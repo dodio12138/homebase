@@ -42,6 +42,42 @@
     try { return { layout: JSON.parse(s), savedAt: m.savedAt }; } catch (_) { return null; }
   }
 
+  /* ---------- 其他工作空间（HB-026） ----------
+     默认空间还用上面的 syncMeta / sync_N（旧版本只认这两种键，照样能同步默认空间）。
+     其他空间每个单独存：spm_<id> = { n, savedAt, rev, name }，分块 spc_<id>_<i>。空间 id 里没有下划线，所以前缀不会混。
+     rev：这个空间在同步里的修订号，每推送一次 +1。只比时间会被电脑时钟影响，修订号不会 */
+  const SP_META = 'spm_', SP_CHUNK = 'spc_';
+  const isSpaceKey = (k) => k.startsWith(SP_META) || k.startsWith(SP_CHUNK);
+  function encodeSpace(id, layout, { savedAt, rev, name = '' }, chunk = CHUNK) {
+    const s = ascii(JSON.stringify(layout));
+    const parts = [];
+    for (let i = 0; i < s.length; i += chunk) parts.push(s.slice(i, i + chunk));
+    const items = { [SP_META + id]: { n: parts.length, savedAt, rev, name: String(name) } };
+    parts.forEach((p, i) => { items[SP_CHUNK + id + '_' + i] = p; });
+    let bytes = 0, maxItem = 0;
+    // 名字可能有中文：按转成 \uXXXX 后的长度算（比实际的 UTF-8 字节多，只会算大不会算小）
+    for (const [k, v] of Object.entries(items)) { const b = k.length + ascii(JSON.stringify(v)).length; bytes += b; if (b > maxItem) maxItem = b; }
+    return { items, n: parts.length, bytes, maxItem, meta: SP_META + id };
+  }
+  /* 拼回一个空间；缺块（另一台电脑正写到一半）、解析失败返回 null */
+  function decodeSpace(all, id) {
+    const m = all && all[SP_META + id];
+    if (!m || !Number.isInteger(m.n) || m.n < 0 || !Number.isInteger(m.rev) || m.rev < 1 || !Number.isFinite(m.savedAt)) return null;
+    let s = '';
+    for (let i = 0; i < m.n; i++) { const c = all[SP_CHUNK + id + '_' + i]; if (typeof c !== 'string') return null; s += c; }
+    const name = typeof m.name === 'string' ? m.name : '';
+    try { return { layout: JSON.parse(s), savedAt: m.savedAt, rev: m.rev, name }; } catch (_) { return null; }
+  }
+  /* 同步里有哪些空间 */
+  const spaceIds = (all) => Object.keys(all || {}).filter(k => k.startsWith(SP_META)).map(k => k.slice(SP_META.length));
+  /* 一个空间占用的所有键 */
+  const spaceKeys = (all, id) => Object.keys(all || {}).filter(k => k === SP_META + id || (k.startsWith(SP_CHUNK + id + '_') && /^\d+$/.test(k.slice(SP_CHUNK.length + id.length + 1))));
+  const bytesOf = (all, keys) => keys.reduce((n, k) => n + (k in all ? k.length + ascii(JSON.stringify(all[k])).length : 0), 0);
+  /* 和同步里已有的其他内容（otherBytes 字节、otherItems 项）放在一起能不能写 */
+  function fitsWith(enc, otherBytes = 0, otherItems = 0, limits = LIMITS) {
+    return fits(enc, { ...limits, total: limits.total - otherBytes, items: limits.items - otherItems });
+  }
+
   /* chrome.storage.sync 报的错 → 类型。
      Chrome 158 实际的信息是「Resource::kQuotaBytes quota exceeded」「Resource::kQuotaBytesPerItem quota exceeded」，
      文档和旧版本写的是 QUOTA_BYTES、QUOTA_BYTES_PER_ITEM。去掉下划线、冒号、大小写后两种写法都能认出来 */
@@ -63,7 +99,7 @@
     return BACKOFF[Math.min(attempt, BACKOFF.length - 1)];
   }
 
-  const HBSync = { LIMITS, CHUNK, MARGIN, ascii, itemBytes, encode, fits, decode, classify, retryDelay };
+  const HBSync = { LIMITS, CHUNK, MARGIN, ascii, itemBytes, encode, fits, decode, classify, retryDelay, SP_META, SP_CHUNK, isSpaceKey, encodeSpace, decodeSpace, spaceIds, spaceKeys, bytesOf, fitsWith };
   g.HBSync = HBSync;
   if (typeof module === 'object' && module.exports) module.exports = HBSync;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
