@@ -111,7 +111,7 @@
 
   /* ---------- 布局快照（HB-012） ----------
      存在 chrome.storage.local 的 layoutSnapshots 里，最旧的在前：
-       { at, reason: 'open' | 'preset' | 'reset' | 'restore' | 'import', layout: { v: 4, page, root }, bgImage? }
+       { at, reason: 'open' | 'preset' | 'theme' | 'reset' | 'restore' | 'import', layout: { v: 4, page, root }, bgImage? }
      打开主页时自动存一份（离上一份「打开时」的快照至少 SNAP_GAP），套用模板、恢复默认、恢复以前的版本之前也存一份。
      只有「恢复默认」会删背景图，所以只有那一份带 bgImage；新的带图快照进来时，旧的去掉图片，最多只占一张图的空间 */
   const SNAP_MAX = 10, SNAP_GAP = 30 * 60e3;

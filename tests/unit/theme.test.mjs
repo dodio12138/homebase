@@ -1,0 +1,139 @@
+// core/theme.js 的单元测试（HB-008）。运行：node --test 'tests/unit/*.test.mjs'
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const T = require('../../extension/core/theme.js');
+
+/* 和 app.js 的 DEFAULT_PAGE 一样的视觉默认值，外加几个非主题字段 */
+const DEF = { mode: 'tint', tint: '#199da9', accent: '#199da9', colors: {}, font: 'system', radius: 14, glass: false,
+  bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0, css: '', lang: 'auto', title: '新标签页' };
+const USER = { ...DEF, mode: 'dark', accent: '#ff0000', font: 'mono', radius: 3, colors: { '--fg': '#eeeeee' },
+  css: '.x{color:red}', lang: 'en', title: '我的主页', linkTarget: 'same', iconSrc: 'local', narrow: 800, hideFab: true, v23: true, sync: false };
+const byId = (id) => T.BUILTIN.find(t => t.id === id);
+const CV = ['--fg', '--muted', '--card', '--line', '--hover', '--tile'];
+
+test('内置主题都能通过校验，校验结果和原样一致，id 不重复', () => {
+  assert.ok(T.BUILTIN.length >= 3);
+  assert.equal(new Set(T.BUILTIN.map(t => t.id)).size, T.BUILTIN.length);
+  for (const t of T.BUILTIN) {
+    const r = T.validate(t, { cssVars: CV });
+    assert.ok(r.ok, t.id + ' ' + r.errors.join('；'));
+    assert.deepEqual(r.errors, [], t.id);
+    assert.deepEqual(r.theme, t, t.id);
+  }
+  // 至少一个深色主题（暗色可阅读由场景测试 theme-contrast 检查）
+  assert.ok(T.BUILTIN.some(t => t.tokens.mode === 'dark'));
+});
+
+test('apply：只换视觉字段，其他字段（自定义 CSS、语言、标题、链接方式等）原样保留；不修改传入的 page', () => {
+  const before = JSON.stringify(USER);
+  const out = T.apply(USER, byId('paper'), DEF);
+  assert.equal(JSON.stringify(USER), before, '传入的 page 被改了');
+  for (const k of Object.keys(USER)) if (!T.THEME_KEYS.includes(k)) assert.deepEqual(out[k], USER[k], k);
+  assert.equal(out.mode, 'tint'); assert.equal(out.font, 'serif'); assert.equal(out.radius, 4); assert.equal(out.accent, '#9c4a1f');
+});
+
+test('apply：主题没写的视觉字段用默认值，不留下上一个主题的设置', () => {
+  const glass = T.apply(DEF, byId('glass'), DEF);
+  assert.equal(glass.glass, true); assert.equal(glass.bgType, 'gradient');
+  const night = T.apply(glass, byId('night'), DEF);
+  assert.equal(night.glass, false); assert.equal(night.bgType, 'theme');
+  assert.equal(night.bgColor, DEF.bgColor); assert.equal(night.bgColor2, DEF.bgColor2);
+  const t = T.apply(USER, { kind: 'theme', v: 1, tokens: { accent: '#00ff00' } }, DEF);
+  assert.deepEqual(t.colors, {}); assert.equal(t.mode, 'tint'); assert.equal(t.font, 'system'); assert.equal(t.accent, '#00ff00');
+});
+
+test('apply：先 A 再 B，和直接 B 结果一样；同一主题套两次不变', () => {
+  for (const a of T.BUILTIN) for (const b of T.BUILTIN) {
+    assert.deepEqual(T.apply(T.apply(USER, a, DEF), b, DEF), T.apply(USER, b, DEF), `${a.id} → ${b.id}`);
+  }
+  const once = T.apply(USER, byId('night'), DEF);
+  assert.deepEqual(T.apply(once, byId('night'), DEF), once);
+});
+
+test('apply：背景图片。主题不带图片；保留背景时背景字段都不动', () => {
+  const img = { ...USER, bgType: 'image', dim: 30, blur: 5 };
+  // 默认：换成主题的背景
+  assert.equal(T.apply(img, byId('night'), DEF).bgType, 'theme');
+  // 选了保留背景
+  const kept = T.apply(img, byId('glass'), DEF, { keepBackground: true });
+  for (const k of T.BG_KEYS) assert.deepEqual(kept[k], img[k], k);
+  assert.equal(kept.glass, true);
+  // 主题文件写了 image，但这里没在用图片：不能换出一个没有图片的「图片背景」
+  const bad = T.apply(DEF, { kind: 'theme', v: 1, tokens: { bgType: 'image' } }, DEF);
+  assert.equal(bad.bgType, 'theme');
+});
+
+test('matches：当前主题判断（没写的字段按默认值比较，空颜色不算差别）', () => {
+  for (const t of T.BUILTIN) {
+    const p = T.apply(USER, t, DEF);
+    assert.ok(T.matches(p, t, DEF), t.id);
+    for (const o of T.BUILTIN) if (o !== t) assert.ok(!T.matches(p, o, DEF), `${t.id} 被当成了 ${o.id}`);
+  }
+  assert.ok(T.matches({ ...T.apply(DEF, byId('classic'), DEF), colors: { '--fg': '' } }, byId('classic'), DEF));
+  assert.ok(!T.matches({ ...T.apply(DEF, byId('classic'), DEF), colors: { '--fg': '#111111' } }, byId('classic'), DEF));
+  // 默认配置本身就是「默认」主题
+  assert.ok(T.matches(DEF, byId('classic'), DEF));
+  const img = { ...T.apply(DEF, byId('paper'), DEF), bgType: 'image' };
+  assert.ok(!T.matches(img, byId('paper'), DEF));
+  assert.ok(T.matches(img, byId('paper'), DEF, { keepBackground: true }));
+});
+
+test('validate：拒绝不是主题的东西', () => {
+  for (const x of [null, 1, 'theme', [], {}, { kind: 'layout', v: 1, tokens: { mode: 'dark' } }, { kind: 'theme', v: 2, tokens: { mode: 'dark' } },
+    { kind: 'theme', v: 1 }, { kind: 'theme', v: 1, tokens: [] }, { kind: 'theme', v: 1, tokens: {} }, { kind: 'theme', v: 1, tokens: { evil: 1 } }]) {
+    const r = T.validate(x);
+    assert.equal(r.ok, false, JSON.stringify(x)); assert.equal(r.theme, null); assert.ok(r.errors.length);
+  }
+});
+
+test('validate：不合格的字段丢掉并说明原因，其余照用；数值夹到范围内', () => {
+  const r = T.validate({ kind: 'theme', v: 1, id: 'Bad ID!', name: '  ' + 'x'.repeat(100), tokens: {
+    mode: 'neon', accent: '#123456', font: 'comic', radius: 999, dim: -5, glass: 'yes', bgAngle: Infinity, foo: 1, bgType: 'gradient',
+  } }, { cssVars: CV });
+  assert.ok(r.ok);
+  assert.deepEqual(r.theme.tokens, { accent: '#123456', radius: 28, dim: 0, bgType: 'gradient' });
+  assert.equal(r.theme.id, undefined); assert.equal(r.theme.name.length, 60);
+  assert.equal(r.errors.length, 5, r.errors.join('；'));
+});
+
+test('validate：颜色只接受安全写法，不能借颜色注入 CSS', () => {
+  const ok = ['#fff', '#FFFA', '#a1b2c3', '#a1b2c3d4', 'rgb(1, 2, 3)', 'rgba(1,2,3,.5)', 'rgb(1 2 3 / 50%)', 'hsl(120deg 50% 50%)', 'hsla(120, 50%, 50%, 0.3)', 'transparent', ' #abc '];
+  const bad = ['red;}body{display:none', 'url(https://x.example/a.png)', 'var(--fg)', 'expression(alert(1))', '#ggg', '#12345', 'rgb(1,2,3);color:red',
+    'rgb(1,2,3)}', '', 'javascript:alert(1)', 'rgb()', 'rgb(1,2)', 'red', 1, null, 'x'.repeat(200)];
+  for (const c of ok) assert.ok(T.isColor(c), 'should accept ' + c);
+  for (const c of bad) assert.ok(!T.isColor(c), 'should reject ' + String(c).slice(0, 40));
+  const r = T.validate({ kind: 'theme', v: 1, tokens: { accent: 'red;}body{display:none', colors: {
+    '--fg': '#111111', '--card': 'url(x)', '--evil': '#000', 'color': '#000', '--line': '', '--muted': 'rgb(1,2,3)',
+  } } }, { cssVars: CV });
+  assert.ok(r.ok);
+  assert.deepEqual(r.theme.tokens, { colors: { '--fg': '#111111', '--muted': 'rgb(1,2,3)' } });
+  assert.equal(r.errors.length, 4, r.errors.join('；'));
+});
+
+test('模块自己的颜色：数一数、清除（不递归，深的树不会栈溢出）', () => {
+  const tree = { id: 'root', kids: [
+    { id: 'a', type: 'note', colors: { '--fg': '#111' } },
+    { id: 'b', type: 'box', colors: { '--card': '' }, kids: [{ id: 'c', type: 'clock', colors: { '--clock-fg': '#222' } }, { id: 'd', type: 'text' }] },
+  ] };
+  assert.equal(T.moduleColorCount(tree), 2);
+  assert.equal(T.clearModuleColors(tree), 2);
+  assert.equal(T.moduleColorCount(tree), 0);
+  assert.deepEqual(tree.kids[0].colors, {});
+  let deep = { id: 'leaf', colors: { '--fg': '#000' } };
+  for (let i = 0; i < 20000; i++) deep = { id: 'n' + i, kids: [deep] };
+  assert.equal(T.moduleColorCount(deep), 1);
+  assert.equal(T.moduleColorCount(null), 0);
+});
+
+test('toFile：导出的主题能通过校验，不带背景图片和非主题字段', () => {
+  const f = T.toFile({ ...USER, bgType: 'image', dim: 40 }, { id: 'mine', name: '我的' });
+  assert.equal(f.tokens.bgType, 'theme'); assert.equal(f.tokens.dim, undefined);
+  for (const k of Object.keys(f.tokens)) assert.ok(T.THEME_KEYS.includes(k), k);
+  assert.ok(!('css' in f.tokens) && !('title' in f.tokens));
+  const r = T.validate(JSON.parse(JSON.stringify(f)), { fonts: ['system', 'mono'] });
+  assert.ok(r.ok); assert.deepEqual(r.errors, []);
+  assert.ok(T.matches(T.apply(DEF, r.theme, DEF), r.theme, DEF));
+});

@@ -621,7 +621,7 @@ html.pv-narrow #page{width:400px;margin:0 auto;min-height:100vh;box-shadow:0 0 0
 .tpl small{color:var(--ui-muted);font-size:11px}
 .tpl .mini{opacity:0;width:24px;height:24px}
 .tpl:hover .mini{opacity:1}
-#side .btns.pv button.on{background:var(--ui-accent-soft);color:var(--ui-accent)}
+#side .btns.themes button.on,#side .btns.pv button.on{background:var(--ui-accent-soft);color:var(--ui-fg);box-shadow:inset 0 0 0 1.5px var(--ui-accent)}
 .selhead{flex-wrap:wrap;row-gap:4px}
 .selhead strong{min-width:96px}
 html[lang=en] #side .seg{flex-wrap:wrap;height:auto}
@@ -739,3 +739,4 @@ html[data-mode=dark]{--accent-ink:var(--accent)}
 .note textarea:focus-visible,.todo-t:focus-visible,.todo-add:focus-visible,.focus-in:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:3px;border-radius:6px}
 .search:has(input:focus-visible){outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:2px}
 #side .tr:focus-visible{outline:2px solid var(--ui-accent);outline-offset:-2px}
+#side .btns.themes .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1px rgba(0,0,0,.15)}

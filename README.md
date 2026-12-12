@@ -20,6 +20,7 @@
 - **Everything is a module, laid out like a web page.** Containers arrange their children as a row, a column or a grid. Every module has its own position (in flow, sticky, absolute or fixed), size, margin and padding. A layer tree in the editor lets you nest, reorder and hide modules.
 - **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type and your own recent searches. If you allow Homebase to read your history, the drop-down also shows pages you visited and searches you made in Chrome; hiding an entry never deletes your Chrome history.
 - **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
+- **Themes.** Built-in themes (Default, Night, Paper, Frosted glass) change colors, font, corners and background without touching your modules or content; one undo switches back.
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
 - **Toolbar popup.** Add the current page to your shortcuts in one click, or jump straight into edit mode.
@@ -99,6 +100,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 所有东西都是模块，布局像网页：容器可以横排、竖排或网格排列子模块；每个模块都能设定位（跟随 / 吸顶 / 绝对 / 固定）、尺寸、外边距和内边距。编辑器里的「结构」树可以嵌套、排序、隐藏模块。
 - 搜索框可以切换搜索引擎，有打字联想和你在主页上的最近搜索；允许读取浏览记录后，下拉里还会显示访问过的网页和在 Chrome 里搜过的内容（删除只是隐藏，不会动你的浏览记录）。
 - 完整的书签栏和下拉菜单，放不下的收进「»」。
+- 内置主题（默认、夜间、纸张、毛玻璃）：一键换配色、字体、圆角和背景，模块和内容不变，撤销一次就换回来。
 - 配色、背景、每个部件的颜色都能改。
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
 - 点工具栏上的图标，可以一键把当前网页加到主页。

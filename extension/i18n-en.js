@@ -649,5 +649,14 @@ window.HB_EN = {
 "允许": "Allow",
 "没有获得权限，相关内容不会显示": "Permission not granted. Related content won't be shown.",
 "撤销失败：": "Couldn't undo: ",
-"导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。": "The exported file includes your layout, colors, notes, to-dos, background image, avatar, and templates, and can be imported on another computer. It doesn't include search history or caches. Your settings before an import are kept, so you can undo it."
+"导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。": "The exported file includes your layout, colors, notes, to-dos, background image, avatar, and templates, and can be imported on another computer. It doesn't include search history or caches. Your settings before an import are kept, so you can undo it.",
+"主题": "Theme",
+"夜间": "Night",
+"纸张": "Paper",
+"毛玻璃": "Frosted glass",
+"已换成主题：": "Theme changed to ",
+"保留我的背景图片": "Keep my background image",
+"同时清除模块自己的颜色": "Also clear modules' own colors",
+"换主题之前": "Before changing theme",
+"换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。": "A theme only changes colors, font, corners and background. Modules, shortcuts, notes and other content, and your custom CSS, stay the same. You can undo it.",
 };

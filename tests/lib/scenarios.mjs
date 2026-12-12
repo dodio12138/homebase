@@ -40,6 +40,11 @@ const H = `
     saved: () => { const l = __hbMock.local; return JSON.stringify({ layout: l.layout && { page: l.layout.page, root: l.layout.root }, bgImage: l.bgImage || '', avatarImage: l.avatarImage || '', myTpl: l.myTpl || [] }); },
     memory: () => JSON.stringify({ page, root, bgImage, avatarImage, myTpl }),
     errorShown: () => [...document.querySelectorAll('#sideBody .hint, .toast')].map(e => e.textContent).join(' | '),
+    /* 编辑 › 页面 里的主题按钮（HB-008） */
+    themes: async () => { setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 100)); return [...document.querySelectorAll('#side .btns.themes button')]; },
+    themeBtn: async (id) => { const t = HBTheme.BUILTIN.find(x => x.id === id); return (await H.themes()).find(b => b.textContent.trim() === i18n(t.name)); },
+    /* 视觉字段以外的一切：模块树、其他设置 */
+    nonTheme: () => { const p = { ...page }; for (const k of HBTheme.THEME_KEYS) delete p[k]; return JSON.stringify({ p, root }); },
     openTemplates: () => { setEditing(true); tab = 'block'; addOpen = true; renderSide(); return document.querySelectorAll('.tpl').length; },
   };`;
 const inPage = (page, body) => page.eval(`(async () => { ${H}\n${body} })()`);
@@ -839,6 +844,135 @@ export const SCENARIOS = [
         if (!stored.includes('别的标签页刚写的') && !conf.includes('别的标签页刚写的')) fails.push('之后一保存，别处写的字就被覆盖了，也没有留副本');
         return fails;
       } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'theme-apply-undo',
+    desc: '换主题（HB-008）：只改配色、字体、圆角和背景；模块、便签、模块自己的颜色、自定义 CSS 和其他设置不变；存一份「换主题之前」；撤销一次就完全换回来',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        const before = await inPage(a, `
+          H.type('换主题前的便签'); H.note().colors = { '--fg': '#123456' };
+          page.css = '.mine { color: red }'; page.title = '我的标题'; page.linkTarget = 'same'; page.colors = { '--card': '#fafafa' };
+          flushSave(); await new Promise(r => setTimeout(r, 300));
+          return { all: JSON.stringify({ page, root }), other: H.nonTheme(), stored: H.stored() };`);
+        const r = await inPage(a, `
+          const btn = await H.themeBtn('night'); if (!btn) return { err: '编辑 › 页面 里没有「夜间」主题按钮' };
+          btn.click(); await new Promise(r => setTimeout(r, 600));
+          const st = __hbMock.local;
+          return {
+            mode: page.mode, font: page.font, colors: page.colors, dataMode: document.documentElement.dataset.mode,
+            other: H.nonTheme(), storedMode: st.layout?.page?.mode,
+            snap: (st.layoutSnapshots || []).filter(s => s.reason === 'theme').map(s => JSON.stringify({ page: s.layout.page, root: s.layout.root })),
+            pressed: (await H.themes()).filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent.trim()),
+            toast: H.toast(),
+          };`);
+        if (r.err) return [r.err];
+        if (r.mode !== 'dark' || r.dataMode !== 'dark') fails.push(`换成「夜间」后配色模式是 ${r.mode} / ${r.dataMode}`);
+        if (JSON.stringify(r.colors) !== '{}') fails.push('整页的部件颜色没有换成主题的（应清空）');
+        if (r.other !== before.other) fails.push('换主题改动了模块树或非主题设置（标题、链接方式、自定义 CSS 等）');
+        if (r.storedMode !== 'dark') fails.push('换主题后没有保存');
+        if (!r.snap.includes(before.all)) fails.push('没有存「换主题之前」的版本');
+        if (r.pressed.join() !== '夜间') fails.push(`按下状态的主题按钮是「${r.pressed.join()}」，应只有「夜间」`);
+        if (!r.toast.includes('夜间')) fails.push(`没有提示换成了哪个主题（提示：${r.toast}）`);
+        const u = await inPage(a, `document.querySelector('.toast button')?.click(); await new Promise(r => setTimeout(r, 400));
+          return { all: JSON.stringify({ page, root }), stored: H.stored(), dataMode: document.documentElement.dataset.mode };`);
+        if (u.all !== before.all) fails.push('点提示里的「撤销」后没有完全换回来');
+        const sp = JSON.parse(u.stored);
+        if (JSON.stringify({ page: sp.page, root: sp.root }) !== before.all) fails.push('撤销后存储里不是换主题前的样子');
+        if (u.dataMode !== 'light') fails.push(`撤销后页面配色模式是 ${u.dataMode}`);
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'theme-module-colors',
+    desc: '换主题时模块自己的颜色默认保留；勾选「同时清除模块自己的颜色」才清，清除和换主题是一次改动，撤销一次全部回来',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        const r = await inPage(a, `
+          H.note().colors = { '--fg': '#123456' }; flushSave(); await new Promise(r => setTimeout(r, 200));
+          const before = JSON.stringify({ page, root });
+          (await H.themeBtn('paper')).click(); await new Promise(r => setTimeout(r, 400));
+          const kept = JSON.stringify(H.note().colors);
+          const tg = [...document.querySelectorAll('#side .f')].find(x => x.textContent.includes(i18n('同时清除模块自己的颜色')));
+          const input = tg?.querySelector('input, button, [role=switch]');
+          if (!input) return { err: '有模块颜色时没有「同时清除模块自己的颜色」选项' };
+          input.click(); await new Promise(r => setTimeout(r, 400));
+          (await H.themeBtn('night')).click(); await new Promise(r => setTimeout(r, 400));
+          const cleared = JSON.stringify(H.note().colors), mode = page.mode;
+          undo(); await new Promise(r => setTimeout(r, 300));
+          const back = JSON.stringify(H.note().colors), mode2 = page.mode;
+          undo(); await new Promise(r => setTimeout(r, 300));
+          return { kept, cleared, mode, back, mode2, all: JSON.stringify({ page, root }) === before, opt: themeOpt.clearMods };`);
+        if (r.err) return [r.err];
+        if (r.kept !== '{"--fg":"#123456"}') fails.push(`默认换主题把模块自己的颜色改了：${r.kept}`);
+        if (r.cleared !== '{}' || r.mode !== 'dark') fails.push(`勾选后换主题，模块颜色是 ${r.cleared}、模式是 ${r.mode}`);
+        if (r.back !== '{"--fg":"#123456"}' || r.mode2 !== 'tint') fails.push(`撤销一次没有同时恢复模块颜色和主题（${r.back}，${r.mode2}）`);
+        if (!r.all) fails.push('再撤销一次没有回到最初');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'theme-background-image',
+    desc: '用着自己的背景图片时换主题：默认保留图片；取消「保留我的背景图片」才换成主题背景，图片文件不删，撤销后图片回来',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        const r = await inPage(a, `
+          bgImage = '${PNG}'; page.bgType = 'image'; page.dim = 20; await chrome.storage.local.set({ bgImage }); flushSave(); applyPage();
+          (await H.themeBtn('glass')).click(); await new Promise(r => setTimeout(r, 400));
+          const keep = { bgType: page.bgType, dim: page.dim, glass: page.glass };
+          const tg = [...document.querySelectorAll('#side .f')].find(x => x.textContent.includes(i18n('保留我的背景图片')));
+          const input = tg?.querySelector('input, button, [role=switch]');
+          if (!input) return { err: '用着背景图片时没有「保留我的背景图片」选项' };
+          input.click(); await new Promise(r => setTimeout(r, 400));
+          (await H.themeBtn('night')).click(); await new Promise(r => setTimeout(r, 400));
+          const replaced = page.bgType, stillThere = !!(await chrome.storage.local.get('bgImage')).bgImage;
+          undo(); await new Promise(r => setTimeout(r, 300));
+          return { keep, replaced, stillThere, back: page.bgType, bg: document.querySelector('#bg').style.background.includes('url(') };`);
+        if (r.err) return [r.err];
+        if (r.keep.bgType !== 'image' || r.keep.dim !== 20 || r.keep.glass !== true) fails.push(`默认换主题没有保留背景图片：${JSON.stringify(r.keep)}`);
+        if (r.replaced !== 'theme') fails.push(`取消保留后背景是 ${r.replaced}，应换成主题背景`);
+        if (!r.stillThere) fails.push('换主题把背景图片文件删了');
+        if (r.back !== 'image' || !r.bg) fails.push('撤销后背景图片没有回来');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'theme-contrast',
+    desc: '每个内置主题：页面和编辑侧栏的文字对比度达到 WCAG AA；窄窗口（400 px）没有横向滚动；英文界面下主题名有翻译',
+    async run(b, origin) {
+      const fails = [];
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const ids = await inPage(a, `return HBTheme.BUILTIN.map(t => t.id)`);
+        for (const id of ids) {
+          const r = await inPage(a, `
+            HBTheme.BUILTIN.find(t => t.id === '${id}') && applyTheme(HBTheme.BUILTIN.find(t => t.id === '${id}'));
+            setEditing(false); await new Promise(r => setTimeout(r, 500));
+            const low = __hbA11y.lowContrast();
+            setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 200));
+            low.push(...__hbA11y.lowContrast(document.querySelector('#side')).map(x => '侧栏：' + x));
+            setEditing(false); return [...new Set(low)];`);
+          if (r.length) fails.push(`${id}：${r.length} 处对比度不足，比如 ${r.slice(0, 3).join('；')}`);
+        }
+        await a.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
+        const narrow = await inPage(a, `const out = [];
+          for (const t of HBTheme.BUILTIN) { applyTheme(t); await new Promise(r => setTimeout(r, 300)); if (__hbA11y.overflowX() > 1) out.push(t.id); }
+          return out;`);
+        if (narrow.length) fails.push(`窄窗口下有横向滚动：${narrow.join('、')}`);
+        const en = await inPage(a, `return HBTheme.BUILTIN.map(t => t.name).filter(n => !window.HB_EN?.[n])`);
+        if (en.length) fails.push(`主题名没有英文：${en.join('、')}`);
+      } finally { await a.close(); }
+      return fails;
     },
   },
 ];

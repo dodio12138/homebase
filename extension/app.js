@@ -2389,6 +2389,34 @@ function nameControls(ctl, label, k) {
   if (k && list[0]) list[0].dataset.fk = k;
 }
 
+/* 主题（HB-008，core/theme.js）：只换配色、字体、圆角、毛玻璃和背景。
+   模块、快捷方式、便签等内容，模块自己的颜色，自定义 CSS 和其他设置都不变。整个换主题是一次改动，撤销一次就换回来 */
+const themeOpt = { keepBg: true, clearMods: false };
+const themeApplyOpts = () => ({ keepBackground: themeOpt.keepBg && page.bgType === 'image' });
+function applyTheme(t) {
+  takeSnapshot('theme');
+  page = HBTheme.apply(page, t, DEFAULT_PAGE, themeApplyOpts());
+  if (themeOpt.clearMods) HBTheme.clearModuleColors(root);
+  commit();
+  toast(i18n('已换成主题：') + i18n(t.name), { t: i18n('撤销'), run: undo });
+}
+/* 主题按钮前的小圆点：左上是背景，右下是强调色 */
+const themeBase = ({ tokens: k }) => k.bgType === 'gradient' || k.bgType === 'color' ? k.bgColor
+  : k.mode === 'dark' ? '#18191b' : k.mode === 'light' ? '#f4f2ee' : mix(k.tint || DEFAULT_PAGE.tint, '#ffffff', 0.9);
+function themeSection(put) {
+  const opts = themeApplyOpts(), mods = HBTheme.moduleColorCount(root);
+  put(el('h5', { textContent: i18n('主题') }),
+    el('div', { className: 'btns themes', role: 'group', ariaLabel: i18n('主题') }, HBTheme.BUILTIN.map(t => {
+      const on = HBTheme.matches(page, t, DEFAULT_PAGE, opts);
+      const b = el('button', { className: 'b' + (on ? ' on' : ''), onclick: () => applyTheme(t) },
+        el('i', { className: 'dot', ariaHidden: 'true', style: { background: `linear-gradient(135deg, ${themeBase(t)} 50%, ${t.tokens.accent || DEFAULT_PAGE.accent} 50%)` } }), i18n(t.name));
+      b.setAttribute('aria-pressed', String(on));
+      return b;
+    })),
+    page.bgType === 'image' && bgImage ? field({ k: 'keepBg', label: i18n('保留我的背景图片'), t: 'toggle' }, themeOpt, () => renderSide()) : null,
+    mods ? field({ k: 'clearMods', label: i18n('同时清除模块自己的颜色') + `（${mods}）`, t: 'toggle' }, themeOpt, () => renderSide()) : null,
+    el('p', { className: 'hint', textContent: i18n('换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。') }));
+}
 const PAGE_FIELDS = [
   [i18n('外观'), [
     { k: 'mode', label: i18n('配色'), t: 'seg', opts: [['tint', i18n('主题色')], ['auto', i18n('跟随系统')], ['light', i18n('浅色')], ['dark', i18n('深色')]] },
@@ -2545,6 +2573,7 @@ function renderSideBody() {
 
   if (tab === 'page') {
     const main = findRole('main');
+    themeSection(put);
     put(el('h5', { textContent: i18n('布局模板') }),
       el('div', { className: 'btns' }, Object.keys(PRESETS).map(n => el('button', { className: 'b', textContent: i18n(n), onclick: () => {
         takeSnapshot('preset');
@@ -3017,7 +3046,7 @@ async function takeSnapshot(reason, withBg) {
     if (reason === 'open') try { localStorage.setItem('hbSnapAt', String(Date.now())); } catch (_) {}
   } catch (err) { console.warn('Homebase: 保存快照失败', err); }
 }
-const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
+const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
 function snapshotList() {
   const ul = el('ul', { id: 'snapList', className: 'snaps' });
   const wrap = el('div', {}, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，保留最近 10 份。恢复前会先把当前的布局也存一份，恢复后可以撤销。') }));

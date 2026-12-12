@@ -4,7 +4,7 @@
 
 ```bash
 node tests/run.mjs          # 回归测试（HB-001），约 20 秒
-node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、003、005），不到 1 秒
+node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、003、005、008），不到 1 秒
 node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 node scripts/check.mjs      # 发布检查（HB-015）：Manifest、权限说明、翻译、敏感信息
 node tests/install.mjs      # 真实安装和升级（HB-010）：在真实 Chrome 里装 zip，从旧版本原地升级，约 20 秒
@@ -86,6 +86,8 @@ GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检�
 
 网络请求在 `extension/core/net.js`（`HBNet`），`unit/net.test.mjs` 测超时（连接和读取内容）、状态码、格式错误、失败分类。规则见 [docs/RELIABILITY.md](../docs/RELIABILITY.md)。
 
+主题在 `extension/core/theme.js`（`HBTheme`），`unit/theme.test.mjs` 测内置主题能通过校验、只换视觉字段、换主题不残留上一个主题的设置、背景图片、当前主题判断、拒绝的文件、颜色不能注入 CSS、模块颜色的清除（深树不递归）、导出。规则见 [docs/THEMES.md](../docs/THEMES.md)。
+
 ## 保存、冲突和备份场景 `lib/scenarios.mjs`（HB-004、HB-005）
 
 这些场景不用样本，直接开一个或几个标签页操作。同一个浏览器上下文里的标签页共用模拟的 `chrome.storage`，一个标签页写入后，其他标签页会收到 `onChanged`，和真实的扩展一样。关标签页用的是 `Target.closeTarget`，会触发 `pagehide`。
@@ -123,6 +125,10 @@ GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检�
 | `a11y-keyboard` | 焦点框、结构树键盘操作、Esc、⌘/Ctrl+Z、/、输入法回车 | 没有焦点框、树不能用键盘、输入法回车会提交（v2.2.8） |
 | `a11y-narrow-platform` | 375 / 600 px 不溢出；Windows 显示 Ctrl、Mac 显示 ⌘ | Windows 上写 ⌘（v2.2.8） |
 | `tabs-write-during-boot` | 启动到一半时别的标签页保存了更新：采用它，之后保存不覆盖 | 忽略并覆盖（v2.2.8） |
+| `theme-apply-undo` | 换主题只改视觉字段；模块树、自定义 CSS、标题等不变；存「换主题之前」；一次撤销完全换回（存储里也是） | 没有主题功能（v2.2.9） |
+| `theme-module-colors` | 模块自己的颜色默认保留；勾选后才清除，和换主题是一次改动 | 没有主题功能（v2.2.9） |
+| `theme-background-image` | 用着背景图片时默认保留；取消后换成主题背景，图片文件不删，撤销回来 | 没有主题功能（v2.2.9） |
+| `theme-contrast` | 每个内置主题的对比度达到 WCAG AA，400 px 窄窗口不横向滚动，主题名有英文 | 写测试时发现：按下状态的按钮 2.83，浅强调色的深色主题 3.6（已改） |
 
 `tests/harness/a11y.js` 提供 `__hbA11y`：`unnamed`、`noAlt`、`focusRing`、`lowContrast`、`overflowX`。模拟环境的 `SEED.platform` 模拟别的系统，`SEED.writeDuringBoot` 在启动途中像别的标签页一样写入布局。
 
