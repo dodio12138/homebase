@@ -45,6 +45,25 @@ const H = `
     themeBtn: async (id) => { const t = HBTheme.BUILTIN.find(x => x.id === id); return (await H.themes()).find(b => b.querySelector('.tc-n')?.textContent === i18n(t.name)); },
     /* 视觉字段以外的一切：模块树、其他设置 */
     nonTheme: () => { const p = { ...page }; for (const k of HBTheme.THEME_KEYS) delete p[k]; return JSON.stringify({ p, root }); },
+    /* 主题库（HB-016）：导入主题文件、拦下导出的文件、按文字找侧栏按钮 */
+    importTheme: async (text) => {
+      importTheme();
+      const fp = document.querySelector('#filePick'), dt = new DataTransfer();
+      dt.items.add(new File([text], 'theme.json', { type: 'application/json' }));
+      fp.files = dt.files; fp.onchange();
+      await new Promise(r => setTimeout(r, 400));
+    },
+    grab: async (fn) => {
+      let blob = null; const orig = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+      URL.createObjectURL = (b) => { blob = b; return orig.call(URL, b); };
+      HTMLAnchorElement.prototype.click = function () {};
+      try { await fn(); } finally { URL.createObjectURL = orig; HTMLAnchorElement.prototype.click = click; }
+      return blob ? JSON.parse(await blob.text()) : null;
+    },
+    sideBtn: (text) => [...document.querySelectorAll('#side button')].find(b => b.textContent.trim() === i18n(text)),
+    mine: () => [...document.querySelectorAll('#side .tcards.mine .tcard')],
+    look: () => JSON.stringify(HBTheme.extract(page)),
+    shown: () => { const cs = getComputedStyle(document.documentElement); return JSON.stringify({ mode: document.documentElement.dataset.mode, font: cs.getPropertyValue('--font').trim(), accent: cs.getPropertyValue('--accent').trim() }); },
     openTemplates: () => { setEditing(true); tab = 'block'; addOpen = true; renderSide(); return document.querySelectorAll('.tpl').length; },
   };`;
 const inPage = (page, body) => page.eval(`(async () => { ${H}\n${body} })()`);
@@ -973,6 +992,226 @@ export const SCENARIOS = [
         if (en.length) fails.push(`主题或主页配方的名字、说明没有英文：${en.join('、')}`);
       } finally { await a.close(); }
       return fails;
+    },
+  },
+  {
+    name: 'theme-library',
+    desc: '主题库（HB-016）：把当前外观存成我的主题（不改布局）；点卡片换上、撤销一次换回；导出的文件合格且不带保存时间；删除可撤销；刷新、别的标签页、完整备份和撤销导入都带着我的主题',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      try {
+        const s = await inPage(a, `
+          await H.themes(); (await H.themeBtn('night')).click(); await new Promise(r => setTimeout(r, 400));
+          page.accent = '#b0462a'; page.font = 'serif'; flushSave(); await H.themes();
+          const stored0 = H.stored(), undo0 = undoStack.length;
+          H.sideBtn('存为我的主题…').click(); await new Promise(r => setTimeout(r, 100));
+          const inp = document.querySelector('#side .tname input');
+          if (!inp) return { err: '点「存为我的主题…」后没有名字输入框' };
+          const focused = document.activeElement === inp;
+          inp.value = '晚霞'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          await new Promise(r => setTimeout(r, 300));
+          const cards = H.mine();
+          const r = { focused, n: myThemes.length, name: myThemes[0]?.name, id: myThemes[0]?.id, storedN: (__hbMock.local.myThemes || []).length,
+            cards: cards.map(c => c.querySelector('.tc-n').textContent), pressed: cards.map(c => c.getAttribute('aria-pressed')),
+            layoutSame: H.stored() === stored0, undoSame: undoStack.length === undo0, toast: H.toast() };
+          H.sideBtn('存为我的主题…').click(); await new Promise(r => setTimeout(r, 100));
+          document.querySelector('#side .tname input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          await new Promise(r => setTimeout(r, 200));
+          r.dupN = myThemes.length; r.dupToast = H.toast();
+          (await H.themeBtn('night')).click(); await new Promise(r => setTimeout(r, 300));
+          await H.themes();
+          H.sideBtn('存为我的主题…').click(); await new Promise(r => setTimeout(r, 100));
+          document.querySelector('#side .tname input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          await new Promise(r => setTimeout(r, 200));
+          r.builtinN = myThemes.length; r.builtinToast = H.toast();
+          return r;`);
+        if (s.err) return [s.err];
+        if (!s.focused) fails.push('名字输入框打开后没有得到焦点');
+        if (s.n !== 1 || s.name !== '晚霞' || s.storedN !== 1) fails.push(`存为我的主题后：内存 ${s.n} 个（${s.name}），存储 ${s.storedN} 个，应各 1 个「晚霞」`);
+        if (s.cards.join() !== '晚霞' || s.pressed.join() !== 'true') fails.push(`「我的主题」卡片：${s.cards.join()}，按下状态 ${s.pressed.join()}`);
+        if (!s.layoutSame || !s.undoSame) fails.push('存为我的主题改动了布局或撤销记录（应只存主题库）');
+        if (!/晚霞/.test(s.toast)) fails.push(`存好后没有提示（${s.toast}）`);
+        if (s.dupN !== 1 || !/已经在我的主题里/.test(s.dupToast)) fails.push(`同样的外观又存了一份（${s.dupN} 个，提示：${s.dupToast}）`);
+        if (s.builtinN !== 1 || !/内置主题/.test(s.builtinToast)) fails.push(`内置主题的外观也存成了我的主题（${s.builtinN} 个，提示：${s.builtinToast}）`);
+
+        const u = await inPage(a, `
+          (await H.themeBtn('paper')).click(); await new Promise(r => setTimeout(r, 300));
+          await H.themes();
+          const before = JSON.stringify({ page, root }), mineT = myThemes[0];
+          H.mine()[0].click(); await new Promise(r => setTimeout(r, 400));
+          const r = { matches: HBTheme.matches(page, mineT, DEFAULT_PAGE), accent: page.accent, storedAccent: __hbMock.local.layout.page.accent,
+            snap: (__hbMock.local.layoutSnapshots || []).some(x => x.reason === 'theme' && JSON.stringify({ page: x.layout.page, root: x.layout.root }) === before),
+            toast: H.toast() };
+          undo(); await new Promise(r => setTimeout(r, 300));
+          r.back = JSON.stringify({ page, root }) === before;
+          return r;`);
+        if (!u.matches || u.accent !== '#b0462a' || u.storedAccent !== '#b0462a') fails.push(`点「晚霞」卡片后外观不对（强调色 ${u.accent}，存储 ${u.storedAccent}）`);
+        if (!u.snap) fails.push('换成我的主题前没有存「换主题之前」的版本');
+        if (!/晚霞/.test(u.toast)) fails.push(`换成我的主题后提示里没有名字（${u.toast}）`);
+        if (!u.back) fails.push('换成我的主题后撤销一次没有完全换回');
+
+        const e = await inPage(a, `
+          await H.themes();
+          const one = await H.grab(() => document.querySelector('#side .tcards.mine .tc-acts .mini:not(.danger)').click());
+          (H.mine()[0]).click(); await new Promise(r => setTimeout(r, 300)); await H.themes();
+          const cur = await H.grab(() => H.sideBtn('导出当前外观').click());
+          const v1 = one && HBTheme.validate(one, themeCtx()), v2 = cur && HBTheme.validate(cur, themeCtx());
+          return { one, cur, ok1: v1?.ok && !v1.errors.length, ok2: v2?.ok && !v2.errors.length, sameLook: !!cur && HBTheme.matches(page, cur, DEFAULT_PAGE) };`);
+        if (!e.one || !e.ok1) fails.push('导出我的主题：没有文件或文件不合格');
+        else { if ('at' in e.one) fails.push('导出的主题文件里带着保存时间 at'); if (e.one.tokens.accent !== '#b0462a' || e.one.name !== '晚霞') fails.push('导出的主题文件内容不对'); }
+        if (!e.cur || !e.ok2 || !e.sameLook) fails.push('「导出当前外观」：没有文件、文件不合格或和当前外观不一样');
+        else if (e.cur.name !== '晚霞') fails.push(`当前外观就是「晚霞」时，导出的名字是「${e.cur.name}」`);
+
+        const d = await inPage(a, `
+          const id = myThemes[0].id, look = H.look();
+          document.querySelector('#side .tcards.mine .tc-acts .mini.danger').click(); await new Promise(r => setTimeout(r, 200));
+          const r = { n: myThemes.length, storedN: __hbMock.local.myThemes.length, lookSame: H.look() === look, toast: H.toast() };
+          document.querySelector('.toast button')?.click(); await new Promise(r => setTimeout(r, 200));
+          r.back = myThemes.length === 1 && myThemes[0].id === id && __hbMock.local.myThemes.length === 1;
+          return r;`);
+        if (d.n !== 0 || d.storedN !== 0) fails.push('删除我的主题后还在');
+        if (!d.lookSame) fails.push('删除我的主题改动了当前外观');
+        if (!d.back) fails.push(`删除后点「撤销」没有恢复（提示：${d.toast}）`);
+
+        await openHomebase(b, origin, { page: a });
+        const re = await inPage(a, `await H.themes(); return { n: myThemes.length, cards: H.mine().map(c => c.querySelector('.tc-n').textContent) }`);
+        if (re.n !== 1 || re.cards.join() !== '晚霞') fails.push(`刷新后我的主题是 ${re.n} 个（${re.cards.join()}）`);
+
+        const { page: c } = await openHomebase(b, origin, { context: a.ctx });
+        try {
+          await inPage(a, `page.accent = '#123456'; flushSave(); await H.themes(); H.sideBtn('存为我的主题…').click(); await new Promise(r => setTimeout(r, 100));
+            const i = document.querySelector('#side .tname input'); i.value = '深海'; i.dispatchEvent(new Event('input', { bubbles: true }));
+            i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 400));`);
+          const other = await inPage(c, `return myThemes.map(t => t.name).join()`);
+          if (other !== '深海,晚霞') fails.push(`另一个标签页里的我的主题没跟着更新：${other}`);
+        } finally { await c.close(); }
+
+        const bk = await inPage(a, `
+          const file = JSON.parse(await H.exportNow());
+          const r = { inFile: (file.myThemes || []).map(t => t.name).join() };
+          const old = { ...file }; delete old.myThemes;
+          await H.importText(JSON.stringify(old)); r.afterOld = myThemes.map(t => t.name).join();
+          await H.importText(JSON.stringify({ ...file, myThemes: [file.myThemes[1], { kind: 'theme', v: 1, tokens: { css: 'x' } }] }));
+          r.afterNew = myThemes.map(t => t.name).join(); r.storedNew = (__hbMock.local.myThemes || []).map(t => t.name).join(); r.toast = H.toast();
+          await undoImport(); await new Promise(r => setTimeout(r, 300));
+          r.afterUndo = myThemes.map(t => t.name).join();
+          return r;`);
+        if (bk.inFile !== '深海,晚霞') fails.push(`完整备份里的我的主题：${bk.inFile}`);
+        if (bk.afterOld !== '深海,晚霞') fails.push(`导入没有我的主题的旧备份后，我的主题变成了：${bk.afterOld}`);
+        if (bk.afterNew !== '晚霞' || bk.storedNew !== '晚霞') fails.push(`导入备份后我的主题是 ${bk.afterNew}（存储 ${bk.storedNew}），应是备份里合格的那 1 个`);
+        if (!/1 处/.test(bk.toast)) fails.push(`备份里坏掉的主题没有计入提示（${bk.toast}）`);
+        if (bk.afterUndo !== '深海,晚霞') fails.push(`撤销导入后我的主题是 ${bk.afterUndo}`);
+
+        const low = await inPage(a, `await H.themes(); return __hbA11y.lowContrast(document.querySelector('#side'))`);
+        if (low.length) fails.push(`有我的主题时侧栏 ${low.length} 处对比度不足：${low.slice(0, 3).join('；')}`);
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'theme-import-preview',
+    desc: '导入主题文件（HB-016）：先整页预览，不改配置、不保存；取消、Esc、改布局、退出编辑都回到原样；应用和点主题一样能撤销，并存进我的主题（不重复存）；不兼容的字段列出来；备份、模块、更新版本和坏文件给出明白的说明且什么都不改',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      const FILE = JSON.stringify({ kind: 'theme', v: 1, id: 'sea', name: '海盐', tokens: { mode: 'dark', accent: '#2fa8b5', font: 'serif', radius: 99, colors: { '--fg': 'url(x)' }, css: 'body{}' } });
+      try {
+        const p = await inPage(a, `
+          await H.themes(); flushSave();
+          const before = JSON.stringify({ page, root }), stored = H.stored(), boot = localStorage.getItem('boot'), shown0 = H.shown();
+          await H.importTheme(${JSON.stringify(FILE)});
+          const bar = document.querySelector('#themePv');
+          const r = { bar: !!bar, shown0, shown: H.shown(), same: JSON.stringify({ page, root }) === before, storedSame: H.stored() === stored, bootSame: localStorage.getItem('boot') === boot,
+            name: bar?.querySelector('.tpv-t')?.textContent || '', warn: bar?.querySelector('.tpv-w summary')?.textContent || '', items: bar?.querySelectorAll('.tpv-w li').length || 0,
+            focus: document.activeElement?.textContent || '', applyText: i18n('应用') };
+          if (bar) { bar.querySelector('details').open = true; r.low = __hbA11y.lowContrast(bar); }
+          await new Promise(r => setTimeout(r, 400)); r.storedLater = H.stored() === stored;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await new Promise(r => setTimeout(r, 100));
+          r.escBar = !!document.querySelector('#themePv'); r.escShown = H.shown(); r.escEditing = editing; r.escToast = H.toast();
+          await H.importTheme(${JSON.stringify(FILE)}); document.querySelector('#themePv .tpv-b button:not(.primary)').click(); await new Promise(r => setTimeout(r, 100));
+          r.cancelBar = !!document.querySelector('#themePv'); r.cancelShown = H.shown();
+          await H.importTheme(${JSON.stringify(FILE)}); H.type('预览时打的字'); await new Promise(r => setTimeout(r, 100));
+          r.editBar = !!document.querySelector('#themePv'); r.editShown = H.shown(); r.editMode = page.mode;
+          await H.themes(); flushSave();
+          await H.importTheme(${JSON.stringify(FILE)}); setEditing(false); await new Promise(r => setTimeout(r, 100));
+          r.leaveBar = !!document.querySelector('#themePv'); r.leaveShown = H.shown();
+          r.myN = myThemes.length; r.stillStored = JSON.parse(H.stored()).page.mode;
+          return r;`);
+        if (!p.bar) return ['导入主题文件后没有预览条'];
+        if (JSON.parse(p.shown).mode !== 'dark' || !/serif|Georgia|Songti/i.test(JSON.parse(p.shown).font)) fails.push(`预览时页面没有换成导入的主题：${p.shown}`);
+        if (!p.same || !p.storedSame || !p.storedLater) fails.push('预览改动了配置或存储（应只换看到的样子）');
+        if (!p.bootSame) fails.push('预览写进了下次打开用的 boot 缓存');
+        if (!p.name.includes('海盐')) fails.push(`预览条上没有主题名（${p.name}）`);
+        if (!/2/.test(p.warn) || p.items !== 2) fails.push(`不兼容的字段：提示「${p.warn}」，列出 ${p.items} 项，应是 2 项（危险颜色、不认识的 css）`);
+        if (p.low?.length) fails.push(`预览条对比度不足：${p.low.slice(0, 3).join('；')}`);
+        if (p.focus !== p.applyText) fails.push(`预览条出现后焦点不在「应用」上（在「${p.focus}」）`);
+        if (p.escBar || p.escShown !== p.shown0 || !p.escEditing || !/取消预览/.test(p.escToast)) fails.push(`按 Esc：预览条 ${p.escBar}，外观 ${p.escShown}，编辑模式 ${p.escEditing}（Esc 应只取消预览，不退出编辑）`);
+        if (p.cancelBar || p.cancelShown !== p.shown0) fails.push('点「取消」后没有回到原样');
+        if (p.editBar || p.editShown !== p.shown0 || p.editMode === 'dark') fails.push('预览时改了布局：预览没有结束，或者主题被存进了配置');
+        if (p.leaveBar || p.leaveShown !== p.shown0) fails.push('预览时退出编辑：预览没有结束');
+        if (p.myN !== 0 || p.stillStored === 'dark') fails.push('没点「应用」，主题却被存进了我的主题或配置');
+
+        const ap = await inPage(a, `
+          await H.themes(); flushSave(); await new Promise(r => setTimeout(r, 300));
+          const before = JSON.stringify({ page, root });
+          await H.importTheme(${JSON.stringify(FILE)});
+          document.querySelector('#themePv .primary').click(); await new Promise(r => setTimeout(r, 400));
+          const r = { bar: !!document.querySelector('#themePv'), mode: page.mode, radius: page.radius, fg: page.colors['--fg'] || '', storedMode: JSON.parse(H.stored()).page.mode,
+            mine: myThemes.map(t => t.name).join(), id: myThemes[0]?.id || '', toast: H.toast(),
+            snap: (__hbMock.local.layoutSnapshots || []).some(x => x.reason === 'theme' && JSON.stringify({ page: x.layout.page, root: x.layout.root }) === before) };
+          undo(); await new Promise(r => setTimeout(r, 300));
+          r.back = JSON.stringify({ page, root }) === before; r.mineAfterUndo = myThemes.length;
+          await H.importTheme(${JSON.stringify(FILE)}); document.querySelector('#themePv .primary').click(); await new Promise(r => setTimeout(r, 300));
+          r.dupN = myThemes.length; r.dupToast = H.toast();
+          await H.importTheme(JSON.stringify(HBTheme.BUILTIN.find(t => t.id === 'paper'))); document.querySelector('#themePv .primary').click(); await new Promise(r => setTimeout(r, 300));
+          r.builtinN = myThemes.length; r.builtinToast = H.toast();
+          return r;`);
+        if (ap.bar) fails.push('点「应用」后预览条还在');
+        if (ap.mode !== 'dark' || ap.storedMode !== 'dark' || ap.radius !== 28 || ap.fg) fails.push(`应用后：模式 ${ap.mode}（存储 ${ap.storedMode}），圆角 ${ap.radius}（应夹到 28），危险颜色 ${ap.fg}`);
+        if (ap.mine !== '海盐' || ap.id === 'sea') fails.push(`应用后我的主题是「${ap.mine}」，id ${ap.id}（应存一个「海盐」，用新的 u- id）`);
+        if (!ap.snap) fails.push('应用导入的主题前没有存「换主题之前」');
+        if (!/海盐/.test(ap.toast)) fails.push(`应用后没有提示（${ap.toast}）`);
+        if (!ap.back) fails.push('应用导入的主题后撤销一次没有完全换回');
+        if (ap.mineAfterUndo !== 1) fails.push('撤销换主题把我的主题也删了（主题库不跟着撤销）');
+        if (ap.dupN !== 1 || !/没有重复存/.test(ap.dupToast)) fails.push(`同一个主题导入两次存了两份（${ap.dupN} 个；${ap.dupToast}）`);
+        if (ap.builtinN !== 1 || !/没有重复存/.test(ap.builtinToast)) fails.push(`导入和内置主题一样的文件也存进了我的主题（${ap.builtinN} 个；${ap.builtinToast}）`);
+
+        const backup = await inPage(a, `return await H.exportNow()`);
+        const BAD = [
+          ['坏 JSON', '{"kind":', '不是有效的 JSON'],
+          ['完整备份', backup, '完整备份'],
+          ['单个模块', JSON.stringify({ app: 'Homebase', kind: 'module', v: 4, node: { type: 'note' } }), '单个模块'],
+          ['更新版本', JSON.stringify({ kind: 'theme', v: 2, tokens: { mode: 'dark' } }), '更新版本'],
+          ['没有能用的字段', JSON.stringify({ kind: 'theme', v: 1, tokens: { css: 'body{}', colors: 'x' } }), '不认识的字段'],
+          ['别的文件', JSON.stringify({ hello: 1 }), '不是 Homebase 的主题文件'],
+        ];
+        for (const [label, text, want] of BAD) {
+          const r = await inPage(a, `
+            await H.themes(); flushSave(); const before = JSON.stringify({ page, root }), stored = H.stored(), n = myThemes.length;
+            await H.importTheme(${JSON.stringify(text)});
+            return { bar: !!document.querySelector('#themePv'), same: JSON.stringify({ page, root }) === before && H.stored() === stored && myThemes.length === n,
+              msg: document.querySelector('#sideBody .hint.err')?.textContent || '', role: document.querySelector('#sideBody .hint.err')?.getAttribute('role') };`);
+          if (r.bar) fails.push(`${label}：出现了预览条`);
+          if (!r.same) fails.push(`${label}：改动了配置或我的主题`);
+          if (!r.msg.includes(want)) fails.push(`${label}：说明是「${r.msg}」，应包含「${want}」`);
+          else if (r.role !== 'alert') fails.push(`${label}：错误说明读屏软件读不到（没有 role=alert）`);
+        }
+
+        const en = await inPage(a, `
+          const errs = [...HBTheme.validate({ kind: 'theme', v: 1, tokens: { zz: 1, mode: 'x', tint: 'red', font: 'nope', radius: 'a', glass: 1, colors: { '--zz': '#fff', '--fg': 'url(x)' } } }, themeCtx()).errors,
+            ...HBTheme.validate({ kind: 'theme', v: 1, tokens: { colors: 'x' } }).errors, ...['不是主题文件', '不是主题文件（kind 不是 theme）', '主题里没有 tokens', '主题是空的'],
+            ...HBTheme.validate({ kind: 'theme', v: 9 }).errors];
+          const key = (m) => { for (const [re, tpl] of THEME_ERR) if (re.test(m)) return tpl; return m; };
+          return errs.map(key).filter(k => !window.HB_EN?.[k]);`);
+        if (en.length) fails.push('校验说明没有英文：' + en.join('、'));
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
     },
   },
   {

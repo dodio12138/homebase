@@ -13,16 +13,17 @@ const root = () => ({ id: 'root', type: 'box', role: 'root', kids: [
   { id: 'w', type: 'weather', city: '杭州', unit: 'c' },
   { id: 'b', type: 'box', kids: [{ id: 's', type: 'shortcuts', links: [{ title: '我的网站', url: 'https://me.example/' }], cols: 4 }] },
 ] });
-const state = () => ({ page: { mode: 'dark', title: '小明的主页', accent: '#ff6600' }, root: root(), bgImage: PNG, avatarImage: PNG, myTpl: [{ id: 'x', name: '模板', at: 1, node: { type: 'note' } }] });
+const state = () => ({ page: { mode: 'dark', title: '小明的主页', accent: '#ff6600' }, root: root(), bgImage: PNG, avatarImage: PNG, myTpl: [{ id: 'x', name: '模板', at: 1, node: { type: 'note' } }],
+  myThemes: [{ kind: 'theme', v: 1, id: 'u-abc', name: '我的深色', tokens: { mode: 'dark', accent: '#2fa8b5' }, at: 2 }] });
 
 /* ---------- 生成 ---------- */
 test('buildBackup：包含布局、图片、模板和版本信息，和当前状态互不影响', () => {
   const s = state();
   const d = B.buildBackup(s, { appVersion: '9.9.9', now: 123 });
-  assert.deepEqual(Object.keys(d).sort(), ['app', 'appVersion', 'avatarImage', 'backup', 'bgImage', 'exportedAt', 'kind', 'myTpl', 'page', 'root', 'v'].sort());
+  assert.deepEqual(Object.keys(d).sort(), ['app', 'appVersion', 'avatarImage', 'backup', 'bgImage', 'exportedAt', 'kind', 'myThemes', 'myTpl', 'page', 'root', 'v'].sort());
   assert.deepEqual([d.app, d.kind, d.backup, d.v, d.appVersion, d.exportedAt], ['Homebase', 'backup', 1, 4, '9.9.9', 123]);
-  d.root.kids[0].text = '改了'; d.myTpl[0].name = '改了';
-  assert.equal(s.root.kids[0].text, '我的便签'); assert.equal(s.myTpl[0].name, '模板');
+  d.root.kids[0].text = '改了'; d.myTpl[0].name = '改了'; d.myThemes[0].name = '改了';
+  assert.equal(s.root.kids[0].text, '我的便签'); assert.equal(s.myTpl[0].name, '模板'); assert.equal(s.myThemes[0].name, '我的深色');
 });
 test('buildBackup：不包含搜索记录、缓存等不该放进备份的数据', () => {
   const d = B.buildBackup({ ...state(), searchHist: ['x'], iconStore: {}, wxCache: {}, layoutConflicts: [] });
@@ -33,6 +34,14 @@ test('buildBackup → parseBackup 往返不变', () => {
   assert.equal(P.ok, true); assert.deepEqual(P.warnings, []);
   assert.deepEqual(P.layout, { v: 4, page: s.page, root: s.root });
   assert.deepEqual([P.bgImage, P.avatarImage, P.myTpl], [s.bgImage, s.avatarImage, s.myTpl]);
+});
+test('parseBackup：我的主题（HB-016）——旧备份没写是 undefined（保留当前的），不是主题的项丢掉并警告，最多 MAX_THEMES 个', () => {
+  assert.equal(B.parseBackup({ root: root() }).myThemes, undefined);
+  const good = { kind: 'theme', v: 1, tokens: { mode: 'dark' } };
+  const P = B.parseBackup({ root: root(), myThemes: [good, null, 'x', { kind: 'module', tokens: {} }, { kind: 'theme' }] });
+  assert.deepEqual(P.myThemes, [good]); assert.ok(P.warnings.includes('myThemes'));
+  assert.ok(B.parseBackup({ root: root(), myThemes: 'x' }).warnings.includes('myThemes'));
+  assert.equal(B.parseBackup({ root: root(), myThemes: Array(B.MAX_THEMES + 5).fill(good) }).myThemes.length, B.MAX_THEMES);
 });
 test('新格式仍是平铺的 page / root：旧版本的 Homebase 也能读（它只看 root）', () => {
   const d = B.buildBackup(state());

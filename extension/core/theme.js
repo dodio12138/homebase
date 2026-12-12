@@ -151,5 +151,45 @@
     return t;
   }
 
-  return { THEME_KEYS, BG_KEYS, BUILTIN, isColor, extract, validate, apply, matches, moduleColorCount, clearModuleColors, toFile };
+  /* ---------- 主题库（HB-016） ---------- */
+
+  /* 导入的文件是什么：'theme' 主题文件；'too-new' 更新版本的主题文件；'backup' 完整备份；'module' 单个模块；'other' 别的 */
+  function classify(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return 'other';
+    if (d.kind === 'theme') return typeof d.v === 'number' && d.v > 1 ? 'too-new' : 'theme';
+    if (d.kind === 'module') return 'module';
+    if (d.kind === 'backup' || (d.root && typeof d.root === 'object') || Array.isArray(d.blocks)) return 'backup';
+    return 'other';
+  }
+
+  /* 我的主题：存在 chrome.storage.local 的 myThemes 里，每项是校验过的主题文件，再加 at（保存时间）。
+     id 以 u- 开头，不和内置主题重名，也不互相重复 */
+  const MAX_LIB = 50;
+  const newId = (taken) => { let id; do id = 'u-' + Math.random().toString(36).slice(2, 10); while (taken.has(id)); return id; };
+  function libraryEntry(theme, { name, at = 0, taken = new Set() } = {}) {
+    const e = { kind: 'theme', v: 1, id: theme.id && /^u-/.test(theme.id) && !taken.has(theme.id) ? theme.id : newId(taken),
+      name: String(name || theme.name || '').trim().slice(0, MAX_NAME) };
+    if (theme.desc) e.desc = theme.desc;
+    e.tokens = clone(theme.tokens); e.at = Number.isFinite(at) ? at : 0;
+    return e;
+  }
+  /* 读进来的列表（存储里的、备份里的）：重新校验每一项，坏掉的丢掉，重复的 id 换新，最多 MAX_LIB 项 */
+  function cleanLibrary(list, opts = {}) {
+    if (!Array.isArray(list)) return [];
+    const out = [], taken = new Set();
+    for (const x of list) {
+      if (out.length >= MAX_LIB) break;
+      const r = validate(x, opts);
+      if (!r.ok) continue;
+      const e = libraryEntry(r.theme, { name: r.theme.name, at: x.at, taken });
+      if (!e.name) e.name = 'Theme';
+      taken.add(e.id); out.push(e);
+    }
+    return out;
+  }
+  /* 导出成文件：去掉只在这台电脑上有意义的 at */
+  const entryFile = (e) => { const f = clone(e); delete f.at; return f; };
+
+  return { THEME_KEYS, BG_KEYS, BUILTIN, MAX_LIB, isColor, extract, validate, apply, matches, moduleColorCount, clearModuleColors, toFile,
+    classify, libraryEntry, cleanLibrary, entryFile };
 });

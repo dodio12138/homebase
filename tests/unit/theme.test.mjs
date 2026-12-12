@@ -153,3 +153,46 @@ test('validate：主题色、强调色、背景色只接受 #rrggbb（页面取�
   assert.equal(r.errors.length, 3, r.errors.join('；'));
   assert.equal(r.theme.desc.length, 200);
 });
+
+/* ---------- 主题库（HB-016） ---------- */
+test('classify：分清主题文件、更新版本的主题、完整备份、单个模块和别的文件', () => {
+  const cases = [
+    [{ kind: 'theme', v: 1, tokens: {} }, 'theme'], [{ kind: 'theme', tokens: {} }, 'theme'], [{ kind: 'theme', v: 2, tokens: {} }, 'too-new'],
+    [{ app: 'Homebase', kind: 'backup', root: {} }, 'backup'], [{ v: 4, root: { type: 'box' } }, 'backup'], [{ page: {}, blocks: [] }, 'backup'],
+    [{ kind: 'module', node: {} }, 'module'], [null, 'other'], [[1], 'other'], ['theme', 'other'], [{ tokens: {} }, 'other'],
+  ];
+  for (const [d, k] of cases) assert.equal(T.classify(d), k, JSON.stringify(d));
+});
+
+test('libraryEntry：起新的 u- id（不用文件里的 id，不和已有的重复），名字截到 60 字，带保存时间，不改输入', () => {
+  const t = T.validate({ kind: 'theme', v: 1, id: 'night', name: '别人的主题', desc: '说明', tokens: { mode: 'dark' } }).theme;
+  const before = JSON.stringify(t);
+  const taken = new Set();
+  const e = T.libraryEntry(t, { name: 'x'.repeat(80), at: 5, taken });
+  assert.match(e.id, /^u-[a-z0-9]+$/); assert.equal(e.name.length, 60); assert.equal(e.at, 5); assert.equal(e.desc, '说明');
+  assert.deepEqual(e.tokens, { mode: 'dark' }); assert.equal(JSON.stringify(t), before);
+  e.tokens.mode = 'light'; assert.equal(t.tokens.mode, 'dark');
+  taken.add(e.id);
+  assert.notEqual(T.libraryEntry({ ...t, id: e.id }, { taken }).id, e.id, '重复的 id 要换新');
+  assert.equal(T.libraryEntry({ ...t, id: 'u-keep1' }, { taken }).id, 'u-keep1', '没重复的 u- id 保留');
+  assert.ok(T.validate(T.entryFile(e)).ok, '存下的项本身是合格的主题文件');
+});
+
+test('cleanLibrary：重新校验每一项，坏的丢掉、不合格的字段去掉、重复 id 换新、内置主题的 id 不能用、最多 MAX_LIB 个', () => {
+  const ok = (id, extra = {}) => ({ kind: 'theme', v: 1, id, name: '主题' + id, tokens: { mode: 'dark', accent: '#2fa8b5' }, at: 1, ...extra });
+  const L = T.cleanLibrary([ok('u-a'), ok('u-a'), ok('night'), null, { kind: 'theme', v: 1, tokens: { css: 'x' } }, ok('u-b', { tokens: { mode: 'dark', colors: { '--fg': 'url(x)' } } })], { cssVars: CV });
+  assert.equal(L.length, 4);
+  assert.equal(new Set(L.map(x => x.id)).size, 4);
+  assert.ok(L.every(x => /^u-/.test(x.id)), '内置主题的 id（night）不能用');
+  assert.equal(L[0].id, 'u-a');
+  assert.deepEqual(L[3].tokens, { mode: 'dark', colors: {} }, '危险的颜色去掉');
+  assert.equal(T.cleanLibrary(Array(T.MAX_LIB + 9).fill(ok('u-z'))).length, T.MAX_LIB);
+  for (const x of [undefined, null, 'x', {}]) assert.deepEqual(T.cleanLibrary(x), []);
+  assert.equal(T.cleanLibrary([{ kind: 'theme', v: 1, tokens: { mode: 'dark' } }])[0].name, 'Theme', '没名字的给一个');
+});
+
+test('entryFile：导出时去掉只在这台电脑上有意义的 at，其他不变', () => {
+  const e = { kind: 'theme', v: 1, id: 'u-a', name: 'n', tokens: { mode: 'dark' }, at: 9 };
+  assert.deepEqual(T.entryFile(e), { kind: 'theme', v: 1, id: 'u-a', name: 'n', tokens: { mode: 'dark' } });
+  assert.equal(e.at, 9);
+});

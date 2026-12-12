@@ -549,6 +549,7 @@ let page = clone(DEFAULT_PAGE);
 let root = defaultTree();
 let bgImage = '';
 let editing = false, selId = null, tab = 'page';
+let myThemes = [], themePv = null; // 我的主题、正在预览的主题 { theme, errors }（HB-016，见「主题库」一节）
 const openFolder = {};
 
 let saveT = null, lastSnap = null, undoStack = [], redoStack = [], savedAt = 0;
@@ -608,6 +609,7 @@ function flushSave() {
 }
 function restoreSnap(s) {
   const o = JSON.parse(s);
+  endThemePreview();
   page = o.page; root = o.root; lastSnap = s;
   if (selId && !locate(selId)) selId = null;
   writeLocal(); render(); renderSide(); updateUndoBtns();
@@ -746,6 +748,12 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   if (editing || saveT) { if (!(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
   takeLocal(L);
 });
+/* 别的标签页改了我的主题：跟着换（不然这里一保存就把那边的改动盖掉） */
+chrome.storage.onChanged?.addListener((ch, area) => {
+  if (area !== 'local' || !ch.myThemes) return;
+  myThemes = HBTheme.cleanLibrary(ch.myThemes.newValue, themeCtx());
+  if (editing && tab === 'page' && themeNaming == null) renderSide();
+});
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'sync' || !ch.syncMeta?.newValue) return;
   if (!booted) { syncWhileBoot = true; return; }
@@ -769,6 +777,7 @@ addEventListener('pagehide', flushNow);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNow(); });
 
 function save() {
+  endThemePreview(); // 布局有任何改动都结束主题预览
   clearTimeout(saveT);
   saveT = setTimeout(flushSave, 250);
 }
@@ -801,7 +810,9 @@ function pageLook(p) {
 function applyPage() {
   const r = document.documentElement, s = r.style;
   r.classList.toggle('nosel', !!page.nosel);
-  const look = pageLook(page);
+  /* 预览主题（HB-016）时只换看到的样子：page 不变，也不写进下次打开用的 boot 缓存 */
+  const L = themePv ? HBTheme.apply(page, themePv.theme, DEFAULT_PAGE, themeApplyOpts()) : page;
+  const look = pageLook(L);
   r.dataset.mode = look.mode;
   for (const k of new Set([...TINT_VARS, ...Object.keys(CV)])) s.removeProperty(k);
   for (const [k, v] of Object.entries(look.vars)) s.setProperty(k, v);
@@ -810,13 +821,13 @@ function applyPage() {
   ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = SAFE || page.cssOff ? '' : page.css || '';
   checkNarrow();
   const bg = $('#bg');
-  const img = page.bgType === 'image' && bgImage;
+  const img = L.bgType === 'image' && bgImage;
   r.classList.toggle('has-image', !!img);
   bg.style.background = look.bg || (img ? `center / cover no-repeat url("${bgImage}")` : 'var(--base)');
-  bg.style.filter = page.blur ? `blur(${page.blur}px)` : '';
-  bg.style.setProperty('--dim', (page.dim / 100).toString());
+  bg.style.filter = L.blur ? `blur(${L.blur}px)` : '';
+  bg.style.setProperty('--dim', (L.dim / 100).toString());
   document.title = page.title || i18n('新标签页');
-  try {
+  if (!themePv) try {
     localStorage.setItem('boot', JSON.stringify({
       style: r.getAttribute('style') || '', mode: r.dataset.mode,
       cls: ['glass', 'hide-fab'].filter(c => r.classList.contains(c)),
@@ -2397,12 +2408,122 @@ function nameControls(ctl, label, k) {
    模块、快捷方式、便签等内容，模块自己的颜色，自定义 CSS 和其他设置都不变。整个换主题是一次改动，撤销一次就换回来 */
 const themeOpt = { keepBg: true, clearMods: false };
 const themeApplyOpts = () => ({ keepBackground: themeOpt.keepBg && page.bgType === 'image' });
-function applyTheme(t) {
+function applyTheme(t, msg) {
   takeSnapshot('theme');
   page = HBTheme.apply(page, t, DEFAULT_PAGE, themeApplyOpts());
   if (themeOpt.clearMods) HBTheme.clearModuleColors(root);
   commit();
-  toast(i18n('已换成主题：') + i18n(t.name), { t: i18n('撤销'), run: undo });
+  toast(msg || i18n('已换成主题：') + themeName(t), { t: i18n('撤销'), run: undo });
+}
+/* 内置主题的名字和说明是中文原文，要翻译；我的主题是用户自己起的名字，原样显示 */
+const isBuiltin = (t) => HBTheme.BUILTIN.includes(t);
+const themeName = (t) => isBuiltin(t) ? i18n(t.name) : (t.name || i18n('未命名主题'));
+const themeDesc = (t) => isBuiltin(t) ? i18n(t.desc) : (t.desc || '');
+
+/* ---------- 主题库（HB-016） ----------
+   我的主题存在这台电脑的 myThemes 里（不同步，进完整备份）。可以把当前外观存成一个、从文件导入、导出成文件、删除（可撤销）。
+   导入的主题先整页预览：只换看到的样子，不改 page、不保存；点「应用」才和点主题卡片一样换上（能撤销），点「取消」或按 Esc 就回到原样。
+   布局有任何改动（save）、撤销、退出编辑都会结束预览 */
+let themeNaming = null; // 「存为我的主题」的名字输入框里的字；null 表示没打开
+const themeCtx = () => ({ fonts: Object.keys(FONTS), cssVars: Object.keys(CV) });
+const saveMyThemes = () => chrome.storage.local.set({ myThemes });
+/* 两个主题套在同一个页面上效果一样 */
+const sameTheme = (a, b) => HBTheme.matches(HBTheme.apply(DEFAULT_PAGE, a, DEFAULT_PAGE), b, DEFAULT_PAGE);
+function downloadTheme(file) {
+  const slug = String(file.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+  download(`homebase-theme-${slug || file.id || 'custom'}.json`, file);
+}
+function currentThemeName() {
+  const o = themeApplyOpts(), on = (t) => HBTheme.matches(page, t, DEFAULT_PAGE, o);
+  const t = HBTheme.BUILTIN.find(on) || myThemes.find(on);
+  return t ? themeName(t) : '';
+}
+const exportLook = () => downloadTheme(HBTheme.toFile(page, { name: currentThemeName() || i18n('自定义主题') }));
+function saveMyTheme(name) {
+  name = String(name || '').trim();
+  if (!name) return toast(i18n('请先填一个名字'));
+  const o = themeApplyOpts(), on = (t) => HBTheme.matches(page, t, DEFAULT_PAGE, o);
+  const same = HBTheme.BUILTIN.find(on) || myThemes.find(on);
+  if (same) { themeNaming = null; renderSide(); return toast(isBuiltin(same) ? i18nf('当前外观就是内置主题「{0}」，不用再存', themeName(same)) : i18nf('当前外观已经在我的主题里：{0}', same.name)); }
+  if (myThemes.length >= HBTheme.MAX_LIB) return toast(i18nf('我的主题最多 {0} 个，请先删掉一些', HBTheme.MAX_LIB), null, 4000);
+  const r = HBTheme.validate(HBTheme.toFile(page), themeCtx());
+  if (!r.ok) return toast(i18n('当前外观无法存成主题'));
+  myThemes.unshift(HBTheme.libraryEntry(r.theme, { name, at: Date.now(), taken: new Set(myThemes.map(t => t.id)) }));
+  saveMyThemes(); themeNaming = null; renderSide();
+  toast(i18nf('已存为我的主题「{0}」', name));
+}
+function delMyTheme(id) {
+  const i = myThemes.findIndex(t => t.id === id);
+  if (i < 0) return;
+  const [t] = myThemes.splice(i, 1);
+  saveMyThemes(); renderSide();
+  toast(i18nf('已删除主题「{0}」', t.name), { t: i18n('撤销'), run: () => {
+    if (myThemes.some(x => x.id === t.id)) return;
+    myThemes.splice(Math.min(i, myThemes.length), 0, t); saveMyThemes(); renderSide();
+  } }, 6000);
+}
+/* 校验结果里的说明是中文原文（core/theme.js），带字段名的套模板翻译 */
+const THEME_ERR = [
+  [/^不认识的字段：(.*)$/s, '不认识的字段：{0}'], [/^不能改的颜色：(.*)$/s, '不能改的颜色：{0}'], [/^不支持的主题版本：(.*)$/s, '不支持的主题版本：{0}'],
+  [/^(.*) 的值不对$/s, '{0} 的值不对'], [/^(.*) 不是 #rrggbb 颜色$/s, '{0} 不是 #rrggbb 颜色'], [/^(.*) 不是数字$/s, '{0} 不是数字'],
+  [/^(.*) 不是 true \/ false$/s, '{0} 不是 true / false'], [/^(.*) 不是颜色$/s, '{0} 不是颜色'],
+];
+const themeErr = (m) => { for (const [re, tpl] of THEME_ERR) { const x = re.exec(m); if (x) return i18nf(tpl, x[1]); } return i18n(m); };
+function importTheme() {
+  pickFile('application/json,.json', async (file) => {
+    let d;
+    try { d = JSON.parse(await file.text()); } catch (_) { return themeImportFailed(i18n('文件不是有效的 JSON')); }
+    const kind = HBTheme.classify(d);
+    if (kind !== 'theme') return themeImportFailed({
+      'too-new': i18n('这个主题来自更新版本的 Homebase，请先更新扩展'),
+      backup: i18n('这是完整备份，请在「更多 › 导入配置」里导入'),
+      module: i18n('这是单个模块的文件，请在「添加模块」里用「从文件导入模块」'),
+    }[kind] || i18n('不是 Homebase 的主题文件'));
+    const r = HBTheme.validate(d, themeCtx());
+    if (!r.ok) return themeImportFailed(r.errors.map(themeErr).join('；'));
+    startThemePreview(r.theme, r.errors);
+  });
+}
+function themeImportFailed(msg) {
+  $('#sideBody')?.prepend(el('p', { className: 'hint err', role: 'alert', textContent: i18n('导入主题失败：') + msg }));
+  toast(i18n('导入主题失败：') + msg, null, 5000);
+}
+function startThemePreview(theme, errors = []) {
+  endThemePreview();
+  themePv = { theme, errors };
+  applyPage();
+  const name = theme.name || i18n('导入的主题');
+  const bar = el('div', { id: 'themePv', role: 'region', ariaLabel: i18n('主题预览') },
+    el('span', { className: 'tpv-t' }, i18n('正在预览主题：'), el('b', { textContent: name })),
+    errors.length ? el('details', { className: 'tpv-w' }, el('summary', { textContent: i18nf('{0} 项不兼容，已忽略', errors.length) }),
+      el('ul', {}, errors.map(m => el('li', { textContent: themeErr(m) })))) : null,
+    el('span', { className: 'tpv-b' },
+      el('button', { className: 'primary', textContent: i18n('应用'), onclick: acceptThemePreview }),
+      el('button', { className: 'b', textContent: i18n('取消'), onclick: () => { endThemePreview(); toast(i18n('已取消预览，外观没有改')); } })));
+  document.body.append(bar);
+  bar.querySelector('.primary').focus();
+}
+function endThemePreview() {
+  if (!themePv) return;
+  themePv = null;
+  $('#themePv')?.remove();
+  applyPage();
+}
+/* 应用预览中的主题：和点主题卡片一样（存以前的版本，一次撤销），再存进我的主题（已有一样的就不重复存） */
+function acceptThemePreview() {
+  if (!themePv) return;
+  const t = themePv.theme;
+  endThemePreview();
+  const name = t.name || i18n('导入的主题');
+  const dup = HBTheme.BUILTIN.find(x => sameTheme(x, t)) || myThemes.find(x => sameTheme(x, t));
+  let entry = null;
+  if (!dup && myThemes.length < HBTheme.MAX_LIB) {
+    entry = HBTheme.libraryEntry(t, { name, at: Date.now(), taken: new Set(myThemes.map(x => x.id)) });
+    myThemes.unshift(entry); saveMyThemes();
+  }
+  applyTheme(entry || dup || t, dup ? i18nf('已换成主题：{0}（和「{1}」一样，没有重复存）', name, themeName(dup))
+    : entry ? i18nf('已换成主题：{0}，并存进了我的主题', name)
+    : i18nf('已换成主题：{0}；我的主题已满 {1} 个，没有存进去', name, HBTheme.MAX_LIB));
 }
 /* 预览图（HB-009）：一块缩小的页面，用 pageLook 算出的同一套 CSS 变量画，所以和套用后的样子一致。
    nodes：要画的模块（主页配方画它自己的布局；主题画一组示例模块） */
@@ -2446,15 +2567,34 @@ function applyRecipe(r) {
 function themeSection(put) {
   const opts = themeApplyOpts(), mods = HBTheme.moduleColorCount(root);
   const card = (thumb, name, desc, on, onclick, showDesc) => {
-    const b = el('button', { className: 'tcard' + (on ? ' on' : ''), title: desc, onclick }, thumb, el('span', { className: 'tc-n', textContent: name }),
+    const b = el('button', { className: 'tcard' + (on ? ' on' : ''), title: desc || name, onclick }, thumb, el('span', { className: 'tc-n', textContent: name }),
       showDesc ? el('span', { className: 'tc-d', textContent: desc }) : null);
     if (on != null) b.setAttribute('aria-pressed', String(on));
-    b.setAttribute('aria-description', desc);
+    if (desc) b.setAttribute('aria-description', desc);
     return b;
   };
+  const themeCard = (t) => card(themeThumb(HBTheme.apply(page, t, DEFAULT_PAGE, opts)), themeName(t), themeDesc(t), HBTheme.matches(page, t, DEFAULT_PAGE, opts), () => applyTheme(t));
+  const closeNaming = () => { themeNaming = null; renderSide(); };
   put(el('h5', { textContent: i18n('主题') }),
-    el('div', { className: 'tcards themes', role: 'group', ariaLabel: i18n('主题') }, HBTheme.BUILTIN.map(t =>
-      card(themeThumb(HBTheme.apply(page, t, DEFAULT_PAGE, opts)), i18n(t.name), i18n(t.desc), HBTheme.matches(page, t, DEFAULT_PAGE, opts), () => applyTheme(t)))),
+    el('div', { className: 'tcards themes', role: 'group', ariaLabel: i18n('主题') }, HBTheme.BUILTIN.map(themeCard)),
+    myThemes.length ? el('h5', { textContent: i18n('我的主题') }) : null,
+    myThemes.length ? el('div', { className: 'tcards mine', role: 'group', ariaLabel: i18n('我的主题') }, myThemes.map(t => el('div', { className: 'tcw' }, themeCard(t),
+      el('span', { className: 'tc-acts' },
+        el('button', { className: 'mini', title: i18nf('导出主题「{0}」', t.name), ariaLabel: i18nf('导出主题「{0}」', t.name), innerHTML: ico('download'), onclick: () => downloadTheme(HBTheme.entryFile(t)) }),
+        el('button', { className: 'mini danger', title: i18nf('删除主题「{0}」', t.name), ariaLabel: i18nf('删除主题「{0}」', t.name), innerHTML: ico('trash'), onclick: () => delMyTheme(t.id) }))))) : null,
+    themeNaming != null ? el('div', { className: 'tname' },
+      el('input', { type: 'text', value: themeNaming, maxLength: 60, ariaLabel: i18n('新主题的名字'), dataset: { fk: 'themeName' },
+        oninput: (e) => { themeNaming = e.target.value; },
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveMyTheme(themeNaming); } else if (e.key === 'Escape') { e.stopPropagation(); closeNaming(); } } }),
+      el('button', { className: 'primary', textContent: i18n('保存'), onclick: () => saveMyTheme(themeNaming) }),
+      el('button', { className: 'b', textContent: i18n('取消'), onclick: closeNaming }))
+    : el('div', { className: 'btns tlib' },
+      el('button', { className: 'b', textContent: i18n('存为我的主题…'), onclick: () => {
+        themeNaming = i18nf('我的主题 {0}', myThemes.length + 1);
+        renderSide(); requestAnimationFrame(() => { const i = $('#sideBody [data-fk="themeName"]'); i?.focus(); i?.select(); });
+      } }),
+      el('button', { className: 'b', textContent: i18n('导入主题文件…'), onclick: importTheme }),
+      el('button', { className: 'b', textContent: i18n('导出当前外观'), onclick: exportLook })),
     page.bgType === 'image' && bgImage ? field({ k: 'keepBg', label: i18n('保留我的背景图片'), t: 'toggle' }, themeOpt, () => renderSide()) : null,
     mods ? field({ k: 'clearMods', label: i18n('同时清除模块自己的颜色') + `（${mods}）`, t: 'toggle' }, themeOpt, () => renderSide()) : null,
     el('p', { className: 'hint', textContent: i18n('换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。') }),
@@ -2766,7 +2906,7 @@ function renderSideBody() {
       el('div', { className: 'btns' },
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg })),
-      el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像和我的模板，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
+      el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像、我的模板和我的主题，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
       field({ k: 'sync', label: i18n('跟随账号同步'), t: 'toggle' }, page, () => { save(); if (page.sync) setTimeout(pushSync, 300); renderSide(); }),
       el('p', { className: 'hint', textContent: i18n('打开后，布局、配色、快捷方式、便签和待办会通过 Chrome 账号同步（背景图和头像太大，不同步）。另一台电脑需要登录同一个 Chrome 账号并安装 Homebase。') }),
@@ -2823,7 +2963,7 @@ function pickImage() {
 /* 完整备份（HB-005）：包含哪些、不包含哪些见 core/backup.js */
 const appVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return ''; } };
 function exportCfg() {
-  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl }, { appVersion: appVersion() }));
+  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes }, { appVersion: appVersion() }));
 }
 function importCfg() {
   pickFile('application/json,.json', async (file) => {
@@ -2847,9 +2987,10 @@ async function importData(d) {
   let v = null;
   try { v = toV4(P.layout); } catch (_) {}
   if (!v) throw new Error(i18n('文件里的布局无法读取'));
-  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length;
-  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl) };
-  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl };
+  const themes = P.myThemes && HBTheme.cleanLibrary(P.myThemes, themeCtx());
+  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0);
+  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes) };
+  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes };
   takeSnapshot('import');
   await applyAll(next, { importBackup: { at: Date.now(), ...before } });
   toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
@@ -2857,17 +2998,19 @@ async function importData(d) {
 async function undoImport() {
   const { importBackup: B } = await chrome.storage.local.get('importBackup');
   if (!B?.layout?.root) return toast(i18n('没有可以撤销的导入'));
-  try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [] }); toast(i18n('已撤销导入')); }
+  try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [],
+    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes }); toast(i18n('已撤销导入')); }
   catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
 }
 /* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
 async function applyAll(x, extra = {}) {
   if (saveT) flushSave();
+  endThemePreview();
   const at = Date.now();
-  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl });
+  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes });
   if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
   redoStack = []; extLocal = extSync = null;
-  page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl);
+  page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl); myThemes = clone(x.myThemes);
   savedAt = at; lastSnap = snap(); selId = null;
   queueSync(); updateUndoBtns(); render(); renderSide();
 }
@@ -2886,6 +3029,7 @@ function swapSide() { const sb = $('#sideBody'); sb.classList.remove('swap'); vo
 
 /* ================= 编辑模式开关 ================= */
 function setEditing(on) {
+  if (!on) endThemePreview();
   if (!on && pvNarrow) { pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); setTimeout(checkNarrow, 50); }
   editing = on;
   if (!on) settleExternal();
@@ -2913,6 +3057,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (menus.length) { closeMenus(0); return; }
+  if (themePv) { endThemePreview(); toast(i18n('已取消预览，外观没有改')); return; }
   if (!$('#modal').hidden) closeModal();
   else if (editing) setEditing(false);
 });
@@ -3181,7 +3326,7 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'syncPushedAt']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, syncPushedAt: sp }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
@@ -3192,6 +3337,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
       if (P.bgImage) { img = P.bgImage; chrome.storage.local.set({ bgImage: img }); }
       if (P.avatarImage) { av = P.avatarImage; chrome.storage.local.set({ avatarImage: av }); }
       if (P.myTpl) { tp = P.myTpl; chrome.storage.local.set({ myTpl: tp }); }
+      if (P.myThemes) { th = HBTheme.cleanLibrary(P.myThemes, themeCtx()); chrome.storage.local.set({ myThemes: th }); }
       if (Array.isArray(d.searchHist)) chrome.storage.local.set({ searchHist: d.searchHist });
       chrome.storage.local.set({ layout });
     }
@@ -3210,6 +3356,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 's
   }
   avatarImage = av || '';
   myTpl = Array.isArray(tp) ? tp.filter(HBBackup.isTemplate) : []; // 坏掉的模板项会让模板列表打不开
+  myThemes = HBTheme.cleanLibrary(th, themeCtx());
   const fresh = local == null && !cfg;
   let adopted = has(layout) && adoptLayout(layout);
   if (!adopted && layout === remote && has(local)) { layout = local; adopted = adoptLayout(local); } // 同步的版本坏了：退回本地

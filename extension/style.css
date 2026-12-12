@@ -768,3 +768,27 @@ html[data-mode=dark]{--accent-ink:var(--accent)}
 #side .advtg small{margin-left:auto;font-weight:500;color:var(--ui-muted)}
 @media (prefers-reduced-motion:reduce){#side .advtg .chev{transition:none}}
 
+/* 主题库：我的主题、存名字、导入预览条（HB-016） */
+#side .tcw{position:relative;display:flex;min-width:0}
+#side .tcw .tcard{flex:1}
+#side .tc-acts{position:absolute;top:8px;right:8px;display:flex;gap:2px;opacity:0;transition:opacity .15s}
+#side .tcw:hover .tc-acts,#side .tc-acts:focus-within{opacity:1}
+#side .tc-acts .mini{width:24px;height:24px;background:var(--ui-bg);box-shadow:0 0 0 1px var(--ui-line)}
+#side .tc-acts .mini svg{width:14px;height:14px}
+#side .tc-acts .mini.danger:hover{color:var(--ui-danger)}
+#side .tname{display:flex;gap:6px;margin:8px 0}
+#side .tname input{flex:1;min-width:0}
+#side .hint.err{color:var(--ui-danger)}
+#themePv{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:95;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:min(560px,calc(100vw - 24px));padding:8px 8px 8px 16px;background:var(--ui-bg);color:var(--ui-fg);border:1px solid var(--ui-line);border-radius:14px;box-shadow:var(--ui-shadow);font:13px/1.4 var(--ui-font);text-shadow:none;animation:ui-toast .25s var(--ease)}
+#themePv .tpv-t{min-width:0;overflow-wrap:anywhere}
+#themePv .tpv-w{flex-basis:100%;order:3;color:var(--ui-muted);font-size:12px}
+#themePv .tpv-w summary{cursor:pointer}
+#themePv .tpv-w ul{margin:4px 0 2px;padding-left:18px;max-height:120px;overflow:auto}
+#themePv .tpv-b{display:flex;gap:6px;margin-left:auto}
+#themePv button{height:30px;border:0;border-radius:8px;padding:0 14px;cursor:pointer;font:inherit;font-size:12.5px;background:var(--ui-soft);color:var(--ui-fg)}
+#themePv button.primary{background:var(--ui-accent-strong);color:#fff;font-weight:600}
+#themePv button:hover{filter:brightness(1.06)}
+/* 编辑时右边是 358 px 宽的侧栏：预览条居中在侧栏左边；左边放不下时（窗口窄）放到底部，不挡侧栏顶上的「完成」和标签 */
+body.editing #themePv{left:calc((100vw - 358px) / 2);max-width:min(560px,calc(100vw - 382px))}
+@media (max-width:760px){body.editing #themePv{left:50%;width:calc(100vw - 24px);max-width:calc(100vw - 24px);top:auto;bottom:14px}}
+@media (prefers-reduced-motion:reduce){#themePv{animation:none}#side .tc-acts{transition:none}}

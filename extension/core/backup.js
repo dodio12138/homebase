@@ -6,6 +6,7 @@
  *   bgImage       背景图（只存在本地，不同步）
  *   avatarImage   自定义头像（只存在本地，不同步）
  *   myTpl         我的模板
+ *   myThemes      我的主题（HB-016；每一项由页面用 HBTheme.cleanLibrary 再校验一遍）
  * 不包含：
  *   iconStore、wxCache、rssCache       缓存，会自动重新获取
  *   searchHist、searchHidden           搜索记录：隐私数据，备份文件容易被转发，默认不放进去
@@ -21,6 +22,7 @@
   const BACKUP_VERSION = 1;
   const MAX_IMAGE = 15e6;   // data URL 的字符数，约 11 MB 的图片
   const MAX_TPL = 200;
+  const MAX_THEMES = 50;
 
   /* 只接受 base64 编码的图片 data URL。背景图会放进 CSS 的 url("…")，
      不能是远程地址（打开新标签页时会去请求别人的服务器），也不能带引号、括号之类能改写 CSS 的字符 */
@@ -32,20 +34,21 @@
   }
 
   /* 从当前状态生成备份对象 */
-  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [] }, { appVersion = '', now = Date.now() } = {}) {
+  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [], myThemes = [] }, { appVersion = '', now = Date.now() } = {}) {
     return {
       app: 'Homebase', kind: 'backup', backup: BACKUP_VERSION, v: 4, appVersion, exportedAt: now,
       page: clone(page), root: clone(root),
       bgImage: bgImage || '', avatarImage: avatarImage || '',
       myTpl: clone(Array.isArray(myTpl) ? myTpl : []),
+      myThemes: clone(Array.isArray(myThemes) ? myThemes : []),
     };
   }
 
   /* 校验导入的文件内容（已经 JSON.parse 过）。不修改输入。
-   * 返回 { ok: false, error } 或 { ok: true, layout, bgImage, avatarImage, myTpl, warnings }：
+   * 返回 { ok: false, error } 或 { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, warnings }：
    * - layout 是原样的布局部分（{ v, page, root } 或旧的 { page, blocks }），由调用方用 toV4 再校验和迁移；
    * - 图片、模板里不合格的部分去掉，并在 warnings 里说明；
-   * - 文件里没写的图片、模板是 undefined，调用方应保留当前的，不要清空。 */
+   * - 文件里没写的图片、模板、主题是 undefined，调用方应保留当前的，不要清空（旧备份没有 myThemes，导入后我的主题不变）。 */
   function parseBackup(d) {
     if (!isObj(d)) return { ok: false, error: 'not-object' };
     if (d.kind === 'module') return { ok: false, error: 'is-module' };
@@ -70,7 +73,12 @@
       }));
       if (myTpl.length !== d.myTpl.length) warnings.push('myTpl');
     } else if (d.myTpl != null) warnings.push('myTpl');
-    return { ok: true, layout, bgImage, avatarImage, myTpl, warnings };
+    let myThemes;
+    if (Array.isArray(d.myThemes)) {
+      myThemes = d.myThemes.filter(x => isObj(x) && x.kind === 'theme' && isObj(x.tokens)).slice(0, MAX_THEMES);
+      if (myThemes.length !== d.myThemes.length) warnings.push('myThemes');
+    } else if (d.myThemes != null) warnings.push('myThemes');
+    return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, warnings };
   }
 
   /* ---------- 分享 ----------
@@ -134,7 +142,7 @@
     return out.slice(-max);
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
