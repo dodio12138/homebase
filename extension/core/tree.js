@@ -155,8 +155,27 @@
     return lockOf(root, host.id);
   }
 
+  /* ---------- 拖放落点（HB-020） ----------
+   * moveNode(root, id, tid, zone) 做之前先算清楚：会放进哪个容器（host）、排第几个（index，移动之后的位置），
+   * 是不是原地不动（noop），或者为什么不能放（bad：'self' 放进自己或自己里面，'lock' 被锁挡住，blocker 是锁定的节点）。
+   * pickTab 同 moveBlocker（不能改树）。找不到节点、拖的是根时返回 null。只计算，不改树。 */
+  function planMove(root, id, tid, zone, pickTab = (t) => t) {
+    const S = locate(root, id), T = locate(root, tid);
+    if (!S || !T || !S.p) return null;
+    if (id === tid || contains(S.n, tid)) return { bad: 'self' };
+    const blocker = moveBlocker(root, id, tid, zone, pickTab);
+    if (blocker) return { bad: 'lock', blocker };
+    let host, index;
+    if (zone === 'in' && T.n.type === 'tabs') { host = pickTab(T.n, S.n) || T.n; index = host.kids.length; }
+    else if (zone === 'in' && T.n.kids) { host = T.n; index = host.kids.length; }
+    else if (T.p) { host = T.p; index = T.i + (zone === 'after' ? 1 : 0); }
+    else { host = root; index = root.kids.length; }
+    if (S.p === host && S.i < index) index--; // 先从原位置拿走，后面的往前挪一位
+    return { host, index, noop: S.p === host && S.i === index };
+  }
+
   const HBTree = { uid, clone, walk, locate, findRole, contains, reId, duplicateIds, createNorm, dupNode, removeNode, moveBy, moveNode, wrapNode, unwrapNode,
-    isLocked, pathTo, lockOf, lockedIn, lockBlocker, moveBlocker };
+    isLocked, pathTo, lockOf, lockedIn, lockBlocker, moveBlocker, planMove };
   g.HBTree = HBTree;
   if (typeof module === 'object' && module.exports) module.exports = HBTree;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

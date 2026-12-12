@@ -271,3 +271,43 @@ test('moveBlocker：拖的节点锁定，或者目标容器锁定，都不能放
   assert.equal(T.moveBlocker(r2, 'b', 't', 'in'), null);
   const before = JSON.stringify(r2); T.moveBlocker(r2, 'b', 't', 'in', pick); assert.equal(JSON.stringify(r2), before, '只检查，不改树');
 });
+
+/* ---------- 拖放落点（HB-020） ---------- */
+test('planMove：放进哪个容器、排第几个、原地不动、不能放的原因', () => {
+  const r = sample();
+  const pm = (...a) => { const p = T.planMove(r, ...a); return p && (p.bad ? p.bad : `${p.host.id}#${p.index}${p.noop ? ' noop' : ''}`); };
+  assert.equal(pm('b', 'c', 'in'), 'c#2', '放进容器：排在最后');
+  assert.equal(pm('b', 'c', 'after'), 'm#1', '同一个容器里往后放：先拿走自己，位置减一');
+  assert.equal(pm('b', 'c', 'before'), 'm#0 noop', '放到紧挨着的后一个前面：原地不动');
+  assert.equal(pm('c', 'b', 'after'), 'm#1 noop');
+  assert.equal(pm('c', 'b', 'before'), 'm#0');
+  assert.equal(pm('e', 'c', 'in'), 'c#1 noop', '已经在最后，再放进同一个容器');
+  assert.equal(pm('d', 'a', 'after'), 'h#1');
+  assert.equal(pm('c', 'd', 'in'), 'self', '放进自己里面');
+  assert.equal(pm('c', 'c', 'before'), 'self');
+  assert.equal(pm('m', 'root', 'in'), 'root#2', '放进根：根的最后');
+  assert.equal(pm('root', 'm', 'in'), null, '根不能拖');
+  assert.equal(pm('b', 'nope', 'in'), null);
+  assert.equal(T.planMove(r, 'b', 't', 'in', (t) => t.kids[1]).host.id, 'p2', '放进分页时看实际放进的那一页');
+  T.locate(r, 'c').n.lay.lock = true;
+  const lk = T.planMove(r, 'b', 'c', 'in'); assert.equal(lk.bad, 'lock'); assert.equal(lk.blocker.id, 'c');
+  assert.equal(pm('d', 'b', 'before'), 'lock', '从锁定的容器里拖出来');
+});
+test('planMove 和 moveNode 一致：随机 3000 次，算出来的容器和位置就是实际移动后的位置；原地不动时树不变；不能放时 moveNode 也不改（防环）', () => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const r = sample();
+  for (let i = 0; i < 3000; i++) {
+    const all = ids(r), id = all[Math.floor(rnd() * all.length)], tid = all[Math.floor(rnd() * all.length)];
+    const zone = ['before', 'after', 'in'][Math.floor(rnd() * 3)];
+    const p = T.planMove(r, id, tid, zone);
+    const before = JSON.stringify(r);
+    const ok = T.moveNode(r, id, tid, zone);
+    if (!p) { assert.equal(ok, false); continue; }
+    if (p.bad) { assert.equal(ok, false, `${id} → ${tid} ${zone} 应该不能放`); assert.equal(JSON.stringify(r), before); continue; }
+    assert.ok(ok);
+    const L = T.locate(r, id);
+    assert.equal(L.p, p.host, `${id} → ${tid} ${zone}：容器不对`);
+    assert.equal(L.i, p.index, `${id} → ${tid} ${zone}：位置不对`);
+    if (p.noop) assert.equal(JSON.stringify(r), before, `${id} → ${tid} ${zone}：原地不动但树变了`);
+  }
+});

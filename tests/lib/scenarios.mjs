@@ -80,6 +80,40 @@ const RICH = `
   await chrome.storage.local.set({ bgImage, avatarImage, myTpl }); flushSave();
   await new Promise(r => setTimeout(r, 300));`;
 
+/* 真实拖动（HB-020）：用 CDP 截下浏览器自己的拖动，再一步步 dragOver，最后 drop 或 dragCancel（= 按 Esc）。
+ * steps：[{ x, y, probe? }]，probe 是在这一步之后在页面里执行的表达式，结果按顺序返回 */
+async function realDrag(a, from, steps, end = 'drop') {
+  await a.send('Input.setInterceptDrags', { enabled: true });
+  const got = a.waitEvent('Input.dragIntercepted', 5000);
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+  await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+  for (let k = 1; k <= 6; k++) await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + k * 4, y: from.y + k * 4, button: 'left', buttons: 1 });
+  let data;
+  try { ({ data } = await got); } catch (e) {
+    await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x, y: from.y, button: 'left' });
+    await a.send('Input.setInterceptDrags', { enabled: false });
+    throw new Error(`没拖起来（${from.x},${from.y} 处是 ${await a.eval(`(() => { const e = document.elementFromPoint(${from.x}, ${from.y}); return e ? __hbA11y.desc(e) : '无'; })()`)}）`);
+  }
+  const D = (type, p) => a.send('Input.dispatchDragEvent', { type, x: p.x, y: p.y, data });
+  const out = []; let last = steps[0];
+  await D('dragEnter', last);
+  for (const st of steps) { await D('dragOver', st); await D('dragOver', st); last = st; if (st.probe) out.push(await a.eval(st.probe)); }
+  await D(end === 'cancel' ? 'dragCancel' : 'drop', last);
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left' });
+  await a.send('Input.setInterceptDrags', { enabled: false });
+  await sleep(250);
+  return out;
+}
+/* 拖动中的提示状态 */
+const DRAG_STATE = `JSON.stringify((() => {
+  const c = document.querySelector('#dropChip'), l = document.querySelector('#dropLine');
+  const P = drag?.at ? HBTree.planMove(root, drag.id, drag.at.tid, drag.at.zone, peekTab) : null;
+  return { chip: c && !c.hidden ? c.innerText : '', bad: !!c?.classList.contains('bad'), line: l && !l.hidden ? l.getBoundingClientRect().toJSON() : null,
+    host: [...document.querySelectorAll('.dz-host')].map(x => x.dataset.id), at: drag?.at || null, plan: P && { host: P.host.id, hostName: nodeName(P.host), index: P.index },
+    marks: [...document.querySelectorAll('.dz-before,.dz-after,.dz-in')].map(x => x.dataset.id + ':' + [...x.classList].find(c => c.startsWith('dz-'))),
+    chipBox: c && !c.hidden ? c.getBoundingClientRect().toJSON() : null, low: c && !c.hidden ? __hbA11y.lowContrast(c) : [] };
+})())`;
+
 export const SCENARIOS = [
   {
     name: 'save-close-fast',
@@ -1231,6 +1265,7 @@ export const SCENARIOS = [
             if (!tp) { out.push(t.id + '：没有预览图'); continue; }
             const want = { mode: tp.dataset.mode, glass: tp.classList.contains('glass'), bg: getComputedStyle(tp).backgroundImage !== 'none' ? getComputedStyle(tp).backgroundImage : getComputedStyle(tp).backgroundColor, vars: look(tp) };
             card.click(); await new Promise(r => setTimeout(r, 400));
+            document.getAnimations().forEach(x => x.finish()); // #bg 有 0.35 秒的颜色过渡，机器忙时 400 ms 还没走完，会读到中间色
             const html = document.documentElement, bg = getComputedStyle(document.querySelector('#bg'));
             const got = { mode: html.dataset.mode, glass: html.classList.contains('glass'), bg: bg.backgroundImage !== 'none' ? bg.backgroundImage : bg.backgroundColor, vars: look(html) };
             for (const k of ['mode', 'glass', 'bg']) if (want[k] !== got[k]) out.push(t.id + '：' + k + ' 预览 ' + want[k] + '，实际 ' + got[k]);
@@ -1374,17 +1409,18 @@ export const SCENARIOS = [
             row(src).dispatchEvent(st);
             const rc = row(dst).getBoundingClientRect(), at = { bubbles: true, cancelable: true, dataTransfer: d, clientX: rc.left + 10, clientY: rc.top + rc.height * k };
             const ov = new DragEvent('dragover', at); row(dst).dispatchEvent(ov);
-            const cls = row(dst).className;
-            row(dst).dispatchEvent(new DragEvent('drop', at)); row(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
-            return { started: !st.defaultPrevented, over: ov.defaultPrevented, mark: /dz-/.test(cls) };
+            const cls = row(dst).className, over = ov.defaultPrevented && !!drag?.at; // HB-020：拖模块时总会接管 dragover，能不能放看记下的落点（合成事件里 dropEffect 设不上）
+            if (over) row(dst).dispatchEvent(new DragEvent('drop', at)); row(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+            return { started: !st.defaultPrevented, over, mark: /dz-/.test(cls) };
           };
           const cdrag = (src, dst) => {
             const d = new DataTransfer(); nodeEl(src).dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: d }));
             const t = nodeEl(dst), rc = t.getBoundingClientRect();
             const ov = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: d, clientX: rc.left + rc.width / 2, clientY: rc.top + rc.height / 2 });
             t.dispatchEvent(ov); const mark = /dz-/.test(t.className);
-            nodeEl(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true })); clearDrop();
-            return { over: ov.defaultPrevented, mark };
+            const over = ov.defaultPrevented && !!drag?.at;
+            nodeEl(src)?.dispatchEvent(new DragEvent('dragend', { bubbles: true })); endDrag();
+            return { over, mark };
           };
           const o = {};
           setEditing(true); selId = null; tab = 'block'; renderSide(); await sleep(300);
@@ -1596,6 +1632,164 @@ export const SCENARIOS = [
         const lastVis = await inPage(a, `${P} const v = vis(); return v[v.length - 1]`);
         const wantSeq = ['box-1', 'false:box-1', 'true', 'bmbar-2', 'box-1', lastVis, 'root', 'root'];
         want(JSON.stringify(seq) === JSON.stringify(wantSeq), `方向键：${seq.join(' → ')}，应为 ${wantSeq.join(' → ')}`);
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'drag-feedback',
+    desc: '拖放（HB-020，真实拖动）：经过的地方写清楚会放进哪个容器、第几个，画插入线、框出容器，放下的结果和显示的一致；原地不动、放进自己里面、锁定的容器写明原因且放下什么都不改；Esc（取消）、放在别处后状态全部复原、不进撤销；结构树和画布可以互相拖；点一下手柄不拖时模块不会一直可拖；自由定位拖到一半按 Esc 回到原处',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const st = async () => JSON.parse(await a.eval(DRAG_STATE));
+      const pt = (sel, fx = 0.5, fy = 0.5) => a.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * ${fx}), y: Math.round(r.top + r.height * ${fy}) }; })()`);
+      const prep = (js) => a.eval(`(async () => { ${js}; await new Promise(r => setTimeout(r, 250)); })()`);
+      // 先把鼠标移到模块上（悬停会调整工具条的位置），再量手柄
+      const handle = async (id) => {
+        await prep(`select('${id}'); document.querySelector('.node[data-id="${id}"]').scrollIntoView({ block: 'center' })`);
+        const c = await pt(`.node[data-id="${id}"]`, 0.5, 0.6); await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c.x, y: c.y }); await sleep(120);
+        const h = await pt(`.node[data-id="${id}"] > .tools .handle`); await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: h.x, y: h.y }); await sleep(120);
+        return pt(`.node[data-id="${id}"] > .tools .handle`);
+      };
+      const snap = () => a.eval(`(() => { flushSave(); return JSON.stringify({ root: JSON.stringify(root), u: undoStack.length }); })()`);
+      const where = (id) => a.eval(`(() => { const L = locate('${id}'); return L ? L.p.id + '#' + L.i : null; })()`);
+      try {
+        await a.front();
+        await prep(`setEditing(true); tab = 'block'; renderSide()`);
+        // A. 画布上能放的地方：说明、插入线、容器框和放下后的位置一致
+        let h = await handle('note-12');
+        const tgt = await pt('.node[data-id="weather-14"]', 0.92, 0.5), self = await pt('.node[data-id="note-12"]', 0.5, 0.3);
+        const u0 = JSON.parse(await snap()).u;
+        const nextHalf = await pt('.node[data-id="todo-13"]', 0.12, 0.5); // 后一个模块的前半边：放下去位置不变
+        const [sSelf, sNext, sA] = await realDrag(a, h, [{ ...self, probe: DRAG_STATE }, { ...nextHalf, probe: DRAG_STATE }, { ...tgt, probe: DRAG_STATE }]);
+        const A = JSON.parse(sA), S0 = JSON.parse(sSelf), SN = JSON.parse(sNext);
+        want(SN.chip.includes('位置不变') && !SN.line && !SN.host.length && !SN.at, `放到后一个模块前面应写「位置不变」、没有插入线：${JSON.stringify(SN)}`);
+        want(S0.chip.includes('位置不变') && !S0.line && !S0.at, `拖到自己身上应写「位置不变」且不能放：${JSON.stringify(S0)}`);
+        want(A.at && A.plan && A.line && A.line.width > 0 && A.line.height > 0, `能放的地方没有插入线或落点：${JSON.stringify(A)}`);
+        want(A.plan && A.chip.includes('天气') && A.chip.includes(A.plan.hostName) && A.chip.includes(String(A.plan.index + 1)), `说明没写清目标、容器和位置：「${A.chip}」`);
+        want(A.plan && A.host.length === 1 && A.host[0] === A.plan.host, `框出的容器 ${A.host} 不是接收的容器 ${A.plan?.host}`);
+        want(A.chipBox && A.chipBox.left >= 0 && A.chipBox.right <= 1280 + 1, '说明跑出了窗口');
+        want(!A.low.length, '说明的文字对比度不够：' + A.low.join('、'));
+        const after = await where('note-12');
+        want(A.plan && after === A.plan.host + '#' + A.plan.index, `放下后在 ${after}，显示的是 ${A.plan?.host}#${A.plan?.index}`);
+        const SA = await st(); want(!SA.chip && !SA.line && !SA.host.length && !SA.marks.length && !SA.at, '放下后提示没清掉');
+        want(JSON.parse(await snap()).u === u0 + 1, '一次拖放应该是一步撤销');
+        await prep(`undo()`);
+        want(await where('note-12') === 'box-8#3', '撤销后没回到原位');
+
+        // B. 放进自己里面：写原因，放下不改；C. 锁定的容器
+        const s1 = await snap();
+        h = await handle('box-3');
+        // 画布上 box-3 的工具条盖住了里面的模块，所以拖到结构树里它的子模块那一行
+        await prep(`document.querySelector('#sideBody .tr[data-id="link-5"]').scrollIntoView({ block: 'center' })`);
+        const bp = await pt('#sideBody .tr[data-id="link-5"]', 0.4, 0.5);
+        const bHit = await a.eval(`(() => { const e = document.elementFromPoint(${bp.x}, ${bp.y}); return __hbA11y.desc(e) + ' / ' + e.closest('.node')?.dataset.id; })()`);
+        const [B] = await realDrag(a, h, [{ ...bp, probe: DRAG_STATE }]);
+        const Bs = JSON.parse(B);
+        want(Bs.bad && Bs.chip.includes('自己') && !Bs.line && !Bs.host.length && !Bs.at, `放进自己里面时（${bHit}）：${JSON.stringify(Bs)}`);
+        await prep(`setLock('box-1', true)`);
+        const s2 = await snap();
+        h = await handle('note-12');
+        const [C] = await realDrag(a, h, [{ ...(await pt('.node[data-id="avatar-7"]', 0.5, 0.6)), probe: DRAG_STATE }]);
+        const Cs = JSON.parse(C);
+        want(Cs.bad && Cs.chip.includes(await a.eval(`nodeName(locate('box-1').n)`)) && Cs.chip.includes('锁定') && !Cs.line && !Cs.at, `锁定的容器：${JSON.stringify(Cs)}`);
+        want(JSON.parse(await snap()).root === JSON.parse(s2).root, '放进锁定的容器改了布局');
+        await prep(`setLock('box-1', false)`);
+        want(JSON.parse(s1).root === JSON.parse(await snap()).root, '放进自己里面改了布局');
+        // 画布上不能放：锁定 box-8，把 box-3 拖到 box-8 里的模块上
+        await prep(`setLock('box-8', true)`);
+        const s2c = await snap();
+        h = await handle('box-3');
+        await prep(`document.querySelector('.node[data-id="weather-14"]').scrollIntoView({ block: 'center' })`);
+        const [Cc] = await realDrag(a, h, [{ ...(await pt('.node[data-id="weather-14"]', 0.5, 0.6)), probe: DRAG_STATE }]);
+        const Ccs = JSON.parse(Cc);
+        want(Ccs.bad && Ccs.chip.includes('锁定') && !Ccs.line && !Ccs.host.length && !Ccs.at, `画布上放进锁定的容器：${JSON.stringify(Ccs)}`);
+        want(JSON.parse(await snap()).root === JSON.parse(s2c).root, '画布上放进锁定的容器改了布局');
+        await prep(`setLock('box-8', false)`);
+        // 原地不动的移动（比如放到后一个模块前面）不改布局、不进撤销
+        const s2n = JSON.parse(await snap());
+        await prep(`moveNode('note-12', 'todo-13', 'before'); moveNode('note-12', 'shortcuts-11', 'after')`);
+        const s2n2 = JSON.parse(await snap());
+        want(s2n2.root === s2n.root && s2n2.u === s2n.u, `原地不动也进了撤销：${s2n.u}→${s2n2.u}`);
+
+        // D. 取消（Esc）：拖到能放的地方再取消
+        await prep(`applyTheme(HBTheme.BUILTIN.find(t => t.id === 'night'))`);
+        const s3 = await snap();
+        h = await handle('note-12');
+        const [D] = await realDrag(a, h, [{ ...(await pt('.node[data-id="weather-14"]', 0.92, 0.5)), probe: DRAG_STATE }], 'cancel');
+        const Ds = JSON.parse(D);
+        want(Ds.line && Ds.at, '取消前应该显示能放');
+        want(!Ds.low.length, '深色主题下说明对比度不够：' + Ds.low.join('、'));
+        const Dafter = JSON.parse(await a.eval(`JSON.stringify({ drag, dragging: document.querySelectorAll('.dragging').length, draggable: document.querySelectorAll('.node[draggable="true"]').length })`));
+        const Ds2 = await st();
+        want(!Ds2.chip && !Ds2.line && !Ds2.host.length && !Ds2.marks.length && Dafter.drag === null && !Dafter.dragging && !Dafter.draggable, `取消后状态没复原：${JSON.stringify([Ds2, Dafter])}`);
+        const s3b = JSON.parse(await snap());
+        want(s3b.root === JSON.parse(s3).root && s3b.u === JSON.parse(s3).u, '取消拖放改了布局或多了一步撤销');
+        // 放在侧栏空白处：不能放
+        const eh = await handle('note-12');
+        const [E0, E] = await realDrag(a, eh, [{ ...(await pt('.node[data-id="weather-14"]', 0.92, 0.5)), probe: DRAG_STATE }, { ...(await pt('#side .tabs')), probe: DRAG_STATE }]);
+        want(JSON.parse(E0).at, '测试前提不成立：先经过的地方应该能放');
+        const Es = JSON.parse(E);
+        want(!Es.chip && !Es.line && !Es.at, `拖到侧栏空白处应该不显示落点：${JSON.stringify(Es)}`);
+        want(JSON.parse(await snap()).root === JSON.parse(s3).root, '放在侧栏空白处改了布局');
+        // 放在结构树的搜索框里：不能放，也不会把模块 id 写进去
+        await prep(`document.querySelector('#sideBody .tsearch').scrollIntoView({ block: 'center' })`);
+        const [Q] = await realDrag(a, await handle('note-12'), [{ ...(await pt('#sideBody .tsearch')), probe: DRAG_STATE }]);
+        const Qv = await a.eval(`document.querySelector('#sideBody .tsearch').value`);
+        want(!JSON.parse(Q).at && Qv === '' && JSON.parse(await snap()).root === JSON.parse(s3).root, `放在搜索框里：${Q} 值「${Qv}」`);
+
+        // F. 结构树 → 画布；G. 画布 → 结构树
+        await prep(`selId = null; renderSide(); document.querySelector('#sideBody .tr[data-id="quote-18"]').scrollIntoView({ block: 'center' })`);
+        const fromRow = await pt('#sideBody .tr[data-id="quote-18"]', 0.3, 0.5);
+        await prep(`document.querySelector('.node[data-id="weather-14"]').scrollIntoView({ block: 'center' })`);
+        const [F] = await realDrag(a, fromRow, [{ ...(await pt('.node[data-id="weather-14"]', 0.08, 0.5)), probe: DRAG_STATE }]);
+        const Fs = JSON.parse(F);
+        want(Fs.at && Fs.plan && await where('quote-18') === Fs.plan.host + '#' + Fs.plan.index, `从结构树拖到画布：${JSON.stringify(Fs)} → ${await where('quote-18')}`);
+        h = await handle('note-12');
+        await prep(`document.querySelector('#sideBody .tr[data-id="box-3"]').scrollIntoView({ block: 'center' })`);
+        const [G] = await realDrag(a, h, [{ ...(await pt('#sideBody .tr[data-id="box-3"]', 0.4, 0.5)), probe: DRAG_STATE }]);
+        const Gs = JSON.parse(G);
+        want(Gs.chip.includes(await a.eval(`nodeName(locate('box-3').n)`)) && Gs.marks.includes('box-3:dz-in') && await where('note-12') === 'box-3#4', `从画布拖到结构树：${JSON.stringify(Gs)} → ${await where('note-12')}`);
+        // 结构树里放到一行前后时，标出接收的容器那一行
+        await prep(`document.querySelector('#sideBody .tr[data-id="todo-13"]').scrollIntoView({ block: 'center' })`);
+        const fromRow2 = await pt('#sideBody .tr[data-id="todo-13"]', 0.3, 0.5);
+        const [T] = await realDrag(a, fromRow2, [{ ...(await pt('#sideBody .tr[data-id="link-5"]', 0.4, 0.15)), probe: DRAG_STATE }], 'cancel');
+        const Ts = JSON.parse(T);
+        want(Ts.marks.includes('link-5:dz-before') && Ts.host.includes('box-3') && Ts.chip.includes(await a.eval(`nodeName(locate('box-3').n)`)), `结构树里放到行前面：${JSON.stringify(Ts)}`);
+
+        // H. 点一下手柄、松在手柄外面（没拖起来）：模块不能一直处于可拖状态
+        h = await handle('todo-13');
+        const hr = JSON.parse(await a.eval(`JSON.stringify(document.querySelector('.node[data-id="todo-13"] > .tools .handle').getBoundingClientRect())`));
+        const hx = Math.floor(hr.right - 0.6), hy = Math.round(hr.top + hr.height / 2); // 手柄最右边一像素，松手时移出 1 像素（不到拖动的距离）
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx, y: hy });
+        await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hx, y: hy, button: 'left', buttons: 1, clickCount: 1 });
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx + 1, y: hy, button: 'left', buttons: 1 });
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hx + 1, y: hy, button: 'left' });
+        await sleep(100);
+        want(await a.eval(`document.querySelector('.node[data-id="todo-13"]').draggable`) === false, '点了手柄松在外面后，模块一直可以拖');
+
+        // I. 自由定位：拖到一半按 Esc，回到原处，不保存、不退出编辑
+        await prep(`const n = locate('clock-9').n; n.lay.pos = 'abs'; n.lay.x = 40; n.lay.y = 40; commit()`);
+        const s4 = JSON.parse(await snap());
+        const fh = await handle('clock-9'); // 只是选中不应该多一步撤销（以前颜色面板会写一个空的 colors）
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fh.x, y: fh.y });
+        await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: fh.x, y: fh.y, button: 'left', buttons: 1, clickCount: 1 });
+        for (let k = 1; k <= 5; k++) await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fh.x + k * 12, y: fh.y + k * 8, button: 'left', buttons: 1 });
+        const mid = JSON.parse(await a.eval(`JSON.stringify(locate('clock-9').n.lay)`));
+        for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fh.x + 90, y: fh.y + 60, button: 'left', buttons: 1 });
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fh.x + 90, y: fh.y + 60, button: 'left' });
+        await sleep(400);
+        const endI = JSON.parse(await a.eval(`JSON.stringify({ lay: locate('clock-9').n.lay, editing, moving: document.querySelectorAll('.moving').length })`));
+        const s4b = JSON.parse(await snap());
+        want(mid.x !== 40, '测试前提不成立：自由拖动没有动');
+        want(endI.lay.x === 40 && endI.lay.y === 40 && endI.editing && !endI.moving, `按 Esc 后：${JSON.stringify(endI)}`);
+        want(s4b.root === s4.root && s4b.u === s4.u, `按 Esc 取消后布局变了或多了一步撤销：撤销 ${s4.u}→${s4b.u}，${s4b.root === s4.root ? '布局相同' : '不同：' + (() => { const x = s4.root, y = s4b.root; let i = 0; while (x[i] === y[i]) i++; return x.slice(i - 60, i + 60) + ' ⇒ ' + y.slice(i - 60, i + 60); })()}`);
+
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
         return fails;

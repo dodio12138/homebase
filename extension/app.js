@@ -2192,8 +2192,9 @@ function editHooks(w, n, par) {
     handle.addEventListener('mousedown', (e) => {
       if (free) { e.preventDefault(); e.stopPropagation(); return freeMove(e, n, w); }
       w.draggable = true;
+      // 没拖起来就松手（哪怕松在手柄外面）：模块恢复成不能拖，免得之后在模块里选字变成拖动整个模块（HB-020）
+      addEventListener('mouseup', () => { if (drag?.id !== n.id) w.draggable = false; }, { once: true });
     });
-    handle.addEventListener('mouseup', () => { w.draggable = false; });
   }
   w.append(el('div', { className: 'tools' },
     el('span', { className: 'label', textContent: nodeName(n) }), handle,
@@ -2204,10 +2205,10 @@ function editHooks(w, n, par) {
     if (drag?.kind === 'tile' || e.target !== w) return;
     if (locked) { e.preventDefault(); return; } // 锁定的模块不能拖（HB-019）
     e.stopPropagation();
-    drag = { kind: 'node', id: n.id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
+    drag = { kind: 'node', id: n.id, from: 'page', at: null }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
     setTimeout(() => w.classList.add('dragging'), 0);
   });
-  w.addEventListener('dragend', () => { w.draggable = false; w.classList.remove('dragging'); drag = null; clearDrop(); });
+  w.addEventListener('dragend', endDrag);
 }
 /* 绝对 / 固定定位的模块：直接拖到想要的位置 */
 function freeMove(e, n, w) {
@@ -2215,8 +2216,14 @@ function freeMove(e, n, w) {
   const kx = L.anchor[1] === 'r' ? -1 : 1, ky = L.anchor[0] === 'b' ? -1 : 1;
   w.classList.add('moving');
   const mv = (ev) => { L.x = Math.round(x0 + (ev.clientX - sx) * kx); L.y = Math.round(y0 + (ev.clientY - sy) * ky); applyAnchor(w.style, L); };
-  const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); w.classList.remove('moving'); save(); renderSide(); };
-  addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  const done = (keep) => {
+    removeEventListener('mousemove', mv); removeEventListener('mouseup', up); removeEventListener('keydown', esc, true); w.classList.remove('moving');
+    if (keep) { save(); renderSide(); }
+  };
+  const up = () => done(true);
+  // 拖到一半按 Esc：回到原来的位置，不保存，也不退出编辑（HB-020）
+  const esc = (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); ev.stopImmediatePropagation(); L.x = x0; L.y = y0; applyAnchor(w.style, L); done(false); };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up); addEventListener('keydown', esc, true);
 }
 /* 只给鼠标下最里层的模块加悬停框 */
 $('#page').addEventListener('mouseover', (e) => {
@@ -2229,8 +2236,12 @@ $('#page').addEventListener('mouseover', (e) => {
 });
 $('#page').addEventListener('mouseleave', () => { hovEl?.classList.remove('hov'); hovEl = null; });
 
-/* 拖放：放在目标前面 / 后面，或者放进容器里面 */
-function clearDrop() { $$('.dz-before,.dz-after,.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in', 'ax-x', 'ax-y')); }
+/* ================= 拖放（HB-020） =================
+   画布和结构树共用一套状态：drag = { kind: 'node', id, from, at }。经过哪里，就用 core/tree.js 的 planMove 算出落点：
+   - 能放：画一条插入线（画布）或标出行（结构树），框出接收的容器，鼠标旁边写「放到「X」后面 · 在「主体」里，第 3 个」；
+   - 原地不动：写「位置不变」，放下什么都不做（不进撤销）；
+   - 不能放（放进自己里面、被锁挡住）：写原因，鼠标显示禁止，放下什么都不做。
+   放下时按最后一次显示的落点（drag.at）移动，看到的就是结果。取消（Esc、放在别处、拖出窗口）时提示全部清掉，布局不变。 */
 function dropZone(t, tn, e) {
   const r = t.getBoundingClientRect(), L = locate(tn.id);
   const pl = L.p?.lay;
@@ -2239,25 +2250,94 @@ function dropZone(t, tn, e) {
   if (tn.kids && (tn.id === 'root' || (pos > 0.22 && pos < 0.78))) return { zone: 'in', axis };
   return { zone: pos < 0.5 ? 'before' : 'after', axis };
 }
-function showDrop(t, z) { clearDrop(); t.classList.add('dz-' + z.zone, 'ax-' + z.axis); }
+/* 落点的说明文字：{ t, sub, bad } */
+function planText(P, id, tid, zone) {
+  if (!P) return null;
+  if (id === tid) return { t: i18n('位置不变') };
+  if (P.bad === 'self') return { t: i18n('不能放进它自己里面'), bad: true };
+  if (P.bad === 'lock') return { t: lockMsg(contains(P.blocker, id) ? 'move' : 'into', P.blocker, id), bad: true };
+  if (P.noop) return { t: i18n('位置不变') };
+  const T = locate(tid).n, hn = nodeName(P.host);
+  const t = zone !== 'in' ? (zone === 'before' ? i18nf('放到「{0}」前面', nodeName(T)) : i18nf('放到「{0}」后面', nodeName(T)))
+    : T.type === 'tabs' && P.host === T ? i18nf('作为新的一页放进「{0}」', nodeName(T)) : i18nf('放进「{0}」', hn);
+  return { t, sub: i18nf('在「{0}」里，第 {1} 个', hn, P.index + 1) };
+}
+let dragHint = null;
+function hintEls() {
+  if (!dragHint) { dragHint = { line: el('div', { id: 'dropLine', hidden: true }), chip: el('div', { id: 'dropChip', hidden: true }) }; document.body.append(dragHint.line, dragHint.chip); }
+  return dragHint;
+}
+/* 画提示：txt 写在鼠标旁边；host 是要框出来的容器（画布上的模块或结构树的行）；line 是插入线 { x, y, w, h } */
+function showHint(e, txt, host, line) {
+  const h = hintEls();
+  $$('.dz-host').forEach(x => { if (x !== host) x.classList.remove('dz-host'); });
+  host?.classList.add('dz-host');
+  h.line.hidden = !line;
+  if (line) Object.assign(h.line.style, { left: line.x + 'px', top: line.y + 'px', width: line.w + 'px', height: line.h + 'px' });
+  h.chip.hidden = !txt;
+  if (!txt) return;
+  h.chip.replaceChildren(el('b', { textContent: txt.t }), ...(txt.sub ? [el('small', { textContent: txt.sub })] : []));
+  h.chip.classList.toggle('bad', !!txt.bad);
+  const cw = h.chip.offsetWidth, ch = h.chip.offsetHeight;
+  h.chip.style.left = Math.max(8, Math.min(e.clientX + 16, innerWidth - cw - 8)) + 'px';
+  h.chip.style.top = (e.clientY + 22 + ch > innerHeight - 8 ? e.clientY - ch - 12 : e.clientY + 22) + 'px';
+}
+function clearMarks() { $$('.dz-before,.dz-after,.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in')); }
+/* 结束一次模块拖放（放下、取消都走这里）：清掉所有提示和状态 */
+function endDrag() {
+  if (drag?.kind === 'node') drag = null;
+  clearMarks(); showHint(null);
+  $$('.node.dragging,.tr.dragging').forEach(x => x.classList.remove('dragging'));
+  $$('.node[draggable="true"]').forEach(x => { x.draggable = false; });
+}
+const nodeEl$ = (id) => $(`#page .node[data-id="${id}"]`);
+/* 画布上的插入线：放在目标和相邻模块之间的空隙中间；放进容器时画在最后一个子模块后面 */
+function canvasLine(t, tn, z, P) {
+  const R = (x) => x.getBoundingClientRect(), T = 3;
+  const sibs = (box) => box ? [...box.children].filter(c => c.classList.contains('node') && c.dataset.id !== drag?.id) : [];
+  let ref = t, side = z.zone, axis = z.axis;
+  if (z.zone === 'in') {
+    const box = nodeEl$(P.host.id); if (!box) return null;
+    const ks = sibs(box), hl = P.host.lay;
+    axis = hl.disp === 'grid' || hl.dir === 'row' ? 'x' : 'y';
+    if (!ks.length) { const r = R(box); return { x: r.left + 8, y: r.top + 8, w: Math.max(12, r.width - 16), h: T }; }
+    ref = ks[ks.length - 1]; side = 'after';
+  }
+  const r = R(ref), nb = side === 'before' ? ref.previousElementSibling : ref.nextElementSibling;
+  const n2 = nb?.classList.contains('node') && nb.dataset.id !== drag?.id ? R(nb) : null;
+  if (axis === 'y') {
+    let y = side === 'before' ? r.top - 4 : r.bottom + 4;
+    if (n2 && (side === 'before' ? n2.bottom <= r.top : n2.top >= r.bottom)) y = side === 'before' ? (r.top + n2.bottom) / 2 : (r.bottom + n2.top) / 2;
+    return { x: r.left, y: y - T / 2, w: r.width, h: T };
+  }
+  let x = side === 'before' ? r.left - 4 : r.right + 4;
+  if (n2 && (side === 'before' ? n2.right <= r.left : n2.left >= r.right)) x = side === 'before' ? (r.left + n2.right) / 2 : (r.right + n2.left) / 2;
+  return { x: x - T / 2, y: r.top, w: T, h: r.height };
+}
 $('#page').addEventListener('dragover', (e) => {
   if (drag?.kind !== 'node') return;
-  const t = e.target.closest('.node'); if (!t) return;
-  const tn = locate(t.dataset.id)?.n;
-  const S = locate(drag.id)?.n;
-  if (!tn || !S || contains(S, tn.id)) { clearDrop(); return; }
-  const z = dropZone(t, tn, e);
-  if (HBTree.moveBlocker(root, drag.id, tn.id, z.zone, peekTab)) { clearDrop(); return; } // 锁定的容器不接收（HB-019）
-  e.preventDefault();
-  showDrop(t, z);
+  e.preventDefault(); // 拖模块时，画布上能不能放都由这里决定（dropEffect）
+  const t = e.target.closest('.node'), tn = t && locate(t.dataset.id)?.n;
+  const z = tn && dropZone(t, tn, e), P = tn && HBTree.planMove(root, drag.id, tn.id, z.zone, peekTab);
+  const ok = !!P && !P.bad && !P.noop;
+  e.dataTransfer.dropEffect = ok ? 'move' : 'none';
+  drag.at = ok ? { tid: tn.id, zone: z.zone } : null;
+  clearMarks();
+  showHint(e, tn && planText(P, drag.id, tn.id, z.zone), ok ? nodeEl$(P.host.id) : null, ok ? canvasLine(t, tn, z, P) : null);
 });
 $('#page').addEventListener('drop', (e) => {
   if (drag?.kind !== 'node') return;
   e.preventDefault();
-  const t = e.target.closest('.node'); clearDrop();
-  const tn = t && locate(t.dataset.id)?.n; if (!tn) return;
-  moveNode(drag.id, tn.id, dropZone(t, tn, e).zone);
+  const at = drag.at, id = drag.id; endDrag();
+  if (at) moveNode(id, at.tid, at.zone);
 });
+/* 拖到画布和结构树以外（侧栏空白处、工具栏）：不能放，提示收起来 */
+document.addEventListener('dragover', (e) => {
+  if (drag?.kind !== 'node' || e.defaultPrevented) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'none'; drag.at = null; clearMarks(); showHint(null);
+});
+document.addEventListener('dragleave', (e) => { if (drag?.kind === 'node' && !e.relatedTarget) { drag.at = null; clearMarks(); showHint(null); } }); // 拖出窗口
+document.addEventListener('dragend', endDrag); // 来源还在页面上时的保险
 
 /* 模块操作 */
 const commit = () => { save(); render(); renderSide(); };
@@ -2284,8 +2364,10 @@ function dup(id) { if (lockStop('dup', id)) return; const c = HBTree.dupNode(roo
 function remove(id) { if (lockStop('remove', id)) return; if (!HBTree.removeNode(root, id)) return; if (selId && !locate(selId)) selId = null; commit(); }
 function moveBy(id, d) { if (lockStop('move', id)) return; if (HBTree.moveBy(root, id, d)) commit(); }
 function moveNode(id, tid, zone) {
-  const b = HBTree.moveBlocker(root, id, tid, zone, peekTab);
-  if (b) return lockToast(lockMsg(contains(b, id) ? 'move' : 'into', b, id), b);
+  const P = HBTree.planMove(root, id, tid, zone, peekTab);
+  if (!P || P.bad === 'self') return;
+  if (P.bad === 'lock') return lockToast(lockMsg(contains(P.blocker, id) ? 'move' : 'into', P.blocker, id), P.blocker);
+  if (P.noop) return; // 原地不动：不改、不进撤销（HB-020）
   if (!HBTree.moveNode(root, id, tid, zone, { intoTabs: tabTarget })) return; selId = id; commit();
 }
 function wrapInBox(id) {
@@ -2708,12 +2790,13 @@ const EXTRA_CV = { bmbar: ['--bm-bg', '--bm-fg', '--folder-fg', '--menu-bg', '--
 function blockColorFields(b, ch) {
   const keys = [...new Set([...(BLOCK_CV[b.type] || EXTRA_CV[b.type] || []), ...(b.lay.card ? ['--card', '--line'] : []), ...(b.lay.frost ? ['--topbar-bg'] : [])])].filter(k => CV[k]);
   if (!keys.length) return null;
-  b.colors = b.colors || {};
+  // 只是打开面板不往模块上写空的 colors（以前选中一个模块就多了一步看不出变化的撤销）；改了颜色时才挂上去
+  const cols = b.colors || {}, chc = (...x) => { b.colors = cols; return ch(...x); };
   const scope = $(`.node[data-id="${b.id}"]`) || document.documentElement;
   return [
     el('h5', { textContent: b.kids ? i18n('颜色（影响容器里的所有模块）') : i18n('颜色（只影响这个模块）') }),
-    ...keys.map(k => field({ k, label: CV[k][0], t: 'cvar', scope }, b.colors, ch)),
-    Object.keys(b.colors).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('恢复默认颜色'), onclick: () => { b.colors = {}; ch({}, false); } })) : null,
+    ...keys.map(k => field({ k, label: CV[k][0], t: 'cvar', scope }, cols, chc)),
+    Object.keys(cols).length ? el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('恢复默认颜色'), onclick: () => { b.colors = {}; ch({}, false); } })) : null,
   ];
 }
 
@@ -2812,7 +2895,7 @@ function layFields(n, par) {
 /* ---------- 结构树（图层） ----------
    HB-019：搜索（按名称、类型）、折叠（只记在这台电脑上，不进配置）、锁定和隐藏两个独立的开关、方向键导航；
    点一行时画布滚到那个模块。 */
-let addOpen = false, treeDrag = null, treeQ = '', treeFold = new Set();
+let addOpen = false, treeQ = '', treeFold = new Set();
 try { treeFold = new Set(JSON.parse(localStorage.getItem('hbTreeFold') || '[]')); } catch (_) {}
 function saveFold() {
   const live = new Set(); HBTree.walk(root, n => live.add(n.id));
@@ -2860,19 +2943,28 @@ function treeEl(n, par, depth = 0, inh = {}) {
   row.addEventListener('mouseleave', () => $$('.node.peek').forEach(x => x.classList.remove('peek')));
   row.addEventListener('dragstart', (e) => {
     if (row.draggable === false) { e.preventDefault(); return; } // 锁定的行不能拖（HB-019）
-    treeDrag = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
+    drag = { kind: 'node', id: n.id, from: 'tree', at: null }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id);
+    row.classList.add('dragging');
   });
-  row.addEventListener('dragend', () => { treeDrag = null; $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in')); });
+  row.addEventListener('dragend', endDrag);
   const zoneOf = (e) => { const r = row.getBoundingClientRect(), k = (e.clientY - r.top) / r.height; return n.id === 'root' ? 'in' : n.kids && k > 0.25 && k < 0.75 ? 'in' : k < 0.5 ? 'before' : 'after'; };
+  // 拖放（HB-020）：和画布同一套落点规则；能放时标出这一行的前 / 后 / 里面，并标出接收的容器那一行
   row.addEventListener('dragover', (e) => {
-    $$('.tr.dz-before,.tr.dz-after,.tr.dz-in').forEach(x => x.classList.remove('dz-before', 'dz-after', 'dz-in'));
-    if (!treeDrag || treeDrag === n.id || contains(locate(treeDrag).n, n.id)) return;
-    const z = zoneOf(e);
-    if (HBTree.moveBlocker(root, treeDrag, n.id, z, peekTab)) return; // 锁定的容器不接收（HB-019）
+    if (drag?.kind !== 'node') return;
     e.preventDefault();
-    row.classList.add('dz-' + z);
+    const z = zoneOf(e), P = HBTree.planMove(root, drag.id, n.id, z, peekTab), ok = !!P && !P.bad && !P.noop;
+    e.dataTransfer.dropEffect = ok ? 'move' : 'none';
+    drag.at = ok ? { tid: n.id, zone: z } : null;
+    clearMarks();
+    if (ok) row.classList.add('dz-' + z);
+    showHint(e, planText(P, drag.id, n.id, z), ok && z !== 'in' ? $(`#sideBody .tr[data-id="${P.host.id}"]`) : null, null);
   });
-  row.addEventListener('drop', (e) => { if (!treeDrag) return; e.preventDefault(); const id = treeDrag; treeDrag = null; moveNode(id, n.id, zoneOf(e)); });
+  row.addEventListener('drop', (e) => {
+    if (drag?.kind !== 'node') return;
+    e.preventDefault();
+    const at = drag.at, id = drag.id; endDrag();
+    if (at) moveNode(id, at.tid, at.zone);
+  });
   const li = el('li', {}, row);
   if (n.kids?.length) li.append(el('ul', { role: 'group' }, n.kids.map(k => treeEl(k, n, depth + 1, { lock: own ? n : inh.lock, hide: n.lay.hide ? n : inh.hide }))));
   return li;

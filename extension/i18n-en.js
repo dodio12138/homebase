@@ -749,4 +749,11 @@ window.HB_EN = {
 "在结构里搜索模块": "Search modules in Structure",
 "已锁定：不能拖动、移动或删除；设置和内容照常可以改。": "Locked: it can't be dragged, moved or deleted. You can still change its settings and content.",
 "在已锁定的「{0}」里面：不能拖动、移动或删除；设置和内容照常可以改。": "Inside locked “{0}”: it can't be dragged, moved or deleted. You can still change its settings and content.",
+"位置不变": "Same position",
+"不能放进它自己里面": "Can't be put inside itself",
+"放到「{0}」前面": "Before “{0}”",
+"放到「{0}」后面": "After “{0}”",
+"作为新的一页放进「{0}」": "As a new page in “{0}”",
+"放进「{0}」": "Into “{0}”",
+"在「{0}」里，第 {1} 个": "In “{0}”, position {1}",
 };
