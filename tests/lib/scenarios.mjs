@@ -168,7 +168,8 @@ export const SCENARIOS = [
       try {
         await inPage(a, `setEditing(true)`);
         await inPage(bb, `H.type('B 写的便签'); flushSave();`);
-        await sleep(400);
+        // 等 A 收到 B 存的那一份（完整回归时事件可能晚于固定的 400 ms，那样测的就不是「编辑时收到别处的改动」了）
+        for (let t = 0; t < 30 && !(await inPage(a, `return !!extLocal`)); t++) await sleep(100);
         await inPage(a, `page.title = 'A 改的标题'; flushSave();`);
         await sleep(600);
         let st = await storage(a); const fails = [];
@@ -2036,6 +2037,106 @@ export const SCENARIOS = [
         await key('Escape', 'Escape', 27);
         want(!(await J(`return editing`)), '第二次 Esc 应该退出编辑');
 
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'day-night',
+    desc: '日夜主题规则（HB-023）：默认关闭、打开前不换；跟随系统深浅色时系统变深就换（编辑时先不换，退出后再换）；「换回来」后刷新也不再换（手动覆盖保留到下一次切换）；按时间到点自动换、打开时时段变了先换好再画；规则里选我的主题存副本，删了主题照样能用；两个标签页同时到点只换一次、没有冲突副本；坏数据读成关闭；每次切换一步撤销；面板名字、对比度',
+    async run(b, origin) {
+      const seed = typical();
+      seed.local.myThemes = [{ kind: 'theme', v: 1, id: 'u-mine', name: '我的深色', tokens: { mode: 'dark', accent: '#e57f3a', font: 'mono', radius: 6 }, at: 1 }];
+      const { page: a } = await openHomebase(b, origin, { seed });
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const J = async (p, js) => JSON.parse(await p.eval(`JSON.stringify((() => { ${js} })())`));
+      const until = async (p, js, ms = 4000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.eval(`!!(() => { ${js} })()`)) return true; await sleep2(100); } return false; };
+      // 假时钟：Date / Date.now 加上 localStorage 里的偏移，刷新后还在
+      const CLOCK = `(() => { const R = Date; window.__RealDate = R; const off = () => +(localStorage.getItem('__hbClockOff') || 0);
+        class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off()); } static now() { return R.now() + off(); } }
+        window.Date = D; })();`;
+      // 时钟只往前走（每一步换到后面的一天）：往回拨会让保存时间倒退，同步会把它当成冲突
+      const setClock = (p, day, h, m, sec = 0) => p.eval(`localStorage.setItem('__hbClockOff', String(new __RealDate(2027, 5, ${day}, ${h}, ${m}, ${sec}).getTime() - __RealDate.now()))`);
+      const dark = (p, on) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: on ? 'dark' : 'light' }] });
+      const st = (p) => J(p, `flushSave(); return { mode: page.mode, accent: page.accent, font: page.font, rule: page.dayNight ?? null, u: undoStack.length,
+        stored: __hbMock.local.layout.page.dayNight ?? null, smode: __hbMock.local.layout.page.mode, toast: document.querySelector('.toast')?.textContent || '' }`);
+      const fld = (label) => `[...document.querySelectorAll('#sideBody .f')].find(f => f.firstElementChild?.textContent === ${JSON.stringify(label)})`;
+      const openTheme = (p) => p.eval(`(async () => { if (!editing) setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 200)); })()`);
+      try {
+        await a.addInit(CLOCK); await dark(a, false);
+        await openHomebase(b, origin, { page: a }); await a.front();
+        // A. 默认关闭：夜里打开、系统深色，都不换
+        await setClock(a, 1, 21, 0); await dark(a, true); await sleep2(300);
+        await a.eval(`document.dispatchEvent(new Event('visibilitychange'))`); await sleep2(200);
+        let S = await st(a);
+        want(S.mode === 'tint' && S.rule === null && S.stored === null, '规则默认应该关闭、不写进布局：' + JSON.stringify(S));
+        await dark(a, false);
+        // B. 打开规则（跟随系统，现在浅色 → 白天 → 默认主题），一步撤销
+        await setClock(a, 2, 12, 0);
+        await openTheme(a);
+        const u0 = (await st(a)).u;
+        await a.eval(`${fld('自动切换主题')}.querySelector('.sw').click()`); await sleep2(400);
+        S = await st(a);
+        want(S.rule?.on === true && S.rule.by === 'system' && S.rule.last === 'day' && S.mode === 'tint' && S.u === u0 + 1, '打开规则：' + JSON.stringify(S));
+        const ui = await J(a, `return { by: !!${fld('按什么切换')}, day: ${fld('白天用')}?.querySelector('select').value, night: ${fld('夜间用')}?.querySelector('select').value, note: document.querySelector('#sideBody .dnnote')?.textContent }`);
+        want(ui.by && ui.day === 'default' && ui.night === 'night' && /白天/.test(ui.note), '规则面板：' + JSON.stringify(ui));
+        for (const th of [false, true]) {
+          await dark(a, th); await sleep2(250);
+          const un = await a.eval(`JSON.stringify(__hbA11y.unnamed(document.querySelector('#sideBody')))`), low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('#sideBody')))`);
+          want(un === '[]' && low === '[]', `规则面板（系统${th ? '深' : '浅'}色）名字 / 对比度：${un} ${low}`);
+        }
+        // C. 编辑时系统变深：先不换；退出编辑后换成夜间主题，提示里有「换回来」，一步撤销
+        S = await st(a);
+        want(S.mode === 'tint', '编辑时不应该自动换主题：' + S.mode);
+        const u1 = S.u;
+        await a.eval(`setEditing(false)`);
+        want(await until(a, `return page.mode === 'dark'`), '退出编辑后应该换成夜间主题');
+        S = await st(a);
+        want(S.rule.last === 'night' && S.smode === 'dark' && /夜间主题/.test(S.toast) && /换回来/.test(S.toast) && S.u === u1 + 1, '换成夜间：' + JSON.stringify(S));
+        // 「换回来」：主题回来，刷新后也不再换
+        await a.eval(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '换回来').click()`); await sleep2(300);
+        S = await st(a); want(S.mode === 'tint' && S.rule.last === 'night', '换回来：' + JSON.stringify(S));
+        await openHomebase(b, origin, { page: a }); await dark(a, true); await sleep2(300);
+        S = await st(a); want(S.mode === 'tint', '换回来以后刷新又被换掉了（手动覆盖没保留）');
+        // 系统变浅 → 白天 → 换回默认；再变深 → 夜间
+        await dark(a, false); want(await until(a, `return page.dayNight.last === 'day'`), '系统变浅后应该记成白天');
+        await dark(a, true); want(await until(a, `return page.mode === 'dark'`), '系统再变深应该换成夜间主题');
+        // D. 按时间；夜间选我的主题（存副本）；18:59:58 打开，到 19:00 自动换
+        await dark(a, false); await setClock(a, 3, 12, 0); await openTheme(a);
+        await a.eval(`[...${fld('按什么切换')}.querySelectorAll('button')].find(x => x.textContent === '时间').click()`); await sleep2(400);
+        await a.eval(`const s = ${fld('夜间用')}.querySelector('select'); s.value = 'u-mine'; s.dispatchEvent(new Event('change'))`); await sleep2(300);
+        S = await st(a);
+        want(S.rule.by === 'time' && S.rule.night?.id === 'u-mine' && S.rule.night.tokens?.accent === '#e57f3a' && S.mode === 'tint' && S.rule.last === 'day', '按时间、夜间用我的主题：' + JSON.stringify(S.rule));
+        want(!!(await a.eval(`!!${fld('白天从')}?.querySelector('input[type=time]')?.getAttribute('aria-label')`)), '时间输入框没有名字');
+        // 删掉我的主题：规则里的副本照样能用
+        await a.eval(`delMyTheme('u-mine')`); await sleep2(200); await openTheme(a);
+        const opt = await a.eval(`${fld('夜间用')}.querySelector('select').selectedOptions[0]?.textContent`);
+        want(opt === '我的深色', '删掉我的主题后，规则里应该还显示它的名字：' + opt);
+        await setClock(a, 3, 18, 59, 57); await a.eval(`setEditing(false)`);
+        // 第二个标签页：两边同时到点，只换一次、没有冲突副本
+        const { page: c } = await openHomebase(b, origin, { context: a.ctx }); await c.addInit(CLOCK); await openHomebase(b, origin, { page: c });
+        await a.front();
+        want(await until(a, `return page.font === 'mono'`, 6000), '19:00 到了没有自动换成夜间主题（我的主题）');
+        await sleep2(1200);
+        S = await st(a); const C = await st(c);
+        want(S.accent === '#e57f3a' && S.rule.last === 'night' && C.accent === '#e57f3a', `到点换成我的主题：a ${S.accent}，c ${C.accent}`);
+        want(await a.eval(`(__hbMock.local.layoutConflicts || []).length`) === 0, '两个标签页同时切换产生了冲突副本');
+        await c.close({ keepContext: true });
+        // E. 打开时时段变了：先换好再画（第一屏就是新主题）
+        await a.eval(`page.dayNight.last = 'night'; page.dayNight.day = 'paper'; commit(); flushSave()`);
+        await setClock(a, 4, 8, 0);
+        await openHomebase(b, origin, { page: a });
+        S = await st(a);
+        want(S.rule.last === 'day' && S.font === 'serif' && S.smode === 'tint' && /白天主题/.test(S.toast), '打开时应该换成白天主题：' + JSON.stringify({ last: S.rule.last, font: S.font, toast: S.toast }));
+        // F. 坏数据：读成关闭，不报错
+        await a.eval(`const L = __hbMock.local.layout; L.page.dayNight = { on: 'yes', by: 'moon', dayAt: 'x', day: { tokens: { evil: 1 } }, night: 42 }; L.savedAt = Date.now(); chrome.storage.local.set({ layout: L })`);
+        await openHomebase(b, origin, { page: a });
+        S = await st(a);
+        want(S.rule && S.rule.on === false && S.rule.by === 'system' && S.rule.day === 'default' && S.rule.night === 'night', '坏数据应该读成关闭：' + JSON.stringify(S.rule));
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
         return fails;

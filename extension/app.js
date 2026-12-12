@@ -520,6 +520,7 @@ const PAGE_ENUMS = {
 /* 存储里的 page → 完整、类型正确的 page：先做 v2.3 主题迁移（只换还停在旧默认值的配色），再补默认值、修正类型 */
 function pageOf(p) {
   const o = { ...clone(DEFAULT_PAGE), ...HBSchema.migrateTheme(p) };
+  if (o.dayNight !== undefined) o.dayNight = HBTheme.cleanRule(o.dayNight, themeCtx()); // 日夜主题规则（HB-023）；没设过的不加
   return HBSchema.coerceFields(o, DEFAULT_PAGE, { enums: { ...PAGE_ENUMS, font: Object.keys(FONTS) }, onFix, where: 'page.' });
 }
 /* 存储里的布局（v4、v2 的 blocks、第一版）→ v4。读不懂返回 null；太深或其他异常会抛错，由 adoptLayout 处理。
@@ -719,6 +720,7 @@ function adoptLayout(L) {
   if (!v) return false;
   page = v.page; root = v.root;
   if (selId && !locate(selId)) selId = null;
+  if (booted) setTimeout(checkDayNight, 0); // 别处改了日夜规则：重新排下一次切换
   return true;
 }
 function markPushed(t) { pushedAt = t; chrome.storage.local.set({ syncPushedAt: t }); }
@@ -2740,6 +2742,90 @@ function applyTheme(t, msg) {
   commit();
   toast(msg || i18n('已换成主题：') + themeName(t), { t: i18n('撤销'), run: undo });
 }
+/* ================= 日夜主题规则（HB-023） =================
+   规则存在 page.dayNight，默认关闭（见 core/theme.js 的 cleanRule）。打开后按系统深浅色或按时间分白天、夜间，各用一个主题。
+   只在时段变了（和 last 不一样）时切换，所以中间手动换的主题保留到下一次切换。切换只改主题字段（HBTheme.apply），
+   保留背景图片；在编辑或预览主题时先不换，退出后再换。切换是一次改动：撤销一次回到切换前，提示条里也能「换回来」。
+   后台的标签页不自己换（不然几十个标签页同时写），回到前台时再看，或者跟着别的标签页存的结果走 */
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+let dnTimer = 0;
+const dnRule = () => HBTheme.cleanRule(page.dayNight, themeCtx());
+const dnEnv = () => ({ now: new Date(), dark: darkMQ.matches });
+/* 按规则改 page（不保存、不画），返回 { t, prev, slot }；不用换时返回 null */
+function dayNightSwitch(force) {
+  const r = dnRule(), slot = force ? (r.on ? HBTheme.slotAt(r, dnEnv()) : null) : HBTheme.dueSlot(r, dnEnv());
+  if (!slot) return null;
+  const t = HBTheme.ruleThemeFile(r[slot]), prev = HBTheme.extract(page);
+  page.dayNight = { ...r, last: slot };
+  if (t) page = HBTheme.apply(page, t, DEFAULT_PAGE, { keepBackground: page.bgType === 'image' });
+  return { t, prev, slot, changed: JSON.stringify(prev) !== JSON.stringify(HBTheme.extract(page)) };
+}
+function dayNightToast(x) {
+  if (!x?.t || !x.changed) return;
+  const name = themeName(x.t);
+  toast(x.slot === 'night' ? i18nf('已按日夜规则换成夜间主题「{0}」', name) : i18nf('已按日夜规则换成白天主题「{0}」', name),
+    { t: i18n('换回来'), run: () => restoreLook(x.prev) }, 6000);
+}
+/* 换回切换前的主题：只改主题字段；last 不变，所以到下一次切换之前不会再自动换 */
+function restoreLook(prev) {
+  for (const k of HBTheme.THEME_KEYS) { if (prev[k] === undefined) delete page[k]; else page[k] = clone(prev[k]); }
+  commit(); toast(i18n('已换回原来的主题，到下一次切换前不会再自动换'));
+}
+function checkDayNight() {
+  scheduleDayNight();
+  if (!booted || editing || themePv || document.hidden) return;
+  if (!HBTheme.dueSlot(dnRule(), dnEnv())) return;
+  if (saveT) flushSave(); // 先存下还没保存的改动，切换单独算一次改动
+  const x = dayNightSwitch(); if (!x) return;
+  flushSave(); render(); // 马上存：别的标签页读到后就不会再换一次
+  dayNightToast(x);
+}
+function scheduleDayNight() {
+  clearTimeout(dnTimer); dnTimer = 0;
+  const r = dnRule(); if (!r.on) return;
+  const ms = HBTheme.nextSwitch(r, new Date());
+  if (ms != null) dnTimer = setTimeout(checkDayNight, Math.min(ms + 500, 3600e3)); // 最多一小时后再看一次：电脑睡眠、改时间也不会错过
+}
+darkMQ.addEventListener?.('change', checkDayNight);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayNight(); });
+/* 编辑 › 页面 › 主题 里的「日夜自动切换」 */
+function dayNightSection() {
+  const r = dnRule();
+  const val = (v) => typeof v === 'string' ? v : v.id || 'copy';
+  const themeOpts = (v) => {
+    const o = HBTheme.BUILTIN.map(t => [t.id, themeName(t)]).concat(myThemes.map(t => [t.id, t.name]));
+    if (typeof v !== 'string' && !o.some(([id]) => id === val(v))) o.push([val(v), v.name || i18n('未命名主题')]); // 别的电脑上的我的主题：规则里存着副本
+    return o;
+  };
+  const pickTheme = (id, old) => {
+    if (HBTheme.BUILTIN.some(t => t.id === id)) return id;
+    const m = myThemes.find(t => t.id === id);
+    return m ? { id: m.id, name: m.name, tokens: clone(m.tokens) } : old;
+  };
+  const o = { on: r.on, by: r.by, day: val(r.day), night: val(r.night) };
+  const set = (patch) => {
+    const next = { ...r, ...patch };
+    page.dayNight = HBTheme.cleanRule(next, themeCtx());
+    if (page.dayNight.on) dayNightSwitch(true); // 打开或改规则时，马上换成现在这个时段的主题（和改规则是同一次改动）
+    commit(); scheduleDayNight();
+  };
+  const timeIn = (k, label) => el('div', { className: 'f' }, el('span', { textContent: label }),
+    el('input', { type: 'time', value: r[k], ariaLabel: label, dataset: { fk: 'dn-' + k }, onchange: (e) => { if (/^\d\d:\d\d$/.test(e.target.value)) set({ [k]: e.target.value }); } }));
+  const now = HBTheme.slotAt(r, dnEnv()), next = HBTheme.nextSwitch(r, new Date());
+  const when = next != null ? new Date(Date.now() + next).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  return [
+    el('h5', { textContent: i18n('日夜自动切换') }),
+    field({ k: 'on', label: i18n('自动切换主题'), t: 'toggle' }, o, () => set({ on: o.on })),
+    r.on ? field({ k: 'by', label: i18n('按什么切换'), t: 'seg', opts: [['system', i18n('系统深浅色')], ['time', i18n('时间')]] }, o, () => set({ by: o.by })) : null,
+    r.on && r.by === 'time' ? timeIn('dayAt', i18n('白天从')) : null,
+    r.on && r.by === 'time' ? timeIn('nightAt', i18n('夜间从')) : null,
+    r.on ? field({ k: 'day', label: i18n('白天用'), t: 'select', opts: themeOpts(r.day) }, o, () => set({ day: pickTheme(o.day, r.day) })) : null,
+    r.on ? field({ k: 'night', label: i18n('夜间用'), t: 'select', opts: themeOpts(r.night) }, o, () => set({ night: pickTheme(o.night, r.night) })) : null,
+    el('p', { className: 'hint dnnote', role: 'status', textContent: !r.on ? i18n('打开后按系统的深浅色或按时间，白天和夜间各用一个主题。只换主题，不改模块和内容。')
+      : (now === 'night' ? i18n('现在是夜间。') : i18n('现在是白天。')) + (when ? i18nf('下一次切换在 {0}。', when) : '') + i18n('手动换的主题会保留到下一次切换。') }),
+  ];
+}
+
 /* 内置主题的名字和说明是中文原文，要翻译；我的主题是用户自己起的名字，原样显示 */
 const isBuiltin = (t) => HBTheme.BUILTIN.includes(t);
 const themeName = (t) => isBuiltin(t) ? i18n(t.name) : (t.name || i18n('未命名主题'));
@@ -2923,6 +3009,7 @@ function themeSection(put) {
     page.bgType === 'image' && bgImage ? field({ k: 'keepBg', label: i18n('保留我的背景图片'), t: 'toggle' }, themeOpt, () => renderSide()) : null,
     mods ? field({ k: 'clearMods', label: i18n('同时清除模块自己的颜色') + `（${mods}）`, t: 'toggle' }, themeOpt, () => renderSide()) : null,
     el('p', { className: 'hint', textContent: i18n('换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。') }),
+    ...dayNightSection(),
     el('h5', { textContent: i18n('主页配方') }),
     el('div', { className: 'tcards recipes', role: 'group', ariaLabel: i18n('主页配方') }, RECIPES.map(r =>
       card(themeThumb(HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, opts), PRESETS[r.layout]()), i18n(r.name), i18n(r.desc), null, () => applyRecipe(r), true))),
@@ -3476,6 +3563,7 @@ function setEditing(on) {
   setTimeout(fitBars, 320);
   if (!on) { selId = null; treeQ = ''; multi = []; }
   render(); renderSide();
+  if (!on) setTimeout(checkDayNight, 0); // 编辑时到了切换时间：退出编辑后再换（HB-023）
 }
 $('#editBtn').onclick = () => setEditing(true);
 $('#doneBtn').onclick = () => setEditing(false);
@@ -3850,8 +3938,12 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if ((page.lang || 'auto') !== cur) { try { localStorage.setItem('hbLang', page.lang || 'auto'); } catch (_) {} if (!sessionStorage.hbLangReload) { sessionStorage.hbLangReload = 1; return location.reload(); } }
   await loadIconStore().catch(() => {});
   booted = true;
+  const dn = document.hidden ? null : dayNightSwitch(); // 日夜主题规则：打开时时段变了就先换好再画（HB-023）
+  if (dn) setTimeout(save, 0);
   await render();
   bootDone();
+  if (dn) dayNightToast(dn);
+  scheduleDayNight();
   // 启动期间别处写入的更新：比这里读到的新，就采用（这里有没保存的改动时，保存时会把那一份存成冲突副本）
   if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null;
   settleExternal();

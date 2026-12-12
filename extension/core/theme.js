@@ -190,6 +190,66 @@
   /* 导出成文件：去掉只在这台电脑上有意义的 at */
   const entryFile = (e) => { const f = clone(e); delete f.at; return f; };
 
+  /* ---------- 日夜主题规则（HB-023） ----------
+   * 存在 page.dayNight（跟布局一起保存、同步），默认关闭：
+   *   { on, by: 'system' 跟随系统深浅色 | 'time' 按时间, dayAt, nightAt: 'HH:MM', day, night, last }
+   * day / night：内置主题的 id，或者一份主题副本 { id, name, tokens }（我的主题只存在这台电脑上，存副本才能在别的电脑上用）。
+   * last：上一次按规则切到的是 'day' 还是 'night'。只有算出来的时段和 last 不一样时才切换，
+   * 所以中间手动换的主题一直保留到下一次切换（手动覆盖）。 */
+  const RULE_DEF = { on: false, by: 'system', dayAt: '07:00', nightAt: '19:00', day: 'default', night: 'night', last: '' };
+  const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  function ruleTheme(v, opts) {
+    if (typeof v === 'string') return BUILTIN.some(t => t.id === v) ? v : null;
+    if (!isObj(v)) return null;
+    const r = validate({ kind: 'theme', v: 1, id: v.id, name: v.name, tokens: v.tokens }, opts);
+    if (!r.ok) return null;
+    return { id: r.theme.id || '', name: r.theme.name || '', tokens: r.theme.tokens };
+  }
+  /* 读进来的规则：不合格的字段换成默认值；不是对象时返回默认（关闭） */
+  function cleanRule(r, opts = {}) {
+    const o = clone(RULE_DEF);
+    if (!isObj(r)) return o;
+    if (typeof r.on === 'boolean') o.on = r.on;
+    if (r.by === 'system' || r.by === 'time') o.by = r.by;
+    for (const k of ['dayAt', 'nightAt']) if (typeof r[k] === 'string' && HHMM.test(r[k])) o[k] = r[k];
+    for (const k of ['day', 'night']) { const t = ruleTheme(r[k], opts); if (t) o[k] = t; }
+    if (r.last === 'day' || r.last === 'night') o.last = r.last;
+    return o;
+  }
+  const minutes = (hhmm) => +hhmm.slice(0, 2) * 60 + +hhmm.slice(3);
+  /* 现在是白天还是夜间。now：Date；dark：系统是不是深色（by 为 system 时用）。
+   * 按时间时：白天从 dayAt 开始，到 nightAt 结束；可以跨午夜（dayAt 晚于 nightAt）；两个时间一样时一直是白天 */
+  function slotAt(rule, { now = new Date(), dark = false } = {}) {
+    if (rule.by === 'system') return dark ? 'night' : 'day';
+    const m = now.getHours() * 60 + now.getMinutes(), d = minutes(rule.dayAt), n = minutes(rule.nightAt);
+    if (d === n) return 'day';
+    const inDay = d < n ? m >= d && m < n : m >= d || m < n;
+    return inDay ? 'day' : 'night';
+  }
+  /* 按时间时，到下一次切换还有多少毫秒（至少 1 秒）；跟随系统或两个时间一样时返回 null */
+  function nextSwitch(rule, now = new Date()) {
+    if (rule.by !== 'time' || rule.dayAt === rule.nightAt) return null;
+    let best = null;
+    for (const t of [rule.dayAt, rule.nightAt]) {
+      const at = new Date(now); at.setHours(+t.slice(0, 2), +t.slice(3), 0, 0);
+      if (at <= now) at.setDate(at.getDate() + 1);
+      const ms = at - now; if (best == null || ms < best) best = ms;
+    }
+    return Math.max(1000, best);
+  }
+  /* 现在要不要按规则切换：返回要换的时段（'day' | 'night'），不用换时返回 null */
+  function dueSlot(rule, env) {
+    if (!rule || !rule.on) return null;
+    const s = slotAt(rule, env);
+    return s === rule.last ? null : s;
+  }
+  /* 规则里的主题 → 主题文件（内置主题按 id 找；找不到返回 null） */
+  function ruleThemeFile(v) {
+    if (typeof v === 'string') return BUILTIN.find(t => t.id === v) || null;
+    return isObj(v) && isObj(v.tokens) ? { kind: 'theme', v: 1, id: v.id, name: v.name, tokens: v.tokens } : null;
+  }
+
   return { THEME_KEYS, BG_KEYS, BUILTIN, MAX_LIB, isColor, extract, validate, apply, matches, moduleColorCount, clearModuleColors, toFile,
-    classify, libraryEntry, cleanLibrary, entryFile };
+    classify, libraryEntry, cleanLibrary, entryFile, RULE_DEF, cleanRule, slotAt, nextSwitch, dueSlot, ruleThemeFile };
 });

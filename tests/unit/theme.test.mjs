@@ -196,3 +196,50 @@ test('entryFile：导出时去掉只在这台电脑上有意义的 at，其他�
   assert.deepEqual(T.entryFile(e), { kind: 'theme', v: 1, id: 'u-a', name: 'n', tokens: { mode: 'dark' } });
   assert.equal(e.at, 9);
 });
+
+/* ---------- 日夜主题规则（HB-023） ---------- */
+test('cleanRule：默认关闭；不合格的字段换成默认值；我的主题存副本并校验', () => {
+  assert.deepEqual(T.cleanRule(undefined), T.RULE_DEF);
+  assert.equal(T.RULE_DEF.on, false, '规则默认关闭');
+  const r = T.cleanRule({ on: 'yes', by: 'moon', dayAt: '25:00', nightAt: '7:5', day: 'nope', night: 'terminal', last: 'noon' });
+  assert.deepEqual([r.on, r.by, r.dayAt, r.nightAt, r.day, r.night, r.last], [false, 'system', '07:00', '19:00', 'default', 'terminal', '']);
+  const mine = T.cleanRule({ on: true, day: { id: 'u-abc', name: '我的', tokens: { accent: '#112233', font: 'nofont', evil: 1 } } }, { fonts: ['system'] });
+  assert.deepEqual(mine.day, { id: 'u-abc', name: '我的', tokens: { accent: '#112233' } }, '不合格的字段丢掉');
+  assert.equal(T.cleanRule({ day: { tokens: { evil: 1 } } }).day, 'default', '一个能用的字段都没有时换成默认');
+  const raw = { on: true, by: 'time', dayAt: '06:30', nightAt: '20:15', day: 'paper', night: 'night', last: 'night' };
+  assert.deepEqual(T.cleanRule(T.cleanRule(raw)), T.cleanRule(raw), '幂等');
+});
+test('slotAt：按时间（含跨午夜、两个时间一样）和跟随系统', () => {
+  const at = (h, m) => new Date(2026, 5, 1, h, m);
+  const r = T.cleanRule({ by: 'time', dayAt: '07:00', nightAt: '19:00' });
+  assert.deepEqual([at(6, 59), at(7, 0), at(18, 59), at(19, 0), at(0, 0)].map(now => T.slotAt(r, { now })), ['night', 'day', 'day', 'night', 'night']);
+  const w = T.cleanRule({ by: 'time', dayAt: '22:00', nightAt: '06:00' }); // 夜班：白天从 22 点到 6 点
+  assert.deepEqual([at(23, 0), at(3, 0), at(6, 0), at(12, 0)].map(now => T.slotAt(w, { now })), ['day', 'day', 'night', 'night']);
+  assert.equal(T.slotAt(T.cleanRule({ by: 'time', dayAt: '08:00', nightAt: '08:00' }), { now: at(2, 0) }), 'day');
+  const s = T.cleanRule({ by: 'system' });
+  assert.deepEqual([T.slotAt(s, { dark: true, now: at(12, 0) }), T.slotAt(s, { dark: false, now: at(23, 0) })], ['night', 'day']);
+});
+test('nextSwitch：到下一次切换的时间，跨天；跟随系统时为 null', () => {
+  const r = T.cleanRule({ by: 'time', dayAt: '07:00', nightAt: '19:00' });
+  assert.equal(T.nextSwitch(r, new Date(2026, 5, 1, 18, 0)), 60 * 60000);
+  assert.equal(T.nextSwitch(r, new Date(2026, 5, 1, 19, 0)), 12 * 60 * 60000, '正好在切换点上：算下一次');
+  assert.equal(T.nextSwitch(r, new Date(2026, 5, 1, 23, 30)), 7.5 * 60 * 60000);
+  assert.equal(T.nextSwitch(T.cleanRule({ by: 'system' })), null);
+  assert.equal(T.nextSwitch(T.cleanRule({ by: 'time', dayAt: '08:00', nightAt: '08:00' })), null);
+});
+test('dueSlot：关闭时不切换；时段和上一次一样时不切换（保留手动换的主题）', () => {
+  const now = new Date(2026, 5, 1, 21, 0);
+  const r = T.cleanRule({ on: true, by: 'time', last: 'day' });
+  assert.equal(T.dueSlot(r, { now }), 'night');
+  assert.equal(T.dueSlot({ ...r, last: 'night' }, { now }), null);
+  assert.equal(T.dueSlot({ ...r, on: false }, { now }), null);
+  assert.equal(T.dueSlot(null, { now }), null);
+});
+test('ruleThemeFile：内置按 id 找；副本还原成主题文件，套用后只改主题字段', () => {
+  assert.equal(T.ruleThemeFile('night').id, 'night');
+  assert.equal(T.ruleThemeFile('nope'), null);
+  const f = T.ruleThemeFile({ id: 'u-x', name: 'x', tokens: { accent: '#123456', mode: 'dark' } });
+  const page = { mode: 'tint', accent: '#199da9', title: '我的', css: 'a{}', bgType: 'image' };
+  const out = T.apply(page, f, { mode: 'tint', accent: '#199da9', bgType: 'theme' }, { keepBackground: true });
+  assert.deepEqual([out.mode, out.accent, out.title, out.css, out.bgType], ['dark', '#123456', '我的', 'a{}', 'image']);
+});
