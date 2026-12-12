@@ -7,6 +7,7 @@ node tests/run.mjs          # 回归测试（HB-001），约 20 秒
 node --test 'tests/unit/*.test.mjs'   # 单元测试（HB-002、003、005），不到 1 秒
 node tests/bench.mjs        # 性能与断网基准（HB-007），约 5 分钟
 node scripts/check.mjs      # 发布检查（HB-015）：Manifest、权限说明、翻译、敏感信息
+node tests/install.mjs      # 真实安装和升级（HB-010）：在真实 Chrome 里装 zip，从旧版本原地升级，约 20 秒
 ```
 
 GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检查、单元测试、`run.mjs` 和打包，见 [docs/RELEASE.md](../docs/RELEASE.md)。性能基准不在 CI 里跑。

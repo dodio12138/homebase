@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Copy and answers for the store's submission form. Screenshots are in `store/screenshots/` (1280×800).
+Copy and answers for the store's submission form. Screenshots are in `store/screenshots/` (1280×800) and the store icon is `store/icon-128.png`; regenerate both with `node store/shots.mjs` (sample data only, no personal bookmarks).
 
 ## Basics
 
@@ -10,13 +10,15 @@ Copy and answers for the store's submission form. Screenshots are in `store/scre
 
 ## Short description (≤ 132 characters)
 
+The store shows the extension's own description (`extension/_locales/*/messages.json`, `extDesc`). Keep these lines identical to it; `node scripts/check.mjs` fails if they differ.
+
 **English**
 
-> A new tab page you edit visually: nest modules in rows, columns and grids, restyle every color, add sites from the toolbar.
+> A new tab page you edit visually: nest modules in rows, columns and grids, restyle every color, and add any site from the toolbar.
 
 **中文**
 
-> 可视化编辑的新标签页：模块横排、竖排、网格随意嵌套，颜色随心改，工具栏一键把网页加到主页。
+> 可视化编辑的新标签页：模块可以横排、竖排、网格嵌套，颜色随意改，工具栏一键把网页加到主页。
 
 ## Detailed description
 
@@ -41,6 +43,11 @@ Make it yours:
 • Save any container as a template, or export it as a file to share.
 • Undo and redo, export and import, and optional sync through your Chrome account.
 
+Safe and accessible:
+• If custom CSS hides the page or it fails to load, open safe mode from the toolbar popup.
+• The last 10 versions of your layout are kept on your computer, so you can roll back.
+• Keyboard-friendly editor, WCAG AA contrast in light and dark mode, and shortcuts that follow your OS (⌘ on Mac, Ctrl on Windows and Linux).
+
 Private by design:
 No account, no ads, no tracking, no analytics. Your layout stays in Chrome's storage. News feeds are fetched only from sites you allow. Open source under the MIT license.
 
@@ -64,6 +71,11 @@ Homebase 把新标签页换成你自己搭的主页，直接在页面上编辑�
 • 还可以写自定义 CSS。
 • 任何容器都能存成模板，或导出成文件分享。
 • 撤销重做、导出导入，可选通过 Chrome 账号同步。
+
+稳妥、好用：
+• 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开。
+• 最近 10 份布局保存在你的电脑上，随时可以改回以前的版本。
+• 编辑器可以用键盘操作，浅色和深色界面的文字对比度都达到 WCAG AA，快捷键跟随系统（Mac 用 ⌘，Windows 和 Linux 用 Ctrl）。
 
 隐私：
 不用注册、没有广告、不追踪、不统计。布局只存在 Chrome 的存储里；新闻只从你允许的网站读取。开源，MIT 许可证。
@@ -93,8 +105,12 @@ Replaces the new tab page with a customizable start page.
 
 ## Release checklist
 
-1. `scripts/package.sh` → `dist/homebase-<version>.zip`.
-2. Upload the zip in the Chrome Web Store developer dashboard.
-3. Paste the descriptions above for both languages; upload `store/screenshots/*.png`.
-4. Fill in permission justifications and data usage from the tables above.
-5. The same zip also works for Microsoft Edge Add-ons.
+1. Make sure CI is green on the commit you are releasing (release checks, unit tests, scenario tests, real install and upgrade).
+2. `scripts/package.sh` → `dist/homebase-<version>.zip` (it checks the zip contents).
+3. `node tests/install.mjs dist/homebase-<version>.zip`: installs the zip in a real Chrome and upgrades from 1.0.0, 2.1.0 and 2.2.4.
+4. If the UI changed, `node store/shots.mjs` and look at the new screenshots.
+5. Upload the zip in the Chrome Web Store developer dashboard.
+6. Paste the descriptions above for both languages; upload `store/icon-128.png` and `store/screenshots/*.png` (English screenshots for English, Chinese for Chinese).
+7. Fill in permission justifications and data usage from the tables above. Privacy policy URL: the `PRIVACY.md` page on GitHub.
+8. Known issues for this release: `docs/KNOWN_ISSUES.md`.
+9. The same zip should also work for Microsoft Edge Add-ons, but it has not been tested in Edge yet.

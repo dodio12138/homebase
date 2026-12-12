@@ -18,7 +18,7 @@
 - **Tabs, templates and custom CSS.** Put several pages of modules in a tabs container. Save any container as a template or export it to a file. Style anything with your own CSS.
 - **English and Chinese.** The interface follows your browser language, or pick one in Edit → Page → Other. Layout presets get you started.
 - **Everything is a module, laid out like a web page.** Containers arrange their children as a row, a column or a grid. Every module has its own position (in flow, sticky, absolute or fixed), size, margin and padding. A layer tree in the editor lets you nest, reorder and hide modules.
-- **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type, plus your recent searches taken from Chrome history. Hiding an entry never deletes your Chrome history.
+- **Search.** Switch engines from the search box (Google, Bing, Baidu, DuckDuckGo, Perplexity or your own URL). Suggestions as you type and your own recent searches. If you allow Homebase to read your history, the drop-down also shows pages you visited and searches you made in Chrome; hiding an entry never deletes your Chrome history.
 - **Bookmark bar.** Your full bookmark bar with folder drop-downs. Folders that don't fit go into a "»" overflow menu.
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
@@ -89,7 +89,7 @@ No build step and no dependencies: plain HTML, CSS and JavaScript.
 
 Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展。
 
-- 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做。
+- 点右下角的铅笔进入编辑：拖动、添加、复制、删除模块，⌘Z / ⇧⌘Z 撤销重做（Windows 和 Linux 上是 Ctrl+Z / Ctrl+Y）。编辑器的「结构」树可以用键盘操作，浅色和深色界面的文字对比度都达到 WCAG AA。
 - 时钟样式：数字、数码管或指针；像 iPhone 那样日期在上，或小时和分钟上下叠放；系统、圆体、衬线、窄体等字体，粗细可调；强调色、渐变或玻璃质感；数字可以滚动或翻页。
 - 右击菜单：每个模块都有自己的右击选项，比如打开或复制链接、修改或删除网站、切换时钟样式、刷新天气和新闻、清除已完成的待办，以及复制一份、隐藏、删除（可撤销）、存为模板、导出。每个模块（或整个容器）都可以改回浏览器菜单；页面背景默认是浏览器菜单，也可以改成主页菜单。按住 Shift 右击始终是浏览器菜单。
 - 文字能否选中：可以按模块设置，也可以整页设置。
@@ -97,7 +97,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 分页、模板和自定义 CSS：分页容器里可以放好几页模块；任何容器都能存成模板或导出成文件；还能写自己的 CSS。
 - 中英双语：界面跟随浏览器语言，也可以在「编辑 › 页面 › 其他」里切换。
 - 所有东西都是模块，布局像网页：容器可以横排、竖排或网格排列子模块；每个模块都能设定位（跟随 / 吸顶 / 绝对 / 固定）、尺寸、外边距和内边距。编辑器里的「结构」树可以嵌套、排序、隐藏模块。
-- 搜索框可以切换搜索引擎，有打字联想和最近搜索（从 Chrome 浏览记录里读取；删除只是隐藏，不会动你的浏览记录）。
+- 搜索框可以切换搜索引擎，有打字联想和你在主页上的最近搜索；允许读取浏览记录后，下拉里还会显示访问过的网页和在 Chrome 里搜过的内容（删除只是隐藏，不会动你的浏览记录）。
 - 完整的书签栏和下拉菜单，放不下的收进「»」。
 - 配色、背景、每个部件的颜色都能改。
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。

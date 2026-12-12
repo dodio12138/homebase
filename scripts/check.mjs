@@ -99,6 +99,36 @@ if (manifest) {
   }
 }
 
+/* ---------- 1b. 商店材料和说明一致（HB-010） ---------- */
+if (manifest && existsSync(join(ROOT, 'store/listing.md'))) {
+  const L = read('store/listing.md'), S = 'store/listing.md';
+  // 商店显示的简介就是扩展自己的 extDesc：listing 里引用的两句要和它逐字一致
+  const quoted = [...(L.split('## Short description')[1] || '').split('\n## ')[0].matchAll(/^> (.+)$/gm)].map(m => m[1].trim());
+  for (const [lang, msgs] of Object.entries(locales)) {
+    const d = msgs.extDesc?.message;
+    if (d && !quoted.includes(d)) fail(S, `简介和 _locales/${lang} 的 extDesc 不一致`);
+  }
+  // 每个权限在商店的「权限理由」里都有说明
+  for (const p of [...(manifest.permissions || []), ...(manifest.optional_permissions || [])]) if (!L.includes('`' + p + '`')) fail(S, `权限理由里没有 ${p}`);
+  if ((manifest.optional_host_permissions || []).length && !L.includes('Optional host permissions')) fail(S, '权限理由里没有可选的主机权限');
+  // 隐私声明中英两版都在
+  const P = existsSync(join(ROOT, 'PRIVACY.md')) ? read('PRIVACY.md') : '';
+  if (!/^# Privacy Policy/m.test(P) || !/^# 隐私政策/m.test(P)) fail('PRIVACY.md', '隐私声明要有英文和中文两版');
+  // 截图：商店要求 1280×800 或 640×400；两种语言都要有
+  const shots = existsSync(join(ROOT, 'store/screenshots')) ? readdirSync(join(ROOT, 'store/screenshots')).filter(f => f.endsWith('.png')) : [];
+  for (const lang of ['en', 'zh']) if (!shots.some(f => f.startsWith(lang + '-'))) fail('store/screenshots', `没有 ${lang} 的截图`);
+  if (shots.length > 5 * 2) fail('store/screenshots', `${shots.length} 张截图，商店每种语言最多 5 张`);
+  for (const f of shots) {
+    const b = readFileSync(join(ROOT, 'store/screenshots', f));
+    const w = b.readUInt32BE(16), h = b.readUInt32BE(20);
+    if (!((w === 1280 && h === 800) || (w === 640 && h === 400))) fail(`store/screenshots/${f}`, `${w}×${h}，商店要求 1280×800 或 640×400`);
+  }
+  // 商店图标：128×128（四周透明边距由 store/shots.mjs 生成，这里只查尺寸）
+  const ic = join(ROOT, 'store/icon-128.png');
+  if (!existsSync(ic)) fail('store/icon-128.png', '没有商店图标');
+  else { const b = readFileSync(ic); if (b.readUInt32BE(16) !== 128 || b.readUInt32BE(20) !== 128) fail('store/icon-128.png', '商店图标要求 128×128'); }
+}
+
 /* ---------- 2. 页面引用的脚本和样式、远程代码 ---------- */
 const extFiles = git('ls-files', '-z', 'extension').split('\0').filter(Boolean).map(f => f.slice('extension/'.length));
 for (const html of extFiles.filter(f => f.endsWith('.html'))) {

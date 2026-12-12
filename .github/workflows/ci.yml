@@ -1,4 +1,4 @@
-# 每次推送和拉取请求都跑：发布检查、单元测试、无头 Chrome 场景测试、打包（HB-015，说明见 docs/RELEASE.md）
+# 每次推送和拉取请求都跑：发布检查、单元测试、无头 Chrome 场景测试、打包、真实安装和升级（HB-015、HB-010，说明见 docs/RELEASE.md）
 name: CI
 
 on:
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 升级测试要从 git 历史里取旧版本
 
       - uses: actions/setup-node@v4
         with:
@@ -43,6 +45,11 @@ jobs:
 
       - name: 打包并检查 zip
         run: bash scripts/package.sh
+
+      - name: 真实安装和升级（在真实 Chrome 里装 zip，从 1.0.0 / 2.1.0 / 2.2.4 原地升级）
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node tests/install.mjs dist/homebase-*.zip
 
       - uses: actions/upload-artifact@v4
         with:
