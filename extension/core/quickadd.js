@@ -83,7 +83,7 @@
     return { layout, spaces: S, changed: 'spaces' };
   }
   const add = (layout, spaces, t, link, now) => apply(layout, spaces, t, (n) => {
-    if (!n.links.some(l => l && normUrl(l.url) === normUrl(link.url))) n.links.push({ title: String(link.title || '').slice(0, 200), url: String(link.url) });
+    if (!n.links.some(l => l && normUrl(l.url) === normUrl(link.url))) n.links.push({ title: String(link.title || '').slice(0, 200), url: String(link.url), added: now || Date.now() }); // added：智能收藏按「最近添加」排序用（HB-030）
   }, now);
   const remove = (layout, spaces, t, url, now) => apply(layout, spaces, t, (n) => { n.links = n.links.filter(l => !l || normUrl(l.url) !== normUrl(url)); }, now);
   const rename = (layout, spaces, t, url, title, now) => apply(layout, spaces, t, (n) => { const l = n.links.find(x => x && normUrl(x.url) === normUrl(url)); if (l && title) l.title = String(title).slice(0, 200); }, now);

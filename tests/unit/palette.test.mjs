@@ -22,6 +22,15 @@ test('score：词的匹配规则', () => {
   assert.ok(P.score('git', 'Git', '') > P.score('git', 'Git 很长很长的标题', ''), '同分时短的在前');
 });
 
+test('homeLinks：快捷方式的标签和描述也能搜（HB-030）', () => {
+  const root = { kids: [{ type: 'shortcuts', source: 'list', links: [{ title: 'Board', url: 'https://board.example.org/', tags: ['工作', 'kanban'], desc: '项目看板' }, { title: 'Plain', url: 'https://plain.example/' }] }] };
+  const L = P.homeLinks(root);
+  assert.equal(L[0].keys, '工作 kanban 项目看板');
+  assert.equal('keys' in L[1], false);
+  assert.deepEqual(P.rank(L, 'kanban', 5).map(x => x.title), ['Board']);
+  assert.deepEqual(P.rank(L, '看板', 5).map(x => x.title), ['Board']);
+});
+
 test('homeLinks：链接模块和来源是「快捷方式」（list）的网站图标，按网址去重，只要 http(s)', () => {
   const root = { id: 'root', type: 'box', kids: [
     { id: 'a', type: 'link', text: 'Mail', url: 'https://mail.example.com/' },

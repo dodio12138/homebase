@@ -267,9 +267,16 @@ const TYPES = {
   },
   shortcuts: {
     name: i18n('网站图标'), desc: i18n('快捷方式、书签或最常访问'),
-    def: { align: 'center', source: 'list', links: DEFAULT_LINKS, folder: '', title: '', sub: false, limit: 0, iconSize: 52, tileW: 96, cols: 0, style: 'card', names: true },
+    def: { align: 'center', source: 'list', links: DEFAULT_LINKS, folder: '', title: '', sub: false, limit: 0, iconSize: 52, tileW: 96, cols: 0, style: 'card', names: true,
+      smartTags: '', smartHosts: '', smartBm: false, smartSort: 'order' },
     fields: [
-      { k: 'source', label: i18n('网站来源'), t: 'seg', opts: [['list', i18n('快捷方式')], ['bookmarks', i18n('书签')], ['top', i18n('最常访问')]] },
+      { k: 'source', label: i18n('网站来源'), t: 'select', opts: [['list', i18n('快捷方式')], ['bookmarks', i18n('书签')], ['top', i18n('最常访问')], ['smart', i18n('智能收藏')]] },
+      // 智能收藏（HB-030）：按标签、域名从主页的快捷方式（和 Chrome 书签）里自动列出，见 core/links.js
+      { k: 'smartTags', label: i18n('标签'), t: 'text', ph: i18n('用逗号隔开，命中任意一个；不填不限'), when: b => b.source === 'smart' },
+      { k: 'smartHosts', label: i18n('网站'), t: 'text', ph: i18n('域名，比如 github.com；不填不限'), when: b => b.source === 'smart' },
+      { k: 'smartBm', label: i18n('也找 Chrome 书签'), t: 'toggle', when: b => b.source === 'smart' },
+      { k: 'smartSort', label: i18n('排序'), t: 'seg', opts: [['order', i18n('原顺序')], ['recent', i18n('最近添加')], ['visits', i18n('最常访问')]], when: b => b.source === 'smart' },
+      { k: '', label: i18n('读取浏览记录'), t: 'perm', perm: 'history', hint: i18n('按访问次数排序需要你允许读取浏览记录；不允许就按原来的顺序。'), when: b => b.source === 'smart' && b.smartSort === 'visits' && !chrome.history },
       { k: 'folder', label: i18n('书签文件夹'), t: 'folder', when: b => b.source === 'bookmarks' },
       { k: 'sub', label: i18n('含子文件夹'), t: 'toggle', when: b => b.source === 'bookmarks' },
       { k: '', label: i18n('读取最常访问'), t: 'perm', perm: 'topSites', when: b => b.source === 'top' && !chrome.topSites },
@@ -1417,13 +1424,25 @@ async function linkSource(b) {
       },
     };
   }
-  // 默认：主页自己的快捷方式列表
+  if (b.source === 'smart') {
+    // 智能收藏（HB-030）：只读，网站来自主页上「快捷方式」来源的网站图标（和 Chrome 书签），按规则筛选排序
+    const sp = HBLinks.spec(b);
+    const local = HBLinks.collectLocal(root);
+    const bms = sp.bm ? HBLinks.flattenBookmarks(await BM.getTree().catch(() => [])) : [];
+    let visits = null;
+    if (sp.sort === 'visits' && chrome.history) visits = HBLinks.visitMap(await chrome.history.search({ text: '', startTime: Date.now() - 90 * 864e5, maxResults: 5000 }).catch(() => []));
+    const list = HBLinks.smart(sp, local, bms, { visits });
+    return { links: list.map((l, i) => ({ id: 'S' + i, title: l.title, url: l.url, meta: l, from: l.from })), readOnly: true, smart: true,
+      note: i18n('没有符合规则的网站。给快捷方式加上标签，或者在编辑面板里改规则。') };
+  }
+  // 默认：主页自己的快捷方式列表。每一项除了 title、url，还可以有标签、描述、颜色、图标和加入时间（HB-030，见 HBSchema.cleanLinkMeta）
   b.links = b.links || [];
   const done = () => { save(); renderSoon(); };
+  const withMeta = (l, extra) => { const o = { ...l, ...extra }; for (const k of HBSchema.LINK_META) if (o[k] === undefined || o[k] === '' || (Array.isArray(o[k]) && !o[k].length)) delete o[k]; return HBSchema.cleanLinkMeta(o); };
   return {
-    links: b.links.map((l, i) => ({ id: 'L' + i, title: l.title, url: l.url })), canSort: true,
-    add: (t, u) => { b.links.push({ title: t, url: u }); done(); },
-    update: (id, t, u) => { b.links[+id.slice(1)] = { title: t, url: u }; done(); },
+    links: b.links.map((l, i) => ({ id: 'L' + i, title: l.title, url: l.url, meta: l })), canSort: true, meta: true,
+    add: (t, u, extra = {}) => { b.links.push(withMeta({ title: t, url: u, added: Date.now() }, extra)); done(); },
+    update: (id, t, u, extra = {}) => { const i = +id.slice(1); b.links[i] = withMeta({ ...b.links[i], title: t, url: u }, extra); done(); },
     remove: (id) => { b.links.splice(+id.slice(1), 1); done(); },
     reorder: (order) => { const old = b.links.slice(); b.links = order.map(id => old[+id.slice(1)]); done(); },
   };
@@ -1448,14 +1467,24 @@ R.shortcuts = async (b) => {
   } });
   const iconCss = { width: b.iconSize + 'px', height: b.iconSize + 'px', fontSize: Math.round(b.iconSize * 0.38) + 'px' };
   const canSort = editable && src.canSort;
+  // 来源是 Chrome 书签的网站：编辑时标出来，删除说清楚删的是 Chrome 书签（HB-030）；智能收藏里的书签一直标着
+  const isBmSrc = b.source === 'bookmarks';
+  if (editing && src.smart) box.append(el('p', { className: 'sc-hint' }, i18n('智能收藏按规则自动列出，不能在这里加减网站；改原来的快捷方式或书签。')));
   for (const l of links) {
-    const img = smartIcon(l.url, 64, () => el('span', { className: 'tl', textContent: shortName(l.title, l.url).slice(0, 1).toUpperCase() }));
-    const name = b.names ? el('span', { className: 'name', textContent: shortName(l.title, l.url), title: l.title,
-      onclick: (e) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); openTileModal(i18n('修改网站'), l.title, l.url, (t, u) => src.update(l.id, t, u)); } }) : null;
-    const del = editable ? el('button', { className: 'del', textContent: '×', title: i18n('删除'), onclick: async (e) => { e.preventDefault(); e.stopPropagation(); await src.remove(l.id); } }) : null;
-    const a = el('a', { className: 'tile', href: l.url, title: l.title, draggable: canSort,
+    const m = l.meta || {};
+    const fromBm = isBmSrc || l.from === 'bookmark';
+    const letter = () => el('span', { className: 'tl', textContent: shortName(l.title, l.url).slice(0, 1).toUpperCase() });
+    const img = m.icon ? (m.icon.startsWith('data:') ? el('img', { alt: '', className: 'fv ok own', src: m.icon }) : el('span', { className: 'tl own', textContent: m.icon })) : smartIcon(l.url, 64, letter);
+    const tip = [l.title, m.desc, m.tags?.length ? '#' + m.tags.join(' #') : '', fromBm ? i18n('（Chrome 书签）') : ''].filter(Boolean).join('\n');
+    const name = b.names ? el('span', { className: 'name', textContent: shortName(l.title, l.url), title: tip,
+      onclick: (e) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); openTileModal(i18n('修改网站'), l.title, l.url, (t, u, x) => src.update(l.id, t, u, x), src.meta ? m : null); } }) : null;
+    const del = editable ? el('button', { className: 'del', textContent: '×', title: isBmSrc ? i18n('从 Chrome 书签里删除') : i18n('删除'), ariaLabel: (isBmSrc ? i18n('从 Chrome 书签里删除') : i18n('删除')) + ' ' + l.title, onclick: async (e) => { e.preventDefault(); e.stopPropagation(); await src.remove(l.id); } }) : null;
+    const badge = fromBm && (editing || l.from === 'bookmark') ? el('span', { className: 'src-bm', title: i18n('Chrome 书签'), ariaHidden: 'true' }) : null;
+    const ink = m.color ? HBLinks.inkOn(m.color) : '';
+    const icon = el('div', { className: 'icon ' + b.style + (m.color ? ' tinted' : ''), style: m.color ? { ...iconCss, background: m.color, color: ink } : iconCss }, img, badge);
+    const a = el('a', { className: 'tile' + (fromBm ? ' from-bm' : '') + (editable ? '' : ' ro'), href: l.url, title: tip, draggable: canSort,
       onclick: (e) => { if (editing) e.preventDefault(); } },
-      el('div', { className: 'icon ' + b.style, style: iconCss }, img), name, del);
+      icon, name, del);
     a.dataset.id = l.id; a._src = src; a._l = l;
     if (canSort) {
       a.addEventListener('dragstart', (e) => { e.stopPropagation(); drag = { kind: 'tile', grid }; a.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
@@ -1468,7 +1497,7 @@ R.shortcuts = async (b) => {
     grid.append(a);
   }
   if (editable) {
-    grid.append(el('a', { className: 'tile add', href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openTileModal(i18n('添加网站'), '', '', (t, u) => src.add(t, u)); } },
+    grid.append(el('a', { className: 'tile add', href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openTileModal(i18n('添加网站'), '', '', (t, u, x) => src.add(t, u, x), src.meta ? {} : null); } },
       el('div', { className: 'icon', style: iconCss }, '+'), b.names ? el('span', { className: 'name', textContent: i18n('添加') }) : null));
   }
   grid.addEventListener('dragover', (e) => {
@@ -2637,19 +2666,63 @@ function addNode(type, node) {
 
 /* ================= 网站添加 / 修改弹窗 ================= */
 let tileSave = null;
-function openTileModal(title, name, url, onSave) {
-  tileSave = onSave;
+/* meta：快捷方式的附加信息（标签、描述、图标、颜色，HB-030）；null 表示这个来源不支持（书签），不显示这几项 */
+let tileMeta = null, tileIcon = '', tileColor = '';
+function openTileModal(title, name, url, onSave, meta = null) {
+  tileSave = onSave; tileMeta = meta;
   $('#modalTitle').textContent = title;
   $('#fName').value = name; $('#fUrl').value = url;
+  $('#fMore').hidden = !meta;
+  if (meta) {
+    $('#fTags').value = (meta.tags || []).join(', ');
+    $('#fDesc').value = meta.desc || '';
+    tileIcon = meta.icon || ''; tileColor = meta.color || '';
+    $('#fIcon').value = tileIcon.startsWith('data:') ? '' : tileIcon;
+    if (tileColor) $('#fColor').value = tileColor;
+    paintIconPrev();
+  }
   showAnim($('#modal')); $('#fName').focus();
 }
+function paintIconPrev() {
+  const p = $('#fPrev'); p.textContent = '';
+  p.style.background = tileColor || ''; p.style.color = tileColor ? HBLinks.inkOn(tileColor) : '';
+  if (tileIcon.startsWith('data:')) p.append(el('img', { alt: '', src: tileIcon }));
+  else p.textContent = tileIcon || shortName($('#fName').value, $('#fUrl').value || 'https://x').slice(0, 1).toUpperCase();
+  p.classList.toggle('empty', !tileIcon && !tileColor);
+}
+$('#fIcon').oninput = () => { tileIcon = $('#fIcon').value.trim(); paintIconPrev(); };
+$('#fName').addEventListener('input', () => { if (tileMeta) paintIconPrev(); });
+$('#fColor').oninput = () => { tileColor = $('#fColor').value; paintIconPrev(); };
+$('#fClear').onclick = () => { tileIcon = ''; tileColor = ''; $('#fIcon').value = ''; paintIconPrev(); };
+/* 上传的图标：缩成 64 / 48 / 32 px，选第一个不超过 6000 字符的（同步的空间有限）；都太大就不收 */
+$('#fUp').onclick = () => {
+  const inp = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif' });
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      let out = '';
+      for (const size of [64, 48, 32]) {
+        const c = document.createElement('canvas'); c.width = c.height = size;
+        const s = Math.min(bmp.width, bmp.height), g2 = c.getContext('2d');
+        g2.drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, size, size);
+        for (const type of ['image/webp', 'image/png']) { const d = c.toDataURL(type, 0.85); if (d.startsWith('data:' + type) && d.length <= 6000) { out = d; break; } }
+        if (out) break;
+      }
+      if (!out || !HBSchema.cleanIcon(out)) { toast(i18n('这张图太复杂，压缩后还是太大，换一张简单些的')); return; }
+      tileIcon = out; $('#fIcon').value = ''; paintIconPrev();
+    } catch (_) { toast(i18n('读不了这张图片')); }
+  };
+  inp.click();
+};
 $('#cancel').onclick = () => { closeModal(); };
 $('#modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
 $('#tileForm').onsubmit = async (e) => {
   e.preventDefault();
   let url = $('#fUrl').value.trim(); const title = $('#fName').value.trim();
   if (!/^[a-z]+:\/\//i.test(url)) url = 'https://' + url;
-  await tileSave(title, url);
+  const extra = tileMeta ? { tags: HBLinks.parseTags($('#fTags').value), desc: $('#fDesc').value.trim(), icon: tileIcon, color: tileColor } : undefined;
+  await tileSave(title, url, extra);
   closeModal();
 };
 
@@ -3214,7 +3287,7 @@ function unfoldTo(id) {
 }
 function treeEl(n, par, depth = 0, inh = {}) {
   const T = TYPES[n.type];
-  const extra = n.type === 'shortcuts' ? ({ list: i18n('快捷方式'), top: i18n('最常访问') }[n.source] || n.folder || i18n('书签栏')) : n.type === 'text' ? (n.text || '').slice(0, 10)
+  const extra = n.type === 'shortcuts' ? ({ list: i18n('快捷方式'), top: i18n('最常访问'), smart: i18n('智能收藏') }[n.source] || n.folder || i18n('书签栏')) : n.type === 'text' ? (n.text || '').slice(0, 10)
     : n.type === 'tabs' ? i18nf('{0} 页', n.kids.length) : n.kids ? (n.lay.disp === 'grid' ? i18nf("网格 {0} 列", n.lay.cols) : n.lay.dir === 'row' ? i18n('横排') : i18n('竖排')) : '';
   const isRoot = n.id === 'root', nm = nodeName(n);
   const own = HBTree.isLocked(n), lockIn = !own && inh.lock, hideIn = !n.lay.hide && inh.hide;
@@ -3423,7 +3496,7 @@ function renderSideBody() {
       if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
       if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { if (lockStop('into', n.id)) return; const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
-      if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。') }));
+      if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('这里的网站就是 Chrome 书签：在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，都会改动这个书签文件夹里真正的书签。') : n.source === 'smart' ? i18n('「智能收藏」按标签和网站自动列出主页上的快捷方式（也可以包括 Chrome 书签，书签上有小标记）。标签在快捷方式的「修改网站」里加。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名（还能加标签、描述、图标和颜色）、点「+」添加。') }));
       const lay = splitTier(layFields(n, par), s => ADV_LAY.has(s.k));
       const layOut = (list) => list.map(s => s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
       put(layOut(lay.basic));

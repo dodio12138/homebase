@@ -74,7 +74,7 @@ test('add / remove / rename：当前空间改 layout，其他空间改 spaces.da
   const r2 = Q.add(layout, spaces, t[2], { title: 'Docs', url: 'https://docs.example.com/' }, 6000);
   assert.equal(r2.changed, 'spaces');
   assert.equal(r2.layout, layout);
-  assert.deepEqual(r2.spaces.data.w1.root.kids[0].kids[1].links, [{ title: 'Docs', url: 'https://docs.example.com/' }]);
+  assert.deepEqual(r2.spaces.data.w1.root.kids[0].kids[1].links, [{ title: 'Docs', url: 'https://docs.example.com/', added: 6000 }], '记下加入时间（HB-030）');
   assert.equal(r2.spaces.data.w1.savedAt, 6000);
   assert.equal(JSON.stringify({ layout, spaces }), before, '输入的数据不能被改');
   // 已经有了不重复加
@@ -96,5 +96,5 @@ test('add：目标不在了返回 null；links 不是数组时补上', () => {
   assert.equal(Q.add(layout, spaces, { space: 'nope', node: 'w-a' }, { title: 'x', url: 'https://x/' }), null);
   assert.equal(Q.add(layout, spaces, { space: 'default', node: 'bm' }, { title: 'x', url: 'https://x/' }), null, '来源是书签的模块不能加');
   const lay = { root: { kids: [{ id: 'k', type: 'shortcuts' }] } };
-  assert.deepEqual(Q.add(lay, null, { space: 'default', node: 'k' }, { title: 'x', url: 'https://x.example/' }).layout.root.kids[0].links, [{ title: 'x', url: 'https://x.example/' }]);
+  assert.deepEqual(Q.add(lay, null, { space: 'default', node: 'k' }, { title: 'x', url: 'https://x.example/' }, 42).layout.root.kids[0].links, [{ title: 'x', url: 'https://x.example/', added: 42 }]);
 });

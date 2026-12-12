@@ -67,6 +67,46 @@
     const s = u.replace(/[\u0000- \u007f]/g, '').toLowerCase();
     return !/^(javascript|vbscript|data):/.test(s);
   }
+  /* ---------- 快捷方式的附加信息（HB-030） ----------
+   * tags：字符串数组（每个最多 24 字，最多 12 个，不分大小写去重）；desc：最多 300 字；color：#rrggbb；
+   * icon：几个字（emoji 或字母，最多 8 字）或者 data:image/(png|jpeg|webp|gif);base64,…（最多 16000 字符，本机上传、缩小过的图）。
+   *   不接受网址：远程图片会在每次打开时请求别人的服务器（泄露浏览行为）；也不接受 svg。
+   * added：加进来的时间（毫秒）。读不懂的值去掉，通过 onFix 报告（'lossy'）；返回新对象，原来的不动。 */
+  const LINK_META = ['tags', 'desc', 'color', 'icon', 'added'];
+  const MAX_TAGS = 12, MAX_TAG = 24, MAX_DESC = 300, MAX_ICON_TEXT = 8, MAX_ICON_DATA = 16000;
+  const ICON_DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+  function cleanTags(v) {
+    if (!Array.isArray(v)) return null;
+    const out = [], seen = new Set();
+    for (const x of v) {
+      if (typeof x !== 'string') continue;
+      const t = x.replace(/\s+/g, ' ').trim().slice(0, MAX_TAG);
+      if (!t || seen.has(t.toLowerCase())) continue;
+      seen.add(t.toLowerCase()); out.push(t);
+      if (out.length >= MAX_TAGS) break;
+    }
+    return out;
+  }
+  function cleanIcon(v) {
+    if (typeof v !== 'string') return null;
+    const s = v.trim();
+    if (s.startsWith('data:')) return s.length <= MAX_ICON_DATA && ICON_DATA.test(s) ? s : null;
+    if (!s || /[<>]/.test(s)) return null; // 文字图标按文字显示（textContent）；网址太长，过不了下面的字数
+    return [...s].length <= MAX_ICON_TEXT ? s : null;
+  }
+  function cleanLinkMeta(l, onFix = noop, where = '') {
+    if (!isObj(l)) return l;
+    let out = null;
+    const drop = (k, why) => { out = out || { ...l }; delete out[k]; onFix(`${where}${k}: ${why} ${short(l[k])}`, 'lossy'); };
+    const put = (k, v) => { out = out || { ...l }; out[k] = v; };
+    if ('tags' in l) { const t = cleanTags(l.tags); if (!t) drop('tags', '不是列表'); else if (!t.length) { out = out || { ...l }; delete out.tags; } else if (JSON.stringify(t) !== JSON.stringify(l.tags)) put('tags', t); }
+    if ('desc' in l) { if (typeof l.desc !== 'string') drop('desc', '不是文字'); else if (!l.desc.trim()) { out = out || { ...l }; delete out.desc; } else if (l.desc.length > MAX_DESC) put('desc', l.desc.slice(0, MAX_DESC)); }
+    if ('color' in l && !(typeof l.color === 'string' && /^#[0-9a-f]{6}$/i.test(l.color))) drop('color', '不是颜色');
+    if ('icon' in l) { const c = cleanIcon(l.icon); if (c == null) drop('icon', '不能用的图标'); else if (c !== l.icon) put('icon', c); }
+    if ('added' in l && !(typeof l.added === 'number' && Number.isFinite(l.added) && l.added > 0)) drop('added', '不是时间');
+    return out || l;
+  }
+
   /* 各模块里存的 URL：{ 类型: 字段 }，以及 shortcuts.links 里每一项的 url */
   const URL_FIELDS = { link: ['url'], avatar: ['href', 'avatarUrl'] };
   function fixUrls(n, onFix = noop, where = '') {
@@ -83,6 +123,7 @@
       });
       if (n.links.length !== before) onFix(`${where}links: 去掉 ${before - n.links.length} 个无效项`, 'lossy');
       n.links.forEach((l, i) => { if (!isSafeUrl(l.url)) { onFix(`${where}links[${i}].url: 不安全的地址已清空 ${short(l.url)}`, 'lossy'); l.url = ''; } });
+      n.links = n.links.map((l, i) => cleanLinkMeta(l, onFix, `${where}links[${i}].`));
     }
     return n;
   }
@@ -123,7 +164,7 @@
     return o;
   }
 
-  const HBSchema = { MAX_DEPTH, depthOf, checkDepth, coerceFields, isSafeUrl, URL_FIELDS, fixUrls, fixIds, migrateTheme, OLD_THEME, NEW_THEME };
+  const HBSchema = { MAX_DEPTH, depthOf, checkDepth, coerceFields, isSafeUrl, URL_FIELDS, fixUrls, LINK_META, MAX_TAGS, MAX_ICON_DATA, cleanTags, cleanIcon, cleanLinkMeta, fixIds, migrateTheme, OLD_THEME, NEW_THEME };
   g.HBSchema = HBSchema;
   if (typeof module === 'object' && module.exports) module.exports = HBSchema;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

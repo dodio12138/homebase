@@ -51,15 +51,16 @@
    * 返回 [{ title, url }]，按网址去重、只要 http(s) 地址 */
   function homeLinks(root) {
     const out = [], seen = new Set();
-    const add = (title, url) => {
+    // keys：快捷方式的标签和描述（HB-030），搜它们也能找到
+    const add = (title, url, keys) => {
       if (!isWebUrl(url)) return;
       const k = bareUrl(url); if (seen.has(k)) return;
-      seen.add(k); out.push({ title: String(title || '').trim(), url: String(url), rk: 'u:' + k });
+      seen.add(k); out.push({ title: String(title || '').trim(), url: String(url), rk: 'u:' + k, ...(keys ? { keys } : {}) });
     };
     (function walk(n) {
       if (!n || typeof n !== 'object') return;
       if (n.type === 'link') add(n.text, n.url);
-      if (n.type === 'shortcuts' && (!n.source || n.source === 'list') && Array.isArray(n.links)) n.links.forEach(l => l && add(l.title, l.url));
+      if (n.type === 'shortcuts' && (!n.source || n.source === 'list') && Array.isArray(n.links)) n.links.forEach(l => l && add(l.title, l.url, [...(Array.isArray(l.tags) ? l.tags : []), typeof l.desc === 'string' ? l.desc : ''].join(' ').trim()));
       (Array.isArray(n.kids) ? n.kids : []).forEach(walk);
     })(root);
     return out;

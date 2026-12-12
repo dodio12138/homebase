@@ -882,3 +882,23 @@ button.sp-go:hover{background:var(--ui-soft)}
 #spaceBox h6{margin:10px 0 4px;font-size:12px;font-weight:500;color:var(--ui-muted)}
 .sp-go small.warn{color:#b3261e}
 html[data-mode=dark] .sp-go small.warn{color:#ff9e97}
+
+/* 快捷方式的图标、颜色和来源标记（HB-030） */
+.icon.tinted{box-shadow:var(--shadow)}
+.icon.tinted .tl,.icon .tl.own{color:inherit;opacity:1}
+.icon .tl.own{font-size:1.15em;line-height:1}
+.icon img.own{width:62%;height:62%;border-radius:18%;object-fit:cover}
+.tile .icon:has(.src-bm){position:relative}
+.tile .src-bm{position:absolute;top:-4px;right:-4px;width:14px;height:14px;border-radius:50%;background:var(--ui-bg);box-shadow:0 1px 3px rgba(0,0,0,.25);pointer-events:none}
+.tile .src-bm::after{content:"";position:absolute;inset:3px 4px 2px;background:var(--ui-accent-strong,#1a73e8);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}
+.sc-hint{margin:0 0 6px;font:12px/1.5 var(--ui-font);color:var(--muted);text-align:center}
+.overlay .card .flabel{font-size:12px;color:var(--ui-muted);margin:0 0 6px}
+.overlay .card .ficon{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.overlay .card .ficon input#fIcon{margin:0;flex:1;min-width:44px;width:auto}
+.overlay .card .ficon input[type=color]{margin:0;width:34px;height:34px;padding:2px;flex:none;cursor:pointer}
+.overlay .card .ficon button{height:34px;border:0;background:var(--ui-soft);border-radius:8px;padding:0 10px;cursor:pointer;font:inherit;font-size:12.5px;color:var(--ui-fg);white-space:nowrap}
+.overlay .card .ficon button:hover{background:var(--ui-hover)}
+.fprev{width:34px;height:34px;flex:none;border-radius:9px;display:grid;place-items:center;font-weight:600;background:var(--ui-soft);color:var(--ui-fg);overflow:hidden}
+.fprev.empty{color:var(--ui-muted)}
+.fprev img{width:70%;height:70%;object-fit:cover;border-radius:18%}
+body.editing .tile.ro .name{outline:0;cursor:inherit;padding:0}

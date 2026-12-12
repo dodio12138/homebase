@@ -31,9 +31,21 @@
     <h3 id="modalTitle">添加网站</h3>
     <label>名称<input id="fName" required></label>
     <label>网址<input id="fUrl" required placeholder="https://"></label>
+    <div id="fMore" hidden>
+      <label>标签<input id="fTags" placeholder="用逗号隔开，比如：工作, 开发"></label>
+      <label>描述<input id="fDesc" maxlength="300"></label>
+      <div class="flabel">图标和颜色</div>
+      <div class="ficon">
+        <span id="fPrev" class="fprev" aria-hidden="true"></span>
+        <input id="fIcon" maxlength="8" placeholder="字或 emoji" aria-label="图标文字">
+        <button type="button" id="fUp">上传图片</button>
+        <input type="color" id="fColor" value="#4f7cff" aria-label="图标颜色">
+        <button type="button" id="fClear">清除</button>
+      </div>
+    </div>
     <div class="row"><button type="button" id="cancel">取消</button><button type="submit" class="primary">保存</button></div>
   </form>
 </div>
 <input type="file" id="filePick" hidden>
-<script src="i18n-en.js"></script><script src="i18n.js"></script><script src="core/tree.js"></script><script src="core/schema.js"></script><script src="core/sync.js"></script><script src="core/net.js"></script><script src="core/backup.js"></script><script src="core/theme.js"></script><script src="core/spaces.js"></script><script src="core/palette.js"></script><script src="app.js"></script>
+<script src="i18n-en.js"></script><script src="i18n.js"></script><script src="core/tree.js"></script><script src="core/schema.js"></script><script src="core/links.js"></script><script src="core/sync.js"></script><script src="core/net.js"></script><script src="core/backup.js"></script><script src="core/theme.js"></script><script src="core/spaces.js"></script><script src="core/palette.js"></script><script src="app.js"></script>
 </body></html>

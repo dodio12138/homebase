@@ -2645,6 +2645,120 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'link-meta',
+    desc: '快捷方式的标签、描述、图标、颜色和智能收藏（HB-030）：在「修改网站」里加，存下来、刷新还在，图标和颜色显示出来；新加的记下时间；书签来源的模块不显示这几项、× 说清楚删的是 Chrome 书签、编辑时有书签标记；智能收藏按标签、网站、书签文件夹筛选，三种排序；命令面板能搜标签；上传图片缩成小图',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const ev = (js) => a.eval(`(async () => { ${js} })()`);
+      const mod = `(() => { let f; walk(root, n => { if (n.type === 'shortcuts' && !f) f = n; }); return f; })()`;
+      try {
+        await a.front();
+        await ev(`const f = ${mod}; f.source = 'list'; f.names = true; f.links = [{ title: 'GH', url: 'https://github.com/' }, { title: 'Mail', url: 'https://mail.example.com/' }]; save(); flushSave(); setEditing(true); await new Promise(r => setTimeout(r, 400));`);
+        // ① 点名字打开「修改网站」，有标签、描述、图标和颜色
+        const m1 = await ev(`const t = [...document.querySelectorAll('.tile[data-id] .name')].find(x => x.textContent === 'GH'); t.click(); await new Promise(r => setTimeout(r, 300));
+          return { open: !document.querySelector('#modal').hidden, more: !document.querySelector('#fMore').hidden, unnamed: __hbA11y.unnamed().filter(x => /#modal|fIcon|fColor|fUp|fTags|fDesc/.test(x)) }`);
+        want(m1.open && m1.more, '快捷方式的「修改网站」应该有标签、描述、图标和颜色：' + JSON.stringify(m1));
+        want(!m1.unnamed.length, '对话框里有没有名字的控件：' + JSON.stringify(m1.unnamed));
+        await ev(`const q = (s) => document.querySelector(s);
+          q('#fTags').value = '工作, dev, DEV'; q('#fDesc').value = '写代码的地方';
+          q('#fIcon').value = '🐙'; q('#fIcon').dispatchEvent(new Event('input'));
+          q('#fColor').value = '#202020'; q('#fColor').dispatchEvent(new Event('input'));
+          q('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 500));`);
+        let L = await ev(`return ${mod}.links`);
+        want(JSON.stringify(L[0]) === JSON.stringify({ title: 'GH', url: 'https://github.com/', tags: ['工作', 'dev'], desc: '写代码的地方', icon: '🐙', color: '#202020' }), '存下来的不对：' + JSON.stringify(L[0]));
+        want(L[1].title === 'Mail' && !('tags' in L[1]), '别的网站不该变：' + JSON.stringify(L[1]));
+        // ② 显示：自己的图标字、颜色、提示里有描述和标签；颜色上的字够清楚
+        const t1 = await ev(`const a = document.querySelector('.tile[href="https://github.com/"]'); const i = a.querySelector('.icon');
+          return { bg: getComputedStyle(i).backgroundColor, tl: i.querySelector('.tl.own')?.textContent, tip: a.title, low: __hbA11y.lowContrast(i) }`);
+        want(t1.bg === 'rgb(32, 32, 32)' && t1.tl === '🐙', '图标和颜色没显示出来：' + JSON.stringify(t1));
+        want(/写代码的地方/.test(t1.tip) && /#工作 #dev/.test(t1.tip), '提示里应该有描述和标签：' + t1.tip);
+        // ③ 「清除」去掉图标和颜色；新加的网站记下时间
+        await ev(`[...document.querySelectorAll('.tile[data-id] .name')].find(x => x.textContent === 'GH').click(); await new Promise(r => setTimeout(r, 200));
+          document.querySelector('#fClear').click(); document.querySelector('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 300));
+          document.querySelector('.tile.add').click(); await new Promise(r => setTimeout(r, 200));
+          const q = (s) => document.querySelector(s); q('#fName').value = 'New'; q('#fUrl').value = 'new.example.com'; q('#fTags').value = 'dev';
+          q('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 400));`);
+        L = await ev(`return ${mod}.links`);
+        want(!('icon' in L[0]) && !('color' in L[0]) && L[0].tags?.length === 2, '「清除」应该只去掉图标和颜色：' + JSON.stringify(L[0]));
+        want(L[2]?.url === 'https://new.example.com' && typeof L[2].added === 'number' && L[2].tags?.[0] === 'dev', '新加的网站应该记下时间和标签：' + JSON.stringify(L[2]));
+        // 再改一次名字：加入时间、标签不能丢
+        await ev(`[...document.querySelectorAll('.tile[data-id] .name')].find(x => x.textContent === 'New').click(); await new Promise(r => setTimeout(r, 200));
+          document.querySelector('#fName').value = 'New2'; document.querySelector('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 300));
+          document.querySelector('#fName'); const f = ${mod}; f.links[2].title = 'New'; save(); render(); await new Promise(r => setTimeout(r, 300));`);
+        const L2 = await ev(`return ${mod}.links[2]`);
+        want(L2.added === L[2].added && L2.tags?.[0] === 'dev', '改名后加入时间和标签应该还在：' + JSON.stringify(L2));
+        // ④ 刷新后还在
+        await ev(`setEditing(false); flushSave(); await new Promise(r => setTimeout(r, 300)); location.reload();`).catch(() => {});
+        await sleep2(1500); await a.eval(`__hbWaitReady(15000)`);
+        L = await ev(`return ${mod}.links`);
+        want(L[0]?.desc === '写代码的地方' && L[2]?.tags?.[0] === 'dev', '刷新后标签、描述应该还在：' + JSON.stringify(L));
+
+        // ⑤ 命令面板能搜标签
+        const pal = await ev(`openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = 'dev'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 400));
+          const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); closePalette(); return rows`);
+        want(pal.some(r => r.includes('github.com')) && pal.some(r => r.includes('new.example.com')), '命令面板搜标签 dev 应该找到 GH 和 New：' + JSON.stringify(pal));
+
+        // ⑥ 智能收藏：另加一个模块，按标签、网站、书签文件夹筛选，三种排序；书签有标记
+        await ev(`const f = ${mod}; const sm = { ...JSON.parse(JSON.stringify(f)), id: 'smart1', source: 'smart', links: [], smartTags: 'dev', smartHosts: '', smartBm: false, smartSort: 'order', limit: 0, names: true };
+          const par = (function find(n) { if ((n.kids || []).includes(f)) return n; for (const k of n.kids || []) { const r = find(k); if (r) return r; } })(root);
+          par.kids.splice(par.kids.indexOf(f) + 1, 0, sm); save(); flushSave(); render(); await new Promise(r => setTimeout(r, 500));`);
+        const smart = (js) => ev(`const sm = (() => { let s; walk(root, n => { if (n.id === 'smart1') s = n; }); return s; })(); ${js}; save(); render(); await new Promise(r => setTimeout(r, 600));
+          const box = document.querySelector('[data-id="smart1"]') || document.querySelector('#n-smart1') || [...document.querySelectorAll('.blk, .node, [data-node]')].find(x => x.dataset.node === 'smart1' || x.dataset.id === 'smart1');
+          const tiles = [...(box || document).querySelectorAll('.tile')].filter(t => !t.closest('[data-id]') || true);
+          return { found: !!box, tiles: tiles.map(t => t.querySelector('.name')?.textContent + (t.querySelector('.src-bm') ? '*' : '')), empty: box?.querySelector('.empty')?.textContent || '' }`);
+        let r = await smart(``);
+        want(r.found, '找不到智能收藏模块（测试的问题）');
+        want(JSON.stringify(r.tiles) === JSON.stringify(['GH', 'New']), '按标签 dev：' + JSON.stringify(r));
+        r = await smart(`sm.smartTags = '工作'; sm.smartBm = true`);
+        want(r.tiles[0] === 'GH' && r.tiles.includes('Docs*') && r.tiles.includes('Board*') && r.tiles.every(t => t === 'GH' || t.endsWith('*')), '标签「工作」+ 书签（文件夹名当标签），书签要有标记：' + JSON.stringify(r.tiles));
+        r = await smart(`sm.smartTags = ''; sm.smartHosts = 'example.org'; sm.smartBm = true`);
+        want(r.tiles.length && r.tiles.every(t => /Docs|Board|Wiki/.test(t)), '按网站 example.org：' + JSON.stringify(r.tiles));
+        r = await smart(`sm.smartHosts = ''; sm.smartBm = false; sm.smartSort = 'recent'`);
+        want(r.tiles[0] === 'New', '最近添加的在前：' + JSON.stringify(r.tiles));
+        r = await smart(`sm.smartSort = 'visits'; chrome.history = { search: async () => [{ url: 'https://mail.example.com/', visitCount: 9 }, { url: 'https://new.example.com', visitCount: 3 }] }`);
+        want(JSON.stringify(r.tiles.slice(0, 2)) === JSON.stringify(['Mail', 'New']), '访问多的在前：' + JSON.stringify(r.tiles));
+        r = await smart(`sm.smartSort = 'order'; sm.smartTags = '没有这个标签'`);
+        want(!r.tiles.length && /没有符合规则的网站/.test(r.empty), '没有符合的应该说明：' + JSON.stringify(r));
+        // 编辑时智能收藏不能加减（没有 + 和 ×），有说明
+        const se = await ev(`setEditing(true); await new Promise(r => setTimeout(r, 500)); const box = document.querySelector('[data-id="smart1"]');
+          const sm = (() => { let s; walk(root, n => { if (n.id === 'smart1') s = n; }); return s; })(); sm.smartTags = 'dev'; render(); await new Promise(r => setTimeout(r, 500));
+          const b2 = document.querySelector('[data-id="smart1"]'); return { add: !!b2?.querySelector('.tile.add'), del: !!b2?.querySelector('.del'), hint: b2?.querySelector('.sc-hint')?.textContent || '' }`);
+        want(!se.add && !se.del && /按规则自动列出/.test(se.hint), '编辑时智能收藏不该能加减，应有说明：' + JSON.stringify(se));
+
+        // ⑦ 来源改成书签：对话框没有附加信息；× 说清楚删的是 Chrome 书签；编辑时有书签标记，不编辑时没有
+        const bm = await ev(`const f = ${mod}; f.source = 'bookmarks'; f.folder = ''; save(); render(); await new Promise(r => setTimeout(r, 600));
+          const box = document.querySelector('[data-id="' + f.id + '"]'); const t = box.querySelector('.tile[data-id]');
+          const out = { del: t.querySelector('.del')?.title, badge: !!t.querySelector('.src-bm') };
+          t.querySelector('.name').click(); await new Promise(r => setTimeout(r, 200)); out.more = !document.querySelector('#fMore').hidden; closeModal();
+          setEditing(false); await new Promise(r => setTimeout(r, 500)); out.badgeView = !!document.querySelector('[data-id="' + f.id + '"] .src-bm'); return out`);
+        want(bm.del === '从 Chrome 书签里删除' && bm.badge && !bm.more && !bm.badgeView, '书签来源的模块：' + JSON.stringify(bm));
+
+        // ⑧ 上传图片：缩成不超过 6000 字符的小图
+        const up = await ev(`const f = ${mod}; f.source = 'list'; save(); setEditing(true); render(); await new Promise(r => setTimeout(r, 500));
+          [...document.querySelectorAll('.tile[data-id] .name')].find(x => x.textContent === 'Mail').click(); await new Promise(r => setTimeout(r, 200));
+          let cap; const orig = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { if (this.type === 'file') cap = this; else orig.call(this); };
+          document.querySelector('#fUp').click(); HTMLInputElement.prototype.click = orig;
+          const c = document.createElement('canvas'); c.width = c.height = 400; const g = c.getContext('2d'); const im = g.createImageData(400, 400); let x = 7; for (let i = 0; i < im.data.length; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; im.data[i] = i % 4 === 3 ? 255 : x & 255; } g.putImageData(im, 0, 0); // 杂点图：大尺寸压缩后超过 6000 字符，要缩小才行
+          const blob = await new Promise(r => c.toBlob(r, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([blob], 'i.png', { type: 'image/png' }));
+          // 64 px 压出来太大（假装 7000 字符）：应该退到 48 px
+          const enc = HTMLCanvasElement.prototype.toDataURL; let sizes = [];
+          HTMLCanvasElement.prototype.toDataURL = function (t, q) { sizes.push(this.width); return this.width === 64 ? 'data:' + t + ';base64,' + 'A'.repeat(7000) : enc.call(this, t, q); };
+          cap.files = dt.files; cap.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 800));
+          HTMLCanvasElement.prototype.toDataURL = enc;
+          const prev = document.querySelector('#fPrev img')?.src || '';
+          const dim = await new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth); im.onerror = () => r(0); im.src = prev; });
+          document.querySelector('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 400));
+          const l = f.links.find(x => x.title === 'Mail'); return { prev: prev.slice(0, 22), icon: (l.icon || '').slice(0, 22), len: (l.icon || '').length, dim, sizes: [...new Set(sizes)], shown: !!document.querySelector('.tile[href="https://mail.example.com/"] img.own') }`);
+        want(/^data:image\/(webp|png)/.test(up.icon) && up.len <= 6000 && up.shown && up.prev === up.icon, '上传的图片应该缩小后存下并显示：' + JSON.stringify(up));
+        want(up.dim === 48 && up.sizes.join() === '64,48', '64 px 太大时应该退到 48 px：' + JSON.stringify(up));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错：' + JSON.stringify(a.errors?.slice(0, 3)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'popup-target',
     desc: '工具栏弹窗加到指定空间和模块（HB-029）：已加过的说出在哪里；加到另一个空间时开着的主页不会盖掉它，换过去能看到；记住上一次的目标；改名、移除；当前空间加了主页马上显示；没有可加的模块时说明怎么办',
     async run(b, origin) {
