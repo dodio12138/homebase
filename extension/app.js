@@ -2382,7 +2382,7 @@ function field(spec, obj, onChange) {
       ctl = el('input', { type: 'text', value: v ?? '', placeholder: spec.ph || '', oninput: (e) => set(e.target.value, true) });
   }
   nameControls(ctl, spec.label, spec.k);
-  return el('div', { className: 'f' + (spec.wide ? ' wide' : '') }, el('span', { textContent: spec.label }), ctl);
+  return el('div', { className: 'f' + (spec.wide ? ' wide' : ''), dataset: { k: spec.k } }, el('span', { textContent: spec.label }), ctl);
 }
 /* 无障碍（HB-014）：设置项的输入框、滑块、颜色选择器没有自己的名称时，用设置项的标题当名称；
    第一个控件记下设置项的 key，侧栏重画后焦点能回到原来的位置 */
@@ -2514,6 +2514,41 @@ function blockColorFields(b, ch) {
 }
 
 /* ---------- 布局属性（像 CSS 一样） ---------- */
+/* 属性分「常用 / 高级」（HB-018）。常用：内容、尺寸、对齐、间距、颜色；其余放进默认收起的「高级设置」。
+   只决定显示哪些控件，不改配置：高级项的值照常保存、照常生效，旧配置里的字段一个不少 */
+const ADV_LAY = new Set(['disp', 'wrap', 'cgap', 'stack', 'pos', 'y', 'anchor', 'x', 'z', 'maxW', 'minH', 'rspan', 'grow', 'self', 'frost', 'hide', 'ctx', 'us', 'cls']);
+const ADV_CONTENT = {
+  clock: ['layout', 'dial', 'font', 'weight', 'fill', 'c1', 'c2', 'anim', 'small'],
+  search: ['maxWidth', 'height', 'engineIcon', 'showEngine', 'suggestSrc', 'histCount', 'recentCount'],
+  shortcuts: ['sub', 'iconSize', 'tileW', 'names'],
+  folders: ['exclude'], countdown: ['size'], text: ['weight'], rss: ['meta'], quote: ['mode', 'author'],
+  tabs: ['place', 'tabAlign'], avatar: ['href', 'size'],
+};
+const ADV_PAGE = new Set(['narrow', 'cssOff', 'css', 'hideFab', 'ctxMenu', 'bgMenu', 'nosel', 'iconSrc']);
+const isAdvContent = (type, k) => (ADV_CONTENT[type] || []).includes(k);
+let advOpen = (() => { try { return localStorage.getItem('hbAdvOpen') === '1'; } catch (_) { return false; } })();
+/* 字段列表（可以夹着 { h: 小标题 }）分成常用和高级两份；只剩小标题、没有字段的段落去掉 */
+function splitTier(list, isAdv) {
+  const out = { basic: [], adv: [] };
+  let h = null, hb = false, ha = false;
+  for (const s of list) {
+    if (s.h) { h = s; hb = ha = false; continue; }
+    const t = isAdv(s) ? out.adv : out.basic;
+    if (h && !(t === out.adv ? ha : hb)) { t.push(h); if (t === out.adv) ha = true; else hb = true; }
+    t.push(s);
+  }
+  return out;
+}
+const sameVal = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/* 「高级设置」开关。changed：收起时提示有几项高级设置改过（不是默认值），免得改过的值藏起来没人知道 */
+function advToggle(changed) {
+  const b = el('button', { className: 'advtg' + (advOpen ? ' open' : ''), onclick: () => {
+    advOpen = !advOpen; try { localStorage.setItem('hbAdvOpen', advOpen ? '1' : '0'); } catch (_) {}
+    renderSide();
+  } }, el('span', { className: 'chev', ariaHidden: 'true', innerHTML: ico('down') }), el('span', { textContent: i18n('高级设置') }), changed ? el('small', { textContent: i18nf('{0} 项已改', changed) }) : null);
+  b.setAttribute('aria-expanded', String(advOpen));
+  return b;
+}
 function layFields(n, par) {
   const L = n.lay, pl = par?.lay, isRoot = n.id === 'root', out = L.pos === 'abs' || L.pos === 'fixed';
   const F = [];
@@ -2627,21 +2662,28 @@ function renderSideBody() {
       } }))),
       el('p', { className: 'hint', textContent: i18n('套用模板只替换「主体」容器里的模块，顶栏、背景和配色不变。') }));
     if (main) put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('调整主体的宽度和间距 ›'), onclick: () => select(main.id) })));
-    for (const [g, fs] of PAGE_FIELDS) {
+    const pageGroup = (g, fs) => {
+      if (!fs.length) return;
       put(el('h5', { textContent: g }));
-      for (const s of fs) if (!s.when || s.when(page)) put(field(s, page, pageChange));
+      for (const s of fs) put(field(s, page, pageChange));
       if (g === i18n('窄屏')) put(el('p', { className: 'hint', textContent: i18n('页面宽度小于这个值时（分屏、小窗口），勾了「窄屏时竖排」的容器会把里面的模块排成一列。') }),
         el('div', { className: 'btns pv' }, el('button', { className: 'b' + (pvNarrow ? ' on' : ''), textContent: pvNarrow ? i18n('退出窄屏预览') : i18n('窄屏预览'), onclick: () => {
           pvNarrow = !pvNarrow; document.documentElement.classList.toggle('pv-narrow', pvNarrow); setTimeout(checkNarrow, 50); renderSide();
         } })));
-      if (g === i18n('自定义 CSS')) put(el('p', { className: 'hint', textContent: i18n('每个模块都带 data-type（类型）和 data-id；也可以在模块的「外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。') }));
+      if (g === i18n('自定义 CSS')) put(el('p', { className: 'hint', textContent: i18n('每个模块都带 data-type（类型）和 data-id；也可以在模块的「高级设置 › 外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。') }));
       if (g === i18n('背景') && page.bgType === 'image') {
         put(el('div', { className: 'btns' },
           el('button', { className: 'b', textContent: bgImage ? i18n('更换图片') : i18n('选择图片…'), onclick: pickImage }),
           bgImage ? el('button', { className: 'b danger', textContent: i18n('移除图片'), onclick: () => { bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide(); } }) : null));
         if (!bgImage) put(el('p', { className: 'hint', textContent: i18n('图片只存在这台电脑上，不会上传。') }));
       }
-    }
+    };
+    const shown = (fs) => fs.filter(s => !s.when || s.when(page));
+    for (const [g, fs] of PAGE_FIELDS) pageGroup(g, shown(fs).filter(s => !ADV_PAGE.has(s.k)));
+    const advP = PAGE_FIELDS.map(([g, fs]) => [g, shown(fs).filter(s => ADV_PAGE.has(s.k))]);
+    const changedP = advP.flatMap(([, fs]) => fs).filter(s => !sameVal(page[s.k], DEFAULT_PAGE[s.k])).length;
+    put(advToggle(changedP));
+    if (advOpen) { const at = body.childNodes.length; for (const [g, fs] of advP) pageGroup(g, fs); const wrap = el('div', { className: 'advbody' }); wrap.append(...[...body.childNodes].slice(at)); body.append(wrap); }
   }
 
   if (tab === 'block') {
@@ -2673,13 +2715,25 @@ function renderSideBody() {
         el('button', { className: 'mini', title: i18n('导出成文件'), innerHTML: ico('download'), onclick: () => exportNode(n) }),
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('复制'), innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
         n.id !== 'root' ? el('button', { className: 'mini danger', title: i18n('删除'), innerHTML: ico('trash'), onclick: () => remove(n.id) }) : null));
-      const content = [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
-      if (content.length && n.id !== 'root') put(el('h5', { textContent: i18n('内容') }), content.map(s => field(s, n, ch)));
+      const content = n.id === 'root' ? [] : [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
+      const cAdv = (s) => isAdvContent(n.type, s.k);
+      const cBasic = content.filter(s => !cAdv(s)), cMore = content.filter(cAdv);
+      if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
       if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
       if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，改动会同步到这个书签文件夹。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名、点「+」添加。') }));
-      for (const s of layFields(n, par)) put(s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
+      const lay = splitTier(layFields(n, par), s => ADV_LAY.has(s.k));
+      const layOut = (list) => list.map(s => s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
+      put(layOut(lay.basic));
       put(blockColorFields(n, ch));
+      const ld = { ...LAY_DEF, ...(TYPE_LAY[n.type] || {}) }, cd = T.def || {};
+      const changed = cMore.filter(s => n[s.k] !== undefined && !sameVal(n[s.k], cd[s.k])).length
+        + lay.adv.filter(s => !s.h && !sameVal(n.lay[s.k], ld[s.k])).length;
+      if (cMore.length || lay.adv.length) {
+        put(advToggle(changed));
+        if (advOpen) put(el('div', { className: 'advbody' },
+          cMore.length ? el('h5', { textContent: i18n('内容') }) : null, cMore.map(s => field(s, n, ch)), layOut(lay.adv)));
+      }
     }
   }
 

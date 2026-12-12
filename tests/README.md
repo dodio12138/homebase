@@ -131,6 +131,7 @@ GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检�
 | `theme-contrast` | 每个内置主题的对比度达到 WCAG AA（按真实页面背景算，渐变取最差的颜色），400 px 窄窗口不横向滚动，主题和配方的名字、说明有英文 | 写测试时发现：按下状态的按钮 2.83，浅强调色的深色主题 3.6，毛玻璃渐变上的次要文字 3.27（已改） |
 | `theme-preview-matches` | 每个主题的预览图和套用后的页面一致：配色模式、毛玻璃、背景和 9 个 CSS 变量 | 没有预览图（v2.2.9） |
 | `recipe-apply-undo` | 主页配方换主题和「主体」模块，顶栏不变；预览图的模块数和套用后一样；存以前的版本；一次撤销完全回来；套用后对比度达标 | 没有主页配方（v2.2.9） |
+| `editor-tiers` | 每种模块和页面设置：收起时只有常用属性，展开后一项不少，aria-expanded 跟着变，收起时提示改过几项且改过的值生效，展开状态刷新后保留 | 没有分层（v2.2.9）；写测试时发现展开后高级「内容」项没画出来（已改） |
 
 `tests/harness/a11y.js` 提供 `__hbA11y`：`unnamed`、`noAlt`、`focusRing`、`lowContrast`、`overflowX`。模拟环境的 `SEED.platform` 模拟别的系统，`SEED.writeDuringBoot` 在启动途中像别的标签页一样写入布局。
 

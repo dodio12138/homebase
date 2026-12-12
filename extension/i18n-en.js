@@ -453,7 +453,7 @@ window.HB_EN = {
 "页面宽度小于这个值时（分屏、小窗口），勾了「窄屏时竖排」的容器会把里面的模块排成一列。": "When the page is narrower than this (split screen, small windows), containers with “Stack on narrow screens” checked arrange their modules in one column.",
 "退出窄屏预览": "Exit narrow preview",
 "窄屏预览": "Narrow preview",
-"每个模块都带 data-type（类型）和 data-id；也可以在模块的「外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。": "Every module has data-type and data-id; you can also give a module a name under “Appearance › CSS class” and write styles for it here. Saved, synced and exported with your settings.",
+"每个模块都带 data-type（类型）和 data-id；也可以在模块的「高级设置 › 外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。": "Every module has data-type and data-id; you can also give a module a name under “Advanced settings › Appearance › CSS class” and write styles for it here. Saved, synced and exported with your settings.",
 "更换图片": "Change image",
 "选择图片…": "Choose image…",
 "移除图片": "Remove image",
@@ -679,4 +679,6 @@ window.HB_EN = {
 "已套用主页配方：": "Recipe applied: ",
 "套用主页配方之前": "Before applying a recipe",
 "主页配方 = 主题 + 布局模板：会替换「主体」容器里的模块，顶栏不变。套用前存一份以前的版本，可以撤销。": "A recipe is a theme plus a layout template. It replaces the modules in the \"Main\" container; the top bar stays. An earlier version is saved first, and you can undo it.",
+"高级设置": "Advanced settings",
+"{0} 项已改": "{0} changed",
 };

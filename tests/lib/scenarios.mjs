@@ -1052,4 +1052,69 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'editor-tiers',
+    desc: '属性分「常用 / 高级」（HB-018）：每种模块默认只显示常用属性，高级设置收起；展开后一项不少；收起时提示改过几项高级设置，改过的值照常生效；展开状态记住；页面设置同样分层',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const r = await inPage(a, `
+          const keys = () => [...document.querySelectorAll('#sideBody .f[data-k]')].map(x => x.dataset.k);
+          const tg = () => document.querySelector('#sideBody .advtg');
+          const setOpen = async (v) => { if (advOpen !== v) { tg().click(); await new Promise(r => setTimeout(r, 50)); } };
+          setEditing(true); await new Promise(r => setTimeout(r, 100));
+          const out = { fails: [], counts: {} };
+          const seen = new Set(); const nodes = []; walk(root, n => { if (!seen.has(n.type) && n.id !== 'root') { seen.add(n.type); nodes.push(n); } });
+          for (const n of nodes) {
+            select(n.id); tab = 'block'; renderSide(); await new Promise(r => setTimeout(r, 30));
+            if (tg()) await setOpen(false);
+            const closed = keys();
+            // 除了代码里的分类，再用一份写死的清单核对：路线图说常用只含尺寸、对齐、间距、颜色、内容，定位、类名这些一定不在常用里
+            const MUST_ADV = ['pos', 'anchor', 'x', 'y', 'z', 'cls', 'us', 'ctx', 'disp', 'maxW', 'minH', 'rspan', 'grow', 'self', 'frost', 'wrap', 'cgap'];
+            const advShown = closed.filter(k => MUST_ADV.includes(k) || ADV_LAY.has(k) || isAdvContent(n.type, k));
+            if (advShown.length) out.fails.push(n.type + '：收起时显示了高级属性 ' + advShown.join(','));
+            if (tg() && tg().getAttribute('aria-expanded') !== 'false') out.fails.push(n.type + '：收起时 aria-expanded 不是 false');
+            // 应有的全部属性：内容 + 布局（和分层之前一样的列表）
+            const par = locate(n.id).p;
+            const all = [...(n.kids ? [] : [ALIGN_FIELD]), ...TYPES[n.type].fields].filter(s => !s.when || s.when(n)).map(s => s.k)
+              .concat(layFields(n, par).filter(s => !s.h).map(s => s.k));
+            if (tg()) await setOpen(true);
+            const open = keys();
+            const lost = all.filter(k => !open.includes(k));
+            if (lost.length) out.fails.push(n.type + '：展开后还缺 ' + lost.join(','));
+            if (tg() && tg().getAttribute('aria-expanded') !== 'true') out.fails.push(n.type + '：展开后 aria-expanded 不是 true');
+            out.counts[n.type] = closed.length + ' / ' + all.length;
+          }
+          // 改过的高级设置：收起时提示数量，值照常生效
+          const sc = nodes.find(n => n.type === 'search');
+          sc.lay.cls = 'my-search'; sc.lay.maxW = '500px'; sc.height = 60; save(); render(); await new Promise(r => setTimeout(r, 200));
+          select(sc.id); tab = 'block'; renderSide(); await setOpen(false);
+          out.badge = tg().textContent;
+          out.applied = !!document.querySelector('.node[data-id="' + sc.id + '"].my-search');
+          // 展开状态记住（刷新后用）
+          await setOpen(true); out.ls = localStorage.getItem('hbAdvOpen');
+          // 页面设置
+          tab = 'page'; renderSide(); await setOpen(false);
+          const pc = keys();
+          const pAdv = pc.filter(k => ['css', 'cssOff', 'narrow', 'nosel', 'bgMenu'].includes(k) || ADV_PAGE.has(k)); if (pAdv.length) out.fails.push('页面：收起时显示了 ' + pAdv.join(','));
+          page.css = '.x{}'; renderSide(); out.pbadge = tg().textContent;
+          await setOpen(true); const po = keys();
+          const pAll = PAGE_FIELDS.flatMap(([, fs]) => fs).filter(s => !s.when || s.when(page)).map(s => s.k);
+          const pLost = pAll.filter(k => !po.includes(k)); if (pLost.length) out.fails.push('页面：展开后还缺 ' + pLost.join(','));
+          out.counts.page = pc.length + ' / ' + pAll.length;
+          return out;`);
+        const fails = [...r.fails];
+        if (!r.badge.includes('3')) fails.push(`搜索框改了 3 项高级设置（类名、最大宽度、高度），提示是「${r.badge}」`);
+        if (!r.applied) fails.push('高级设置收起时，改过的 CSS 类名没有生效');
+        if (r.ls !== '1') fails.push('展开状态没有记住');
+        if (!r.pbadge.includes('1')) fails.push(`页面改了自定义 CSS，收起时的提示是「${r.pbadge}」`);
+        console.log('    常用 / 全部：' + Object.entries(r.counts).map(([k, v]) => k + ' ' + v).join('，'));
+        // 刷新后还是展开的
+        await openHomebase(b, origin, { page: a });
+        const after = await inPage(a, `setEditing(true); const n = H.note(); select(n.id); tab = 'block'; renderSide(); await new Promise(r => setTimeout(r, 50)); return document.querySelector('#sideBody .advtg')?.getAttribute('aria-expanded')`);
+        if (after !== 'true') fails.push('刷新后高级设置又收起了');
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];
