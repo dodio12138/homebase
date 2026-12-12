@@ -1979,9 +1979,74 @@ async function tabsEl(n) {
 }
 
 /* ================= 窄屏 ================= */
-let pvNarrow = false;
-function checkNarrow() { const p = $('#page'); if (p) document.documentElement.classList.toggle('narrow', p.clientWidth < (page.narrow || 720)); }
+/* 预览宽度（HB-021）：0 = 不预览。只改编辑时画布的宽度，不改设置，退出编辑就恢复 */
+let pvNarrow = false, pvWidth = 0;
+const PV_WIDTHS = [900, 600, 390];
+/* 页面实际有多宽：编辑时要把侧栏占掉的宽度加回来，否则窗口不太宽时（比如 1024），一进编辑就变成窄屏排列，
+   编辑的和实际看到的不一样（HB-021）；预览时就是预览的宽度 */
+function realPageWidth() {
+  const p = $('#page'); if (!p) return 0;
+  if (pvWidth) return pvWidth;
+  return p.clientWidth + (editing ? parseFloat(getComputedStyle(document.body).paddingRight) || 0 : 0);
+}
+function checkNarrow() { if ($('#page')) document.documentElement.classList.toggle('narrow', realPageWidth() < (page.narrow || 720)); }
 new ResizeObserver(checkNarrow).observe($('#page'));
+/* 画布现在能放下多宽的预览（侧栏收起后更宽） */
+function canvasRoom() { const p = $('#page'); return p ? p.parentElement.clientWidth - (parseFloat(getComputedStyle(document.body).paddingLeft) || 0) - (parseFloat(getComputedStyle(document.body).paddingRight) || 0) : 0; }
+function setPreview(w) {
+  pvWidth = w || 0; pvNarrow = !!pvWidth;
+  const h = document.documentElement;
+  h.classList.toggle('pv-narrow', pvNarrow);
+  if (pvNarrow) h.style.setProperty('--pv-w', pvWidth + 'px'); else h.style.removeProperty('--pv-w');
+  checkNarrow(); setTimeout(checkNarrow, 50); renderSide();
+}
+/* 「预览宽度」：实际 / 900 / 600 / 390。放不下的宽度不能选，并说明原因 */
+function previewControls() {
+  const room = canvasRoom(), real = Math.round(realPageWidth()), th = page.narrow || 720;
+  const opt = (w, label) => {
+    const fit = !w || w <= room;
+    const b = el('button', { className: pvWidth === w ? 'on' : '', textContent: label, disabled: !fit, title: fit ? '' : i18n('画布放不下这个宽度：收起编辑面板或把窗口拉宽'), onclick: () => setPreview(w) });
+    b.setAttribute('aria-pressed', String(pvWidth === w));
+    return b;
+  };
+  return [
+    el('h5', { textContent: i18n('预览宽度') }),
+    el('div', { className: 'seg pvw', role: 'group', ariaLabel: i18n('预览宽度') }, opt(0, i18n('实际')), ...PV_WIDTHS.map(w => opt(w, String(w)))),
+    el('p', { className: 'hint pvnote', role: 'status', textContent: [pvWidth ? i18nf('正在按 {0} px 宽预览。', pvWidth) : i18nf('页面实际宽度 {0} px。', real),
+      real < th ? i18nf('窄于 {0} px，按窄屏排列。', th) : i18nf('窄于 {0} px 时按窄屏排列。', th), i18n('预览只改编辑时看到的宽度，不改设置。')].join(/^zh/i.test(LOCALE) ? '' : ' ') }),
+  ];
+}
+/* 放不下当前预览宽度时（窗口变窄、展开侧栏）退出预览，免得画布被裁掉一块 */
+function fitPreview() { if (pvWidth && pvWidth > canvasRoom()) { setPreview(0); toast(i18n('画布放不下这个预览宽度，已退出预览')); } }
+
+/* ================= 编辑面板收起（HB-021） =================
+   收起后只剩一条窄边（展开、撤销、重做、完成），画布拿回宽度。点过就记在本机（localStorage.hbSideMin，不进配置）；
+   没点过时，窗口窄于 900 自动收起 */
+let sideMinPref = null;
+try { const v = localStorage.getItem('hbSideMin'); if (v === '1' || v === '0') sideMinPref = v === '1'; } catch (_) {}
+const SIDE_AUTO_MIN = 900;
+const sideMin = () => sideMinPref ?? innerWidth < SIDE_AUTO_MIN;
+function applySideMin() {
+  const on = editing && sideMin(), h = document.documentElement, was = h.classList.contains('side-min');
+  h.classList.toggle('side-min', on);
+  const b = $('#sideMinBtn');
+  if (b) { const t = on ? i18n('展开编辑面板') : i18n('收起编辑面板'); b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', String(!on)); b.replaceChildren(icoNode(on ? 'chevl' : 'chevr')); }
+  if (on && !was && $('#side').contains(document.activeElement) && !document.activeElement.closest('.side-head')) b?.focus(); // 焦点在收起的内容里时移到展开按钮
+  if (on !== was) { setTimeout(fitBars, 320); if (!on) setTimeout(fitPreview, 50); }
+}
+function setSideMin(on) { sideMinPref = on; try { localStorage.setItem('hbSideMin', on ? '1' : '0'); } catch (_) {} applySideMin(); }
+let pvResizeT = 0;
+addEventListener('resize', () => {
+  if (sideMinPref === null) applySideMin();
+  if (!editing) return;
+  fitPreview();
+  clearTimeout(pvResizeT); pvResizeT = setTimeout(() => { if (editing && tab === 'page' && !selId && !$('#side').contains(document.activeElement)) renderSide(); }, 250); // 更新「页面实际宽度」和能选的预览宽度
+});
+{
+  const b = el('button', { id: 'sideMinBtn', className: 'mini', onclick: () => setSideMin(!sideMin()) });
+  b.setAttribute('aria-controls', 'sideBody');
+  $('#side .side-acts').prepend(b);
+}
 
 /* ================= 我的模板 / 导出导入单个模块 ================= */
 let myTpl = [];
@@ -3054,10 +3119,7 @@ function renderSideBody() {
       if (!fs.length) return;
       put(el('h5', { textContent: g }));
       for (const s of fs) put(field(s, page, pageChange));
-      if (g === i18n('窄屏')) put(el('p', { className: 'hint', textContent: i18n('页面宽度小于这个值时（分屏、小窗口），勾了「窄屏时竖排」的容器会把里面的模块排成一列。') }),
-        el('div', { className: 'btns pv' }, el('button', { className: 'b' + (pvNarrow ? ' on' : ''), textContent: pvNarrow ? i18n('退出窄屏预览') : i18n('窄屏预览'), onclick: () => {
-          pvNarrow = !pvNarrow; document.documentElement.classList.toggle('pv-narrow', pvNarrow); setTimeout(checkNarrow, 50); renderSide();
-        } })));
+      if (g === i18n('窄屏')) put(el('p', { className: 'hint', textContent: i18n('页面宽度小于这个值时（分屏、小窗口），勾了「窄屏时竖排」的容器会把里面的模块排成一列。可以在上面的「预览宽度」里看效果。') }));
       if (g === i18n('自定义 CSS')) put(el('p', { className: 'hint', textContent: i18n('每个模块都带 data-type（类型）和 data-id；也可以在模块的「高级设置 › 外观 › CSS 类名」里起个名字，再在这里写样式。会随配置一起同步和导出。') }));
       if (g === i18n('背景') && page.bgType === 'image') {
         put(el('div', { className: 'btns' },
@@ -3068,6 +3130,7 @@ function renderSideBody() {
     };
     const shown = (fs) => fs.filter(s => !s.when || s.when(page));
     for (const [g, fs] of PAGE_FIELDS) pageGroup(g, shown(fs).filter(s => !ADV_PAGE.has(s.k)));
+    put(...previewControls());
     const advP = PAGE_FIELDS.map(([g, fs]) => [g, shown(fs).filter(s => ADV_PAGE.has(s.k))]);
     const changedP = advP.flatMap(([, fs]) => fs).filter(s => !sameVal(page[s.k], DEFAULT_PAGE[s.k])).length;
     put(advToggle(changedP));
@@ -3285,10 +3348,11 @@ function swapSide() { const sb = $('#sideBody'); sb.classList.remove('swap'); vo
 /* ================= 编辑模式开关 ================= */
 function setEditing(on) {
   if (!on) endThemePreview();
-  if (!on && pvNarrow) { pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); setTimeout(checkNarrow, 50); }
+  if (!on && pvNarrow) { pvWidth = 0; pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); document.documentElement.style.removeProperty('--pv-w'); setTimeout(checkNarrow, 50); }
   editing = on;
   if (!on) settleExternal();
   document.body.classList.toggle('editing', on);
+  applySideMin();
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
   setTimeout(fitBars, 320);
   if (!on) { selId = null; treeQ = ''; }

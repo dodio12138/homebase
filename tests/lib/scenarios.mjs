@@ -1796,4 +1796,118 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'editor-width',
+    desc: '编辑面板和画布宽度（HB-021）：每种窗口宽度下，编辑时是不是窄屏排列和不编辑时一致；窗口窄于 900 时面板自动收起成窄边，画布拿回宽度；收起 / 展开记在本机、刷新后保留、点过以后不再自动；收起时焦点不丢；预览宽度只改看到的宽度（不改配置、不进撤销、退出编辑恢复），放不下的宽度不能选，窗口变窄放不下时自动退出；面板里文字不小于 11.5 px；收起的窄边有名字、对比度够；窄窗口没有横向滚动',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const size = async (w, h = 800) => { await a.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep2(350); };
+      const ev = (js) => a.eval(`(async () => { ${js} })()`);
+      const st = async () => JSON.parse(await a.eval(`JSON.stringify({ narrow: document.documentElement.classList.contains('narrow'), min: document.documentElement.classList.contains('side-min'),
+        pageW: document.querySelector('#page').clientWidth, vw: document.documentElement.clientWidth, exp: document.querySelector('#sideMinBtn')?.getAttribute('aria-expanded'),
+        bodyShown: !!document.querySelector('#sideBody')?.getClientRects().length, overX: document.documentElement.scrollWidth > innerWidth + 1,
+        sig: [...document.querySelectorAll('#page .node')].slice(0, 40).map(n => { const cs = getComputedStyle(n); return cs.display + '/' + cs.gridTemplateColumns.split(' ').length + '/' + cs.flexDirection + '/' + cs.gridColumnStart + '-' + cs.gridColumnEnd; }).join(',') })`));
+      const snap = () => a.eval(`(() => { flushSave(); return JSON.stringify({ L: JSON.stringify({ page, root }), u: undoStack.length }); })()`);
+      // 等到条件成立（最多 3 秒）：窗口大小变化、计时器在整套测试一起跑时可能晚一些才到
+      const until = async (js) => { for (let i = 0; i < 30; i++) { if (await a.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      try {
+        await a.front();
+        await ev(`localStorage.removeItem('hbSideMin')`);
+        // A. 编辑时的窄屏排列和不编辑时一致；窄窗口自动收起
+        for (const w of [1440, 1280, 1100, 1024, 900, 899, 768, 600]) {
+          await size(w); await ev(`setEditing(false)`); await sleep2(300); const v = await st();
+          await ev(`setEditing(true)`); await sleep2(450); const e = await st();
+          want(v.narrow === e.narrow, `${w}：不编辑时${v.narrow ? '是' : '不是'}窄屏排列，编辑时${e.narrow ? '是' : '不是'}`);
+          if (v.narrow === e.narrow) want(v.sig === e.sig, `${w}：编辑时容器的排列方式和不编辑时不一样`);
+          const autoMin = w < 900;
+          want(e.min === autoMin && e.exp === String(!autoMin) && e.bodyShown === !autoMin, `${w}：面板应该${autoMin ? '自动收起' : '展开'}：${JSON.stringify(e)}`);
+          if (autoMin) want(e.pageW >= e.vw - 90, `${w}：收起后画布只有 ${e.pageW} px`);
+          want(!e.overX, `${w}：编辑时有横向滚动`);
+        }
+        // B. 收起 / 展开：记在本机，不进配置和撤销；刷新后保留；点过以后不再自动
+        await size(1280); await ev(`setEditing(true)`); await sleep2(300);
+        const s0 = JSON.parse(await snap());
+        const btn = await a.eval(`(() => { const r = document.querySelector('#sideMinBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await a.send('Input.dispatchMouseEvent', { type, x: btn.x, y: btn.y, button: 'left', clickCount: 1 });
+        await sleep2(350);
+        const B1 = await st(), s1 = JSON.parse(await snap());
+        want(B1.min && B1.exp === 'false' && !B1.bodyShown, `点收起后：${JSON.stringify(B1)}`);
+        want(await a.eval(`localStorage.getItem('hbSideMin')`) === '1', '收起没有记在本机');
+        want(s1.L === s0.L && s1.u === s0.u, '收起面板改了配置或多了一步撤销');
+        want(B1.pageW > 1150, `收起后画布只有 ${B1.pageW} px`);
+        await a.reload(); await inPage(a, `await __hbWaitReady(); return 1`); await a.front();
+        await ev(`setEditing(true)`); await sleep2(350);
+        want(await until(`document.documentElement.classList.contains('side-min')`), '刷新后没有保持收起');
+        await ev(`document.querySelector('#sideMinBtn').click()`); await sleep2(300);
+        await size(768);
+        const B2 = await st();
+        want(!B2.min && await a.eval(`localStorage.getItem('hbSideMin')`) === '0', `点过展开以后，窗口变窄不应该再自动收起：${JSON.stringify(B2)}`);
+        await ev(`setEditing(false)`); await sleep2(250); await ev(`setEditing(true)`); await sleep2(350);
+        want(!(await st()).min, '点过展开以后，在窄窗口里重新进入编辑时又自动收起了');
+        // 收起时焦点在面板内容里 → 移到展开按钮
+        await ev(`localStorage.removeItem('hbSideMin'); sideMinPref = null`); await size(1280); await ev(`tab = 'block'; selId = null; renderSide(); await new Promise(r => setTimeout(r, 100)); document.querySelector('#sideBody .tsearch').focus()`);
+        await size(800);
+        want(await until(`document.activeElement?.id === 'sideMinBtn'`), `自动收起后焦点在 ${await a.eval(`document.activeElement?.tagName + '.' + document.activeElement?.className`)}`);
+        // 窄边：名字、对比度（浅色、夜间）
+        for (const th of ['default', 'night']) {
+          await ev(`applyTheme(HBTheme.BUILTIN.find(t => t.id === '${th}')); await new Promise(r => setTimeout(r, 400)); document.getAnimations().forEach(x => x.finish())`);
+          const un = await a.eval(`JSON.stringify(__hbA11y.unnamed(document.querySelector('#side')))`), low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('#side')))`);
+          want(un === '[]', `${th}：收起的窄边有没有名字的控件：${un}`);
+          want(low === '[]', `${th}：收起的窄边对比度不够：${low}`);
+        }
+        await ev(`applyTheme(HBTheme.BUILTIN.find(t => t.id === 'default'))`);
+
+        // C. 预览宽度
+        await ev(`setSideMin(false)`); await size(1280); await ev(`selId = null; tab = 'page'; renderSide()`); await sleep2(300);
+        const s2 = JSON.parse(await snap());
+        const opts = JSON.parse(await a.eval(`JSON.stringify([...document.querySelectorAll('.pvw button')].map(b => [b.textContent, b.disabled, b.getAttribute('aria-pressed')]))`));
+        want(opts.length === 4 && opts[0][2] === 'true' && opts.every(o => !o[1]), `1280 展开时预览宽度选项：${JSON.stringify(opts)}`);
+        const note0 = await a.eval(`document.querySelector('.pvnote').textContent`);
+        await ev(`setEditing(false)`); await sleep2(300); const viewW = await a.eval(`document.querySelector('#page').clientWidth`); await ev(`setEditing(true); selId = null; tab = 'page'; renderSide()`); await sleep2(300);
+        want(note0.includes(String(viewW)), `说明里的实际宽度「${note0}」和不编辑时的 ${viewW} px 不一致`);
+        for (const [w, nar] of [[600, true], [900, false], [390, true]]) {
+          await ev(`[...document.querySelectorAll('.pvw button')].find(b => b.textContent === '${w}').click()`); await sleep2(250);
+          const P = await st();
+          want(P.pageW === w && P.narrow === nar, `预览 ${w}：画布 ${P.pageW} px，${P.narrow ? '' : '不'}是窄屏排列`);
+          want(await a.eval(`[...document.querySelectorAll('.pvw button')].find(b => b.textContent === '${w}').getAttribute('aria-pressed')`) === 'true', `预览 ${w} 的按钮没有按下状态`);
+        }
+        const s3 = JSON.parse(await snap());
+        want(s3.L === s2.L && s3.u === s2.u, '预览改了配置或多了一步撤销');
+        await ev(`setEditing(false)`); await sleep2(300);
+        await until(`!document.documentElement.classList.contains('narrow')`);
+        const P2 = await st();
+        want(P2.pageW === viewW && !P2.narrow && !(await a.eval(`document.documentElement.classList.contains('pv-narrow')`)), `退出编辑后预览没恢复：${JSON.stringify(P2)}`);
+        // 放不下的宽度不能选；窗口变窄放不下时自动退出预览
+        await size(1100); await ev(`setEditing(true); setSideMin(false); selId = null; tab = 'page'; renderSide()`); await sleep2(300);
+        const d = JSON.parse(await a.eval(`JSON.stringify([...document.querySelectorAll('.pvw button')].map(b => [b.textContent, b.disabled, b.title]))`));
+        want(d.find(x => x[0] === '900')?.[1] === true && d.find(x => x[0] === '900')[2] && d.find(x => x[0] === '600')?.[1] === false, `1100 展开时 900 应该不能选并说明原因：${JSON.stringify(d)}`);
+        await size(1280); await ev(`setPreview(900)`); await sleep2(200);
+        await size(1100); await sleep2(400);
+        await until(`!pvWidth && document.querySelector('.toast')`);
+        const F = await st();
+        want(!(await a.eval(`pvWidth`)) && F.narrow === false && F.pageW > 600, `窗口变窄放不下 900 时应该退出预览：${JSON.stringify(F)}`);
+        want(/放不下/.test(await a.eval(`document.querySelector('.toast')?.textContent || ''`)), '自动退出预览时没有提示');
+
+        // D. 面板文字不小于 11.5 px（主题缩略图除外）
+        await size(1280); await ev(`setSideMin(false)`);
+        for (const t of ['page', 'block', 'colors', 'more', 'sel']) {
+          const small = await a.eval(`(async () => {
+            if ('${t}' === 'sel') select('weather-14'); else { selId = null; tab = '${t}'; renderSide(); }
+            await new Promise(r => setTimeout(r, 300)); document.getAnimations().forEach(x => x.finish());
+            const out = []; const w = document.createTreeWalker(document.querySelector('#side'), NodeFilter.SHOW_TEXT); let n;
+            while ((n = w.nextNode())) { const e = n.parentElement; if (!n.textContent.trim() || !e.getClientRects().length || e.closest('.tp')) continue; const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 11.5) out.push(e.tagName.toLowerCase() + '「' + n.textContent.trim().slice(0, 10) + '」' + fs); }
+            return JSON.stringify(out.slice(0, 5));
+          })()`);
+          want(small === '[]', `${t}：面板里有小于 11.5 px 的字：${small}`);
+        }
+
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }).catch(() => {}); await a.close(); }
+    },
+  },
 ];

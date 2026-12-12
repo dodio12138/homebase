@@ -20,7 +20,7 @@
 | `searchHist`、`searchHidden` | 搜索记录是隐私数据，备份文件容易被转发 |
 | `iconStore`、`wxCache`、`rssCache` | 缓存，会自动重新获取 |
 | `layoutBroken`、`layoutBackup`、`layoutConflicts`、`importBackup` | 这台电脑上的恢复数据 |
-| `syncPushedAt`，localStorage 里的 `boot`、`hbTabs`、`hbLang`、`hbAdvOpen`、`hbTreeFold` | 这台电脑的状态（分页停在哪页、高级设置是否展开、结构树折叠了哪些）；界面语言已经在 `page.lang` 里 |
+| `syncPushedAt`，localStorage 里的 `boot`、`hbTabs`、`hbLang`、`hbAdvOpen`、`hbTreeFold`、`hbSideMin` | 这台电脑的状态（分页停在哪页、高级设置是否展开、结构树折叠了哪些、编辑面板是否收起）；界面语言已经在 `page.lang` 里 |
 
 文件仍是平铺的 `{ app, v: 4, page, root, ... }`，和以前的格式兼容：旧版本的 Homebase 也能导入新文件（会忽略头像），新版本也能导入旧文件、没写 `app` 的文件和 v2 的 `blocks` 格式。
 
