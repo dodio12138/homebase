@@ -86,7 +86,7 @@ GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检�
 
 网络请求在 `extension/core/net.js`（`HBNet`），`unit/net.test.mjs` 测超时（连接和读取内容）、状态码、格式错误、失败分类。规则见 [docs/RELIABILITY.md](../docs/RELIABILITY.md)。
 
-主题在 `extension/core/theme.js`（`HBTheme`），`unit/theme.test.mjs` 测内置主题能通过校验、只换视觉字段、换主题不残留上一个主题的设置、背景图片、当前主题判断、拒绝的文件、颜色不能注入 CSS、模块颜色的清除（深树不递归）、导出。规则见 [docs/THEMES.md](../docs/THEMES.md)。
+主题在 `extension/core/theme.js`（`HBTheme`），`unit/theme.test.mjs` 测内置主题能通过校验（HB-009 的官方主题都在、各不相同、都有说明）、只换视觉字段、换主题不残留上一个主题的设置、背景图片、当前主题判断、拒绝的文件、颜色不能注入 CSS、主题色等只收 #rrggbb、模块颜色的清除（深树不递归）、导出。规则见 [docs/THEMES.md](../docs/THEMES.md)。
 
 ## 保存、冲突和备份场景 `lib/scenarios.mjs`（HB-004、HB-005）
 
@@ -128,7 +128,9 @@ GitHub Actions（`.github/workflows/ci.yml`）每次推送都会运行发布检�
 | `theme-apply-undo` | 换主题只改视觉字段；模块树、自定义 CSS、标题等不变；存「换主题之前」；一次撤销完全换回（存储里也是） | 没有主题功能（v2.2.9） |
 | `theme-module-colors` | 模块自己的颜色默认保留；勾选后才清除，和换主题是一次改动 | 没有主题功能（v2.2.9） |
 | `theme-background-image` | 用着背景图片时默认保留；取消后换成主题背景，图片文件不删，撤销回来 | 没有主题功能（v2.2.9） |
-| `theme-contrast` | 每个内置主题的对比度达到 WCAG AA，400 px 窄窗口不横向滚动，主题名有英文 | 写测试时发现：按下状态的按钮 2.83，浅强调色的深色主题 3.6（已改） |
+| `theme-contrast` | 每个内置主题的对比度达到 WCAG AA（按真实页面背景算，渐变取最差的颜色），400 px 窄窗口不横向滚动，主题和配方的名字、说明有英文 | 写测试时发现：按下状态的按钮 2.83，浅强调色的深色主题 3.6，毛玻璃渐变上的次要文字 3.27（已改） |
+| `theme-preview-matches` | 每个主题的预览图和套用后的页面一致：配色模式、毛玻璃、背景和 9 个 CSS 变量 | 没有预览图（v2.2.9） |
+| `recipe-apply-undo` | 主页配方换主题和「主体」模块，顶栏不变；预览图的模块数和套用后一样；存以前的版本；一次撤销完全回来；套用后对比度达标 | 没有主页配方（v2.2.9） |
 
 `tests/harness/a11y.js` 提供 `__hbA11y`：`unnamed`、`noAlt`、`focusRing`、`lowContrast`、`overflowX`。模拟环境的 `SEED.platform` 模拟别的系统，`SEED.writeDuringBoot` 在启动途中像别的标签页一样写入布局。
 

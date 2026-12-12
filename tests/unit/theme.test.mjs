@@ -72,10 +72,10 @@ test('matches：当前主题判断（没写的字段按默认值比较，空颜�
     assert.ok(T.matches(p, t, DEF), t.id);
     for (const o of T.BUILTIN) if (o !== t) assert.ok(!T.matches(p, o, DEF), `${t.id} 被当成了 ${o.id}`);
   }
-  assert.ok(T.matches({ ...T.apply(DEF, byId('classic'), DEF), colors: { '--fg': '' } }, byId('classic'), DEF));
-  assert.ok(!T.matches({ ...T.apply(DEF, byId('classic'), DEF), colors: { '--fg': '#111111' } }, byId('classic'), DEF));
+  assert.ok(T.matches({ ...T.apply(DEF, byId('default'), DEF), colors: { '--fg': '' } }, byId('default'), DEF));
+  assert.ok(!T.matches({ ...T.apply(DEF, byId('default'), DEF), colors: { '--fg': '#111111' } }, byId('default'), DEF));
   // 默认配置本身就是「默认」主题
-  assert.ok(T.matches(DEF, byId('classic'), DEF));
+  assert.ok(T.matches(DEF, byId('default'), DEF));
   const img = { ...T.apply(DEF, byId('paper'), DEF), bgType: 'image' };
   assert.ok(!T.matches(img, byId('paper'), DEF));
   assert.ok(T.matches(img, byId('paper'), DEF, { keepBackground: true }));
@@ -136,4 +136,20 @@ test('toFile：导出的主题能通过校验，不带背景图片和非主题�
   const r = T.validate(JSON.parse(JSON.stringify(f)), { fonts: ['system', 'mono'] });
   assert.ok(r.ok); assert.deepEqual(r.errors, []);
   assert.ok(T.matches(T.apply(DEF, r.theme, DEF), r.theme, DEF));
+});
+
+test('官方主题（HB-009）：至少有经典、毛玻璃、瑞士网格、终端，每个都有说明', () => {
+  for (const id of ['classic', 'glass', 'swiss', 'terminal']) assert.ok(byId(id), '缺少 ' + id);
+  for (const t of T.BUILTIN) assert.ok(typeof t.desc === 'string' && t.desc.length > 4, t.id + ' 没有说明');
+  // 互相不同：任何两个主题套用后的视觉字段都不一样
+  const looks = T.BUILTIN.map(t => JSON.stringify(T.extract(T.apply(DEF, t, DEF))));
+  assert.equal(new Set(looks).size, looks.length);
+});
+
+test('validate：主题色、强调色、背景色只接受 #rrggbb（页面取色器和主题色计算只认这种）；说明最多 200 字', () => {
+  const r = T.validate({ kind: 'theme', v: 1, desc: 'd'.repeat(300), tokens: { tint: 'rgb(1,2,3)', accent: '#ABCDEF', bgColor: '#abc', bgColor2: 'transparent', colors: { '--fg': 'rgb(1,2,3)' } } });
+  assert.ok(r.ok);
+  assert.deepEqual(r.theme.tokens, { accent: '#abcdef', colors: { '--fg': 'rgb(1,2,3)' } });
+  assert.equal(r.errors.length, 3, r.errors.join('；'));
+  assert.equal(r.theme.desc.length, 200);
 });

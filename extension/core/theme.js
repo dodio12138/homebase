@@ -5,7 +5,7 @@
  * 链接打开方式等其他设置、背景图片文件本身。
  *
  * 主题文件格式 v1：
- *   { kind: 'theme', v: 1, id?: 'a-z0-9-', name?: string,
+ *   { kind: 'theme', v: 1, id?: 'a-z0-9-', name?: string, desc?: string,
  *     tokens: { mode, tint, accent, font, radius, glass, bgType, bgColor, bgColor2, bgAngle, dim, blur, colors } }
  * tokens 里没写的字段用默认值：套用一个主题的结果只取决于这个主题，不会留下上一个主题的设置。
  *
@@ -19,25 +19,32 @@
   const BG_KEYS = ['bgType', 'bgColor', 'bgColor2', 'bgAngle', 'dim', 'blur'];
   const SPEC = {
     mode: { enum: ['tint', 'auto', 'light', 'dark'] },
-    tint: { color: true }, accent: { color: true },
+    tint: { hex: true }, accent: { hex: true },
     font: { font: true },
     radius: { num: [0, 28] },
     glass: { bool: true },
     bgType: { enum: ['theme', 'color', 'gradient', 'image'] },
-    bgColor: { color: true }, bgColor2: { color: true },
+    bgColor: { hex: true }, bgColor2: { hex: true },
     bgAngle: { num: [0, 360] }, dim: { num: [0, 80] }, blur: { num: [0, 30] },
     colors: { vars: true },
   };
   const DEFAULT_FONTS = ['system', 'serif', 'kai', 'round', 'mono'];
-  const MAX_NAME = 60;
+  const MAX_NAME = 60, MAX_DESC = 200;
 
-  /* 随扩展一起提供的主题（离线可用）。名字是中文原文，界面上经 i18n 翻译。
+  /* 随扩展一起提供的主题（离线可用）。名字和说明是中文原文，界面上经 i18n 翻译。
      深色主题的强调色要同时满足：在深色卡片上当文字用 ≥ 4.5，加深 25% 后当白字底色 ≥ 4.5（场景测试 theme-contrast 检查） */
   const BUILTIN = [
-    { kind: 'theme', v: 1, id: 'classic', name: '默认', tokens: { mode: 'tint', tint: '#199da9', accent: '#199da9', font: 'system', radius: 14, glass: false, bgType: 'theme' } },
-    { kind: 'theme', v: 1, id: 'night', name: '夜间', tokens: { mode: 'dark', accent: '#2fa8b5', font: 'system', radius: 14, glass: false, bgType: 'theme' } },
-    { kind: 'theme', v: 1, id: 'paper', name: '纸张', tokens: { mode: 'tint', tint: '#a67c52', accent: '#9c4a1f', font: 'serif', radius: 4, glass: false, bgType: 'theme' } },
-    { kind: 'theme', v: 1, id: 'glass', name: '毛玻璃', tokens: { mode: 'dark', accent: '#6b9cf0', font: 'system', radius: 18, glass: true, bgType: 'gradient', bgColor: '#1e3c72', bgColor2: '#6a3093', bgAngle: 135 } },
+    { kind: 'theme', v: 1, id: 'default', name: '默认', desc: '青色调，Homebase 的默认样子', tokens: { mode: 'tint', tint: '#199da9', accent: '#199da9', font: 'system', radius: 14, glass: false, bgType: 'theme' } },
+    { kind: 'theme', v: 1, id: 'classic', name: '经典', desc: '白底蓝色，接近 Chrome 自带的新标签页', tokens: { mode: 'light', accent: '#1a73e8', font: 'system', radius: 12, glass: false, bgType: 'color', bgColor: '#ffffff',
+      colors: { '--fg': '#202124', '--muted': '#5f6368', '--card': '#ffffff', '--line': '#dadce0', '--tile': '#f1f3f4', '--hover': 'rgba(60,64,67,.08)' } } },
+    { kind: 'theme', v: 1, id: 'night', name: '夜间', desc: '深灰底，晚上不刺眼', tokens: { mode: 'dark', accent: '#2fa8b5', font: 'system', radius: 14, glass: false, bgType: 'theme' } },
+    { kind: 'theme', v: 1, id: 'paper', name: '纸张', desc: '暖色纸面、衬线字体', tokens: { mode: 'tint', tint: '#a67c52', accent: '#9c4a1f', font: 'serif', radius: 4, glass: false, bgType: 'theme' } },
+    { kind: 'theme', v: 1, id: 'glass', name: '毛玻璃', desc: '渐变背景上的半透明卡片', tokens: { mode: 'dark', accent: '#6b9cf0', font: 'system', radius: 18, glass: true, bgType: 'gradient', bgColor: '#1e3c72', bgColor2: '#6a3093', bgAngle: 135,
+      colors: { '--muted': '#cfcfe0' } } }, // 直接放在渐变上的次要文字：默认灰色在紫色那头只有 3.3
+    { kind: 'theme', v: 1, id: 'swiss', name: '瑞士网格', desc: '黑白排版、细黑边框、直角，只用一种红色强调', tokens: { mode: 'light', accent: '#d52b1e', font: 'system', radius: 0, glass: false, bgType: 'color', bgColor: '#ffffff',
+      colors: { '--fg': '#111111', '--muted': '#595959', '--card': '#ffffff', '--line': '#111111', '--tile': '#f2f2f2', '--hover': 'rgba(0,0,0,.06)' } } },
+    { kind: 'theme', v: 1, id: 'terminal', name: '终端', desc: '黑底绿字、等宽字体，像命令行', tokens: { mode: 'dark', accent: '#37a35f', font: 'mono', radius: 2, glass: false, bgType: 'color', bgColor: '#0b0d0b',
+      colors: { '--fg': '#c9f2c9', '--muted': '#8fbf8f', '--card': '#121812', '--line': '#2a3d2a', '--tile': '#172117', '--hover': 'rgba(55,163,95,.14)' } } },
   ];
 
   /* 颜色只接受：#rgb / #rgba / #rrggbb / #rrggbbaa、rgb() / rgba() / hsl() / hsla()（括号里只有数字、%、deg、空格、逗号、斜杠）、transparent。
@@ -45,6 +52,8 @@
   const COLOR = /^(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(rgba?|hsla?)\((\s*[-+]?[0-9.]+(%|deg)?\s*[,/]?){3,4}\s*\)|transparent)$/i;
   const isColor = (v) => typeof v === 'string' && v.length <= 80 && COLOR.test(v.trim());
   const VAR = /^--[a-z][a-z0-9-]{0,30}$/;
+  /* 主题色、强调色、背景色要用 #rrggbb：页面上的取色器只认这种写法，主题色还要拿来算浅色和深色 */
+  const HEX6 = /^#[0-9a-f]{6}$/i;
 
   const clone = (o) => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
   const pick = (page, keys) => { const t = {}; for (const k of keys) if (page && page[k] !== undefined) t[k] = clone(page[k]); return t; };
@@ -69,7 +78,7 @@
       const s = SPEC[k];
       if (!s) { errors.push(`不认识的字段：${k.slice(0, 30)}`); continue; }
       if (s.enum) { if (s.enum.includes(v)) tokens[k] = v; else errors.push(`${k} 的值不对`); }
-      else if (s.color) { if (isColor(v)) tokens[k] = v.trim(); else errors.push(`${k} 不是颜色`); }
+      else if (s.hex) { if (typeof v === 'string' && HEX6.test(v.trim())) tokens[k] = v.trim().toLowerCase(); else errors.push(`${k} 不是 #rrggbb 颜色`); }
       else if (s.font) { if (fonts.includes(v)) tokens[k] = v; else errors.push('没有这个字体'); }
       else if (s.num) { if (typeof v === 'number' && Number.isFinite(v)) tokens[k] = Math.min(s.num[1], Math.max(s.num[0], v)); else errors.push(`${k} 不是数字`); }
       else if (s.bool) { if (typeof v === 'boolean') tokens[k] = v; else errors.push(`${k} 不是 true / false`); }
@@ -88,6 +97,7 @@
     const theme = { kind: 'theme', v: 1, tokens };
     if (typeof obj.id === 'string' && /^[a-z0-9-]{1,40}$/.test(obj.id)) theme.id = obj.id;
     if (typeof obj.name === 'string' && obj.name.trim()) theme.name = obj.name.trim().slice(0, MAX_NAME);
+    if (typeof obj.desc === 'string' && obj.desc.trim()) theme.desc = obj.desc.trim().slice(0, MAX_DESC);
     return { ok: true, theme, errors };
   }
 

@@ -779,36 +779,40 @@ mq.addEventListener('change', () => applyPage());
 function hexRgb(h) { const n = parseInt((h || '#888888').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function mix(h, w, t) { const a = hexRgb(h), b = hexRgb(w); return '#' + a.map((x, i) => Math.round(x * (1 - t) + b[i] * t).toString(16).padStart(2, '0')).join(''); }
 const TINT_VARS = ['--base', '--card', '--tile', '--line', '--hover', '--muted', '--fg'];
+/* 一个 page 的外观：配色模式、CSS 变量、背景（图片除外）。页面（applyPage）和主题预览图（themeThumb）共用这一个函数，
+   所以预览图里的颜色、字体、圆角和套用后的页面一样（HB-009） */
+function pageLook(p) {
+  const mode = p.mode === 'auto' ? (mq.matches ? 'dark' : 'light') : p.mode === 'tint' ? 'light' : p.mode;
+  const vars = {};
+  if (p.mode === 'tint') {
+    const t = p.tint || '#199da9', [R, G, B] = hexRgb(t);
+    Object.assign(vars, {
+      '--base': mix(t, '#ffffff', 0.9), '--card': '#ffffff', '--tile': mix(t, '#ffffff', 0.8), '--line': mix(t, '#ffffff', 0.72),
+      '--hover': `rgba(${R},${G},${B},.12)`, '--fg': mix(t, '#000000', 0.82), '--muted': mix(t, '#000000', 0.55),
+    });
+  }
+  vars['--accent'] = p.accent;
+  vars['--radius'] = p.radius + 'px';
+  vars['--font'] = FONTS[p.font]?.[1] || FONTS.system[1];
+  for (const [k, v] of Object.entries(p.colors || {})) if (v) vars[k] = v;
+  const bg = p.bgType === 'color' ? p.bgColor : p.bgType === 'gradient' ? `linear-gradient(${p.bgAngle}deg, ${p.bgColor}, ${p.bgColor2})` : '';
+  return { mode, vars, bg, glass: !!p.glass };
+}
 function applyPage() {
   const r = document.documentElement, s = r.style;
   r.classList.toggle('nosel', !!page.nosel);
-  r.dataset.mode = page.mode === 'auto' ? (mq.matches ? 'dark' : 'light') : page.mode === 'tint' ? 'light' : page.mode;
-  TINT_VARS.forEach(v => s.removeProperty(v));
-  if (page.mode === 'tint') {
-    const t = page.tint || '#199da9', [R, G, B] = hexRgb(t);
-    s.setProperty('--base', mix(t, '#ffffff', 0.9));
-    s.setProperty('--card', '#ffffff');
-    s.setProperty('--tile', mix(t, '#ffffff', 0.8));
-    s.setProperty('--line', mix(t, '#ffffff', 0.72));
-    s.setProperty('--hover', `rgba(${R},${G},${B},.12)`);
-    s.setProperty('--fg', mix(t, '#000000', 0.82));
-    s.setProperty('--muted', mix(t, '#000000', 0.55));
-  }
-  s.setProperty('--accent', page.accent);
-  s.setProperty('--radius', page.radius + 'px');
-  s.setProperty('--font', FONTS[page.font]?.[1] || FONTS.system[1]);
-  for (const k of Object.keys(CV)) if (!TINT_VARS.includes(k)) s.removeProperty(k);
-  for (const [k, v] of Object.entries(page.colors || {})) if (v) s.setProperty(k, v);
-  r.classList.toggle('glass', !!page.glass);
+  const look = pageLook(page);
+  r.dataset.mode = look.mode;
+  for (const k of new Set([...TINT_VARS, ...Object.keys(CV)])) s.removeProperty(k);
+  for (const [k, v] of Object.entries(look.vars)) s.setProperty(k, v);
+  r.classList.toggle('glass', look.glass);
   r.classList.toggle('hide-fab', !!page.hideFab && !SAFE);
   ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = SAFE || page.cssOff ? '' : page.css || '';
   checkNarrow();
   const bg = $('#bg');
   const img = page.bgType === 'image' && bgImage;
   r.classList.toggle('has-image', !!img);
-  bg.style.background = page.bgType === 'color' ? page.bgColor
-    : page.bgType === 'gradient' ? `linear-gradient(${page.bgAngle}deg, ${page.bgColor}, ${page.bgColor2})`
-    : img ? `center / cover no-repeat url("${bgImage}")` : 'var(--base)';
+  bg.style.background = look.bg || (img ? `center / cover no-repeat url("${bgImage}")` : 'var(--base)');
   bg.style.filter = page.blur ? `blur(${page.blur}px)` : '';
   bg.style.setProperty('--dim', (page.dim / 100).toString());
   document.title = page.title || i18n('新标签页');
@@ -2400,22 +2404,64 @@ function applyTheme(t) {
   commit();
   toast(i18n('已换成主题：') + i18n(t.name), { t: i18n('撤销'), run: undo });
 }
-/* 主题按钮前的小圆点：左上是背景，右下是强调色 */
-const themeBase = ({ tokens: k }) => k.bgType === 'gradient' || k.bgType === 'color' ? k.bgColor
-  : k.mode === 'dark' ? '#18191b' : k.mode === 'light' ? '#f4f2ee' : mix(k.tint || DEFAULT_PAGE.tint, '#ffffff', 0.9);
+/* 预览图（HB-009）：一块缩小的页面，用 pageLook 算出的同一套 CSS 变量画，所以和套用后的样子一致。
+   nodes：要画的模块（主页配方画它自己的布局；主题画一组示例模块） */
+const THUMB_SAMPLE = () => [P('clock', { width: 12 }), P('search'), P('shortcuts', { width: 8, boxed: true }), P('note', { width: 4, boxed: true })];
+function thumbNode(n) {
+  const w = Math.max(2, Math.min(12, n.lay?.span || 12)), card = !!n.lay?.card;
+  const inner = n.type === 'clock' ? el('b', { className: 'tp-clock', textContent: '9:41' })
+    : n.type === 'search' ? el('i', { className: 'tp-search' })
+    : n.type === 'logo' ? el('b', { className: 'tp-logo', textContent: 'Aa' })
+    : n.type === 'shortcuts' ? el('span', { className: 'tp-tiles' }, [0, 1, 2, 3].map(() => el('i')))
+    : n.type === 'folders' ? el('span', { className: 'tp-chips' }, [0, 1, 2].map(() => el('i')))
+    : n.type === 'text' ? el('b', { className: 'tp-text', textContent: (n.text || 'Aa').slice(0, 8) })
+    : el('span', { className: 'tp-lines' }, el('i'), el('i'), el('i', { className: 'acc' }));
+  return el('span', { className: 'tp-m' + (card ? ' card' : ''), style: { flexBasis: `calc(${(w / 12) * 100}% - 4px)` } }, inner);
+}
+function themeThumb(p, nodes = THUMB_SAMPLE()) {
+  const look = pageLook(p);
+  const t = el('span', { className: 'tp' + (look.glass ? ' glass' : '') }, nodes.map(thumbNode));
+  t.setAttribute('aria-hidden', 'true');
+  t.dataset.mode = look.mode;
+  for (const [k, v] of Object.entries(look.vars)) t.style.setProperty(k, v);
+  t.style.background = look.bg || 'var(--base)';
+  return t;
+}
+/* 主页配方（Recipe）：一个主题加一套布局模板。套用 = 换主题 + 替换「主体」容器里的模块（顶栏不变），存一份以前的版本，一次撤销全部回来。
+   示例内容不含个人数据。官方配方的完整版（研究、开发、工作）在 HB-037 */
+const RECIPES = [
+  { id: 'focus', name: '专注', desc: '纸张主题，只有时间和搜索', theme: 'paper', layout: '极简' },
+  { id: 'dashboard', name: '仪表盘', desc: '毛玻璃主题，快捷方式、便签和书签分卡片放', theme: 'glass', layout: '卡片仪表盘' },
+  { id: 'dev', name: '开发', desc: '终端主题，左右分栏', theme: 'terminal', layout: '左右分栏' },
+];
+const recipeTheme = (r) => HBTheme.BUILTIN.find(t => t.id === r.theme);
+function applyRecipe(r) {
+  takeSnapshot('recipe');
+  page = HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, themeApplyOpts());
+  if (themeOpt.clearMods) HBTheme.clearModuleColors(root);
+  const host = findRole('main') || root; host.kids = PRESETS[r.layout](); selId = null;
+  commit();
+  toast(i18n('已套用主页配方：') + i18n(r.name), { t: i18n('撤销'), run: undo }, 6000);
+}
 function themeSection(put) {
   const opts = themeApplyOpts(), mods = HBTheme.moduleColorCount(root);
+  const card = (thumb, name, desc, on, onclick, showDesc) => {
+    const b = el('button', { className: 'tcard' + (on ? ' on' : ''), title: desc, onclick }, thumb, el('span', { className: 'tc-n', textContent: name }),
+      showDesc ? el('span', { className: 'tc-d', textContent: desc }) : null);
+    if (on != null) b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-description', desc);
+    return b;
+  };
   put(el('h5', { textContent: i18n('主题') }),
-    el('div', { className: 'btns themes', role: 'group', ariaLabel: i18n('主题') }, HBTheme.BUILTIN.map(t => {
-      const on = HBTheme.matches(page, t, DEFAULT_PAGE, opts);
-      const b = el('button', { className: 'b' + (on ? ' on' : ''), onclick: () => applyTheme(t) },
-        el('i', { className: 'dot', ariaHidden: 'true', style: { background: `linear-gradient(135deg, ${themeBase(t)} 50%, ${t.tokens.accent || DEFAULT_PAGE.accent} 50%)` } }), i18n(t.name));
-      b.setAttribute('aria-pressed', String(on));
-      return b;
-    })),
+    el('div', { className: 'tcards themes', role: 'group', ariaLabel: i18n('主题') }, HBTheme.BUILTIN.map(t =>
+      card(themeThumb(HBTheme.apply(page, t, DEFAULT_PAGE, opts)), i18n(t.name), i18n(t.desc), HBTheme.matches(page, t, DEFAULT_PAGE, opts), () => applyTheme(t)))),
     page.bgType === 'image' && bgImage ? field({ k: 'keepBg', label: i18n('保留我的背景图片'), t: 'toggle' }, themeOpt, () => renderSide()) : null,
     mods ? field({ k: 'clearMods', label: i18n('同时清除模块自己的颜色') + `（${mods}）`, t: 'toggle' }, themeOpt, () => renderSide()) : null,
-    el('p', { className: 'hint', textContent: i18n('换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。') }));
+    el('p', { className: 'hint', textContent: i18n('换主题只改配色、字体、圆角和背景；模块、快捷方式、便签等内容和自定义 CSS 不变。可以撤销。') }),
+    el('h5', { textContent: i18n('主页配方') }),
+    el('div', { className: 'tcards recipes', role: 'group', ariaLabel: i18n('主页配方') }, RECIPES.map(r =>
+      card(themeThumb(HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, opts), PRESETS[r.layout]()), i18n(r.name), i18n(r.desc), null, () => applyRecipe(r), true))),
+    el('p', { className: 'hint', textContent: i18n('主页配方 = 主题 + 布局模板：会替换「主体」容器里的模块，顶栏不变。套用前存一份以前的版本，可以撤销。') }));
 }
 const PAGE_FIELDS = [
   [i18n('外观'), [
@@ -3046,7 +3092,7 @@ async function takeSnapshot(reason, withBg) {
     if (reason === 'open') try { localStorage.setItem('hbSnapAt', String(Date.now())); } catch (_) {}
   } catch (err) { console.warn('Homebase: 保存快照失败', err); }
 }
-const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
+const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', recipe: '套用主页配方之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
 function snapshotList() {
   const ul = el('ul', { id: 'snapList', className: 'snaps' });
   const wrap = el('div', {}, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，保留最近 10 份。恢复前会先把当前的布局也存一份，恢复后可以撤销。') }));

@@ -40,24 +40,39 @@
   };
   const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const mix = (fg, bg) => ({ r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 });
+  /* 页面背景（#bg，在 body 后面）。纯色返回 [颜色]；渐变返回各个颜色（逐个算，取最差的）；图片返回 null（算不了）；没有 #bg 返回 undefined */
+  function pageBg() {
+    const g = document.querySelector('#bg'); if (!g) return undefined;
+    const s = getComputedStyle(g);
+    if (s.backgroundImage && s.backgroundImage !== 'none') {
+      if (!/gradient/.test(s.backgroundImage)) return null;
+      return (s.backgroundImage.match(/rgba?\([^)]+\)|color\(srgb [^)]+\)/g) || []).map(parse).filter(Boolean);
+    }
+    const c = parse(s.backgroundColor); return c && c.a > 0 ? [c] : undefined;
+  }
+  /* 文字下面的背景色。可能有几种（渐变背景），返回数组；算不了返回 null */
   function bgOf(el) {
     const stack = [];
+    let under;
     for (let e = el; e; e = e.parentElement) {
+      if (e === document.body) { under = pageBg(); if (under === null) return null; if (under) break; }
       const s = getComputedStyle(e);
       if (s.backgroundImage && s.backgroundImage !== 'none' && !/gradient/.test(s.backgroundImage)) return null; // 背景是图片：算不了
       const c = parse(s.backgroundColor); if (c && c.a > 0) { stack.push(c); if (c.a >= 1) break; }
     }
-    let bg = { r: 255, g: 255, b: 255, a: 1 };
-    const root = parse(getComputedStyle(document.documentElement).backgroundColor); if (root && root.a) bg = root;
-    for (const c of stack.reverse()) bg = mix(c, bg);
-    return bg;
+    let bases = under;
+    if (!bases) { const root = parse(getComputedStyle(document.documentElement).backgroundColor); bases = [root && root.a ? root : { r: 255, g: 255, b: 255, a: 1 }]; }
+    stack.reverse();
+    return bases.map(b0 => { let bg = mix(b0, { r: 255, g: 255, b: 255, a: 1 }); for (const c of stack) bg = mix(c, bg); return bg; });
   }
   function contrast(el) {
-    const s = getComputedStyle(el); const fg = parse(s.color); const bg = bgOf(el);
-    if (!fg || !bg) return null;
-    const f = mix({ ...fg, a: fg.a * (parseFloat(s.opacity) || 1) }, bg);
-    const [a, b] = [lum(f), lum(bg)].sort((x, y) => y - x);
-    return (a + 0.05) / (b + 0.05);
+    const s = getComputedStyle(el); const fg = parse(s.color); const bgs = bgOf(el);
+    if (!fg || !bgs || !bgs.length) return null;
+    return Math.min(...bgs.map(bg => {
+      const f = mix({ ...fg, a: fg.a * (parseFloat(s.opacity) || 1) }, bg);
+      const [a, b] = [lum(f), lum(bg)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    }));
   }
   function lowContrast(root = document, min = 4.5) {
     const out = [], seen = new Set();

@@ -41,8 +41,8 @@ const H = `
     memory: () => JSON.stringify({ page, root, bgImage, avatarImage, myTpl }),
     errorShown: () => [...document.querySelectorAll('#sideBody .hint, .toast')].map(e => e.textContent).join(' | '),
     /* 编辑 › 页面 里的主题按钮（HB-008） */
-    themes: async () => { setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 100)); return [...document.querySelectorAll('#side .btns.themes button')]; },
-    themeBtn: async (id) => { const t = HBTheme.BUILTIN.find(x => x.id === id); return (await H.themes()).find(b => b.textContent.trim() === i18n(t.name)); },
+    themes: async () => { setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 100)); return [...document.querySelectorAll('#side .tcards.themes button')]; },
+    themeBtn: async (id) => { const t = HBTheme.BUILTIN.find(x => x.id === id); return (await H.themes()).find(b => b.querySelector('.tc-n')?.textContent === i18n(t.name)); },
     /* 视觉字段以外的一切：模块树、其他设置 */
     nonTheme: () => { const p = { ...page }; for (const k of HBTheme.THEME_KEYS) delete p[k]; return JSON.stringify({ p, root }); },
     openTemplates: () => { setEditing(true); tab = 'block'; addOpen = true; renderSide(); return document.querySelectorAll('.tpl').length; },
@@ -866,7 +866,7 @@ export const SCENARIOS = [
             mode: page.mode, font: page.font, colors: page.colors, dataMode: document.documentElement.dataset.mode,
             other: H.nonTheme(), storedMode: st.layout?.page?.mode,
             snap: (st.layoutSnapshots || []).filter(s => s.reason === 'theme').map(s => JSON.stringify({ page: s.layout.page, root: s.layout.root })),
-            pressed: (await H.themes()).filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent.trim()),
+            pressed: (await H.themes()).filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.querySelector('.tc-n').textContent),
             toast: H.toast(),
           };`);
         if (r.err) return [r.err];
@@ -969,10 +969,87 @@ export const SCENARIOS = [
           for (const t of HBTheme.BUILTIN) { applyTheme(t); await new Promise(r => setTimeout(r, 300)); if (__hbA11y.overflowX() > 1) out.push(t.id); }
           return out;`);
         if (narrow.length) fails.push(`窄窗口下有横向滚动：${narrow.join('、')}`);
-        const en = await inPage(a, `return HBTheme.BUILTIN.map(t => t.name).filter(n => !window.HB_EN?.[n])`);
-        if (en.length) fails.push(`主题名没有英文：${en.join('、')}`);
+        const en = await inPage(a, `return [...HBTheme.BUILTIN, ...RECIPES].flatMap(t => [t.name, t.desc]).filter(n => !window.HB_EN?.[n])`);
+        if (en.length) fails.push(`主题或主页配方的名字、说明没有英文：${en.join('、')}`);
       } finally { await a.close(); }
       return fails;
+    },
+  },
+  {
+    name: 'theme-preview-matches',
+    desc: '主题预览图和套用后的页面一致（HB-009）：配色模式、毛玻璃、背景，以及文字、次要文字、卡片、边框、底色、图标底色、强调色、圆角、字体都相同',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const r = await inPage(a, `
+          const VARS = ['--fg', '--muted', '--card', '--line', '--base', '--tile', '--accent', '--radius', '--font'];
+          const look = (e) => { const cs = getComputedStyle(e); return Object.fromEntries(VARS.map(v => [v, cs.getPropertyValue(v).trim()])); };
+          const out = [];
+          for (const t of HBTheme.BUILTIN) {
+            await H.themes();
+            const card = (await H.themes()).find(b => b.querySelector('.tc-n').textContent === i18n(t.name));
+            const tp = card?.querySelector('.tp');
+            if (!tp) { out.push(t.id + '：没有预览图'); continue; }
+            const want = { mode: tp.dataset.mode, glass: tp.classList.contains('glass'), bg: getComputedStyle(tp).backgroundImage !== 'none' ? getComputedStyle(tp).backgroundImage : getComputedStyle(tp).backgroundColor, vars: look(tp) };
+            card.click(); await new Promise(r => setTimeout(r, 400));
+            const html = document.documentElement, bg = getComputedStyle(document.querySelector('#bg'));
+            const got = { mode: html.dataset.mode, glass: html.classList.contains('glass'), bg: bg.backgroundImage !== 'none' ? bg.backgroundImage : bg.backgroundColor, vars: look(html) };
+            for (const k of ['mode', 'glass', 'bg']) if (want[k] !== got[k]) out.push(t.id + '：' + k + ' 预览 ' + want[k] + '，实际 ' + got[k]);
+            for (const v of VARS) if (want.vars[v] !== got.vars[v]) out.push(t.id + '：' + v + ' 预览 ' + (want.vars[v] || '（空）') + '，实际 ' + (got.vars[v] || '（空）'));
+          }
+          return out;`);
+        return r;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'recipe-apply-undo',
+    desc: '主页配方（HB-009）：套用后主题和「主体」里的模块都换成配方的，顶栏不变；预览图画的模块和套用后一样多；存「套用主页配方之前」；一次撤销全部回来；套用后对比度达到 AA',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      try {
+        const fails = [];
+        const ids = await inPage(a, `return RECIPES.map(r => r.id)`);
+        if (ids.length < 3) fails.push(`主页配方只有 ${ids.length} 个`);
+        for (const id of ids) {
+          const r = await inPage(a, `
+            const rc = RECIPES.find(x => x.id === '${id}');
+            // 先改一点：套用前的样子和已有的版本不同，才看得出套用前有没有另存一份
+            (H.note() || {}).text = '配方前 ${id}'; flushSave(); await new Promise(r => setTimeout(r, 200));
+            const before = JSON.stringify({ page, root }), top = JSON.stringify(findRole('header') || null);
+            await H.themes();
+            const card = [...document.querySelectorAll('#side .tcards.recipes button')].find(b => b.querySelector('.tc-n').textContent === i18n(rc.name));
+            if (!card) return { err: '没有「' + rc.name + '」的卡片' };
+            const thumbCount = card.querySelectorAll('.tp-m').length;
+            card.click(); await new Promise(r => setTimeout(r, 500));
+            const main = findRole('main'), want = PRESETS[rc.layout]().map(n => n.type);
+            const res = {
+              theme: HBTheme.matches(page, HBTheme.BUILTIN.find(t => t.id === rc.theme), DEFAULT_PAGE),
+              types: JSON.stringify(main.kids.map(n => n.type)) === JSON.stringify(want), thumbCount, count: main.kids.length,
+              top: JSON.stringify(findRole('header') || null) === top,
+              snap: (__hbMock.local.layoutSnapshots || []).some(s => s.reason === 'recipe' && JSON.stringify({ page: s.layout.page, root: s.layout.root }) === before),
+              stored: (__hbMock.local.layout?.page?.mode) === page.mode,
+              toast: H.toast(),
+            };
+            setEditing(false); await new Promise(r => setTimeout(r, 400));
+            res.low = __hbA11y.lowContrast();
+            undo(); await new Promise(r => setTimeout(r, 400));
+            res.back = JSON.stringify({ page, root }) === before;
+            const sp = JSON.parse(H.stored()); res.backStored = JSON.stringify({ page: sp.page, root: sp.root }) === before;
+            return res;`);
+          if (r.err) { fails.push(r.err); continue; }
+          if (!r.theme) fails.push(`${id}：套用后不是配方的主题`);
+          if (!r.types) fails.push(`${id}：「主体」里的模块不是配方的布局`);
+          if (r.thumbCount !== r.count) fails.push(`${id}：预览图画了 ${r.thumbCount} 个模块，套用后有 ${r.count} 个`);
+          if (!r.top) fails.push(`${id}：顶栏被改了`);
+          if (!r.snap) fails.push(`${id}：没有存「套用主页配方之前」的版本`);
+          if (!r.stored) fails.push(`${id}：套用后没有保存`);
+          if (!r.toast) fails.push(`${id}：没有提示`);
+          if (r.low.length) fails.push(`${id}：套用后 ${r.low.length} 处对比度不足，比如 ${r.low.slice(0, 2).join('；')}`);
+          if (!r.back || !r.backStored) fails.push(`${id}：撤销一次没有完全回到套用前（内存 ${r.back}，存储 ${r.backStored}）`);
+        }
+        return fails;
+      } finally { await a.close(); }
     },
   },
 ];
