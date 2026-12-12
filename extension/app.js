@@ -106,6 +106,8 @@ const ICONS = {
   down: '<path d="m6 9 6 6 6-6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  brush: '<path d="M14.5 4.5 19.5 9.5 11 18l-5-5z"/><path d="M6 13c-2 0-2.5 2-2.5 3.5S2.5 20 2.5 20s4 .5 5.5-1 1.5-3 1-4"/>',
+  paste: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3.5h6v1M9 11h6M9 15h4"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   fill: '<path d="M17 17 7 7M7 15V7h8"/>',
@@ -2245,7 +2247,11 @@ async function nodeEl(n, par) {
 /* ================= 编辑：选中、工具条、拖动 ================= */
 function editHooks(w, n, par) {
   if (selId === n.id) w.classList.add('sel');
-  w.addEventListener('click', (e) => { if (!editing) return; e.stopPropagation(); if (e.target.closest('.tools')) return; select(n.id); });
+  if (multiOn() && multi.includes(n.id)) w.classList.add('msel');
+  w.addEventListener('click', (e) => {
+    if (!editing) return; e.stopPropagation(); if (e.target.closest('.tools')) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(n.id); else select(n.id); // 按住 Shift / ⌘ / Ctrl 点：多选（HB-022）
+  });
   if (n.id === 'root') return;
   const L = n.lay, free = L.pos === 'abs' || L.pos === 'fixed', locked = lockSet.has(n.id);
   let handle;
@@ -2407,8 +2413,13 @@ document.addEventListener('dragend', endDrag); // 来源还在页面上时的保
 /* 模块操作 */
 const commit = () => { save(); render(); renderSide(); };
 function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
-function markSel() { $$('.node.sel').forEach(x => x.classList.remove('sel')); if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t); }
+function markSel() {
+  $$('.node.sel,.node.msel').forEach(x => x.classList.remove('sel', 'msel'));
+  if (multiOn()) for (const id of multi) $(`.node[data-id="${id}"]`)?.classList.add('msel');
+  if (!selId) return; const t = $(`.node[data-id="${selId}"]`); t?.classList.add('sel'); toolsIn(t);
+}
 function select(id) {
+  if (multi.length) { multi = []; markSel(); } // 普通的点击结束多选
   const moved = selId !== id;
   if (moved) { setTimeout(swapSide, 0); unfoldTo(id); }
   selId = id; tab = 'block'; if (revealInTabs(id)) render(); else markSel(); renderSide();
@@ -2441,6 +2452,109 @@ function wrapInBox(id) {
   if (!b) return; selId = b.id; commit();
 }
 function unwrap(id) { if (lockStop('unwrap', id)) return; const next = HBTree.unwrapNode(root, id); if (next == null) return; selId = next; commit(); }
+
+/* ================= 多选、批量操作、复制样式（HB-022） =================
+   按住 Shift / ⌘ / Ctrl 点画布上的模块或结构里的行，多选同一个容器里的模块（不能跨层级：core/tree.js 的 siblingSet）。
+   多选时右侧换成批量操作：包进新容器、复制、删除、锁定、隐藏、对齐、占几列、粘贴样式。每个批量操作改完只保存一次，
+   所以是一步撤销；有一个被锁挡住就整批不做。普通的点击、Esc、退出编辑结束多选。
+   复制样式只记在这个标签页里（styleClip），样式的范围见 HBTree.copyStyle */
+let multi = [], styleClip = null;
+const multiOn = () => multi.length > 1;
+function toggleMulti(id) {
+  if (!id || id === 'root') return;
+  const base = multiOn() ? multi.slice() : selId && selId !== 'root' ? [selId] : [];
+  let next;
+  if (base.includes(id)) next = base.filter(x => x !== id);
+  else {
+    if (base.length && !HBTree.siblingSet(root, [...base, id])) { toast(i18n('只能多选同一个容器里的模块')); return; }
+    next = [...base, id];
+  }
+  if (next.length < 2) { multi = []; if (next[0]) select(next[0]); else { selId = null; markSel(); renderSide(); } return; }
+  multi = next; selId = id === selId || !next.includes(id) ? next[next.length - 1] : id;
+  tab = 'block'; markSel(); renderSide();
+}
+/* 撤销、重做、导入以后，多选里可能有已经不存在或不再是兄弟的模块：去掉不存在的，剩下的不合格就结束多选 */
+function pruneMulti() {
+  if (!multi.length) return;
+  multi = multi.filter(id => locate(id));
+  if (multi.length < 2 || !HBTree.siblingSet(root, multi)) { multi = []; markSel(); }
+  else if (!multi.includes(selId)) selId = multi[multi.length - 1];
+}
+function endMulti() { if (!multi.length) return false; multi = []; markSel(); renderSide(); return true; }
+/* 批量操作。op: group | dup | remove | lock | hide | self:<值> | span:<值> | paste */
+function batch(op) {
+  const ids = multi.slice(), S = HBTree.siblingSet(root, ids);
+  if (!S || ids.length < 2) { endMulti(); return; }
+  const nodes = S.list.map(x => x.n);
+  const guard = { group: 'move', dup: 'dup', remove: 'remove' }[op];
+  if (guard) {
+    const b = HBTree.batchBlocker(root, guard, ids);
+    if (b) { const hit = ids.find(id => HBTree.lockBlocker(root, guard, id) === b); return lockToast(lockMsg(guard, b, hit), b); }
+  }
+  if (op === 'group') {
+    const pl = S.p.lay, g = HBTree.groupNodes(root, ids, (keep, kids) => box(i18n('容器'), { ...keep, dir: pl.disp === 'grid' || pl.dir === 'row' ? 'row' : 'col', wrap: true, items: 'stretch' }, kids));
+    if (!g) return;
+    multi = []; selId = g.id; commit(); toast(i18nf('已把 {0} 个模块包进一个新容器', nodes.length)); return;
+  }
+  if (op === 'dup') { const c = HBTree.dupNodes(root, ids); if (!c) return; multi = c.map(x => x.id); selId = multi[multi.length - 1]; commit(); return; }
+  if (op === 'remove') { if (!HBTree.removeNodes(root, ids)) return; multi = []; selId = null; commit(); toast(i18nf('已删除 {0} 个模块', nodes.length)); return; }
+  if (op === 'lock') { const on = !nodes.every(HBTree.isLocked); for (const n of nodes) { if (on) n.lay.lock = true; else delete n.lay.lock; } commit(); return; }
+  if (op === 'hide') { const on = !nodes.every(n => n.lay.hide); for (const n of nodes) n.lay.hide = on; commit(); return; }
+  if (op === 'paste') {
+    if (!styleClip) return;
+    let changed = 0; for (const n of nodes) if (HBTree.pasteStyle(n, styleClip)) changed++;
+    if (!changed) { toast(i18n('样式没有变化')); return; }
+    commit(); toast(i18nf('已把样式贴到 {0} 个模块', changed)); return;
+  }
+  const [k, v] = op.split(':');
+  if (k === 'self' || k === 'span') {
+    const val = k === 'span' ? +v : v;
+    if (nodes.every(n => n.lay[k] === val)) return;
+    for (const n of nodes) n.lay[k] = val;
+    commit();
+  }
+}
+function copyStyleOf(id) { const n = locate(id)?.n; if (!n || id === 'root') return; styleClip = HBTree.copyStyle(n); toast(i18nf('已复制「{0}」的样式', nodeName(n))); renderSide(); }
+function pasteStyleTo(id) {
+  if (!styleClip) return toast(i18n('还没有复制样式'));
+  if (multiOn()) return batch('paste');
+  const n = locate(id)?.n; if (!n || id === 'root') return;
+  if (!HBTree.pasteStyle(n, styleClip)) return toast(i18n('样式没有变化'));
+  commit(); toast(i18nf('已把样式贴到「{0}」', nodeName(n)));
+}
+/* 多选时右侧的内容 */
+function multiPanel() {
+  const S = HBTree.siblingSet(root, multi); if (!S) return [];
+  const nodes = S.list.map(x => x.n), pl = S.p.lay;
+  const allLock = nodes.every(HBTree.isLocked), allHide = nodes.every(n => n.lay.hide);
+  const same = (k) => nodes.every(n => n.lay[k] === nodes[0].lay[k]) ? nodes[0].lay[k] : null;
+  const segOf = (k, opts, name) => el('div', { className: 'seg', role: 'group', ariaLabel: name }, opts.map(([v, lab]) => {
+    const b = el('button', { className: same(k) == v ? 'on' : '', textContent: lab, onclick: () => batch(k + ':' + v) });
+    b.setAttribute('aria-pressed', String(same(k) == v)); return b;
+  }));
+  const row = (label, ctl) => el('div', { className: 'f' }, el('span', { textContent: label }), ctl);
+  const out = [
+    el('div', { className: 'selhead multi' }, icoEl('blocks', 'ti'), el('strong', { textContent: i18nf('已选 {0} 个模块', nodes.length) }),
+      el('button', { className: 'mini', title: i18n('取消多选（Esc）'), ariaLabel: i18n('取消多选'), innerHTML: ico('x'), onclick: endMulti })),
+    el('p', { className: 'hint mlist', textContent: i18nf('在「{0}」里：', nodeName(S.p)) + nodes.map(nodeName).join('、') }),
+    el('div', { className: 'btns mbtns' },
+      el('button', { className: 'b', onclick: () => batch('group') }, icoEl('wrap'), i18n('包进新容器')),
+      el('button', { className: 'b', onclick: () => batch('dup') }, icoEl('copy'), i18n('复制')),
+      el('button', { className: 'b' + (allLock ? ' on' : ''), ariaPressed: String(allLock), onclick: () => batch('lock') }, icoEl(allLock ? 'lock' : 'unlock'), allLock ? i18n('解锁') : i18n('锁定')),
+      el('button', { className: 'b' + (allHide ? ' on' : ''), ariaPressed: String(allHide), onclick: () => batch('hide') }, icoEl(allHide ? 'eyeoff' : 'eye'), allHide ? i18n('显示') : i18n('隐藏')),
+      el('button', { className: 'b danger', onclick: () => batch('remove') }, icoEl('trash'), i18n('删除'))),
+    el('h5', { textContent: i18n('对齐和尺寸') }),
+    pl.disp === 'grid'
+      ? row(i18n('格子里对齐'), segOf('self', [['auto', i18n('跟随')], ['start', i18n('顶部')], ['center', i18n('居中')], ['end', i18n('底部')], ['stretch', i18n('拉伸')]], i18n('格子里对齐')))
+      : row(i18n('自身对齐'), segOf('self', [['auto', i18n('跟随')], ['start', i18n('起点')], ['center', i18n('居中')], ['end', i18n('终点')], ['stretch', i18n('拉伸')]], i18n('自身对齐'))),
+    pl.disp === 'grid' ? row(i18n('占几列'), segOf('span', [3, 4, 6, 8, 12].filter(c => c <= (pl.cols || 12)).map(c => [c, String(c)]), i18n('占几列'))) : null,
+    el('h5', { textContent: i18n('样式') }),
+    styleClip ? el('div', { className: 'btns mbtns' }, el('button', { className: 'b', onclick: () => batch('paste') }, icoEl('brush'), i18n('粘贴样式'))) : null,
+    el('p', { className: 'hint', textContent: styleClip ? i18n('粘贴的是卡片背景、内边距、颜色、内容对齐和 CSS 类名；位置、尺寸、外边距不变。') : i18n('先选中一个模块，在它的设置里点「复制样式」。') }),
+    el('p', { className: 'hint', textContent: i18n('每个操作都可以一步撤销。按住 Shift、⌘ 或 Ctrl 点模块可以加选或取消；只能多选同一个容器里的模块。') }),
+  ];
+  return out;
+}
 
 /* ---------- 锁定（HB-019） ----------
    lay.lock：编辑时防止误拖、误删。锁定的模块（是容器时连同里面的模块）不能拖动、移动、删除、拆开，也不能往里放进或移出模块；
@@ -2980,7 +3094,8 @@ function treeEl(n, par, depth = 0, inh = {}) {
   const isRoot = n.id === 'root', nm = nodeName(n);
   const own = HBTree.isLocked(n), lockIn = !own && inh.lock, hideIn = !n.lay.hide && inh.hide;
   const foldable = !isRoot && !!n.kids?.length;
-  const row = el('div', { className: 'tr' + (selId === n.id ? ' on' : '') + (n.lay.hide ? ' hid' : '') + (hideIn ? ' hid-in' : '') + (own ? ' lk' : '') + (lockIn ? ' lk-in' : ''),
+  const inMulti = multiOn() && multi.includes(n.id);
+  const row = el('div', { className: 'tr' + (selId === n.id || inMulti ? ' on' : '') + (n.lay.hide ? ' hid' : '') + (hideIn ? ' hid-in' : '') + (own ? ' lk' : '') + (lockIn ? ' lk-in' : ''),
     draggable: !isRoot && !own && !lockIn },
     el('span', { className: 'tw' + (foldable ? '' : ' none'), title: foldable ? (treeFold.has(n.id) ? i18n('展开') : i18n('折叠')) : '',
       onclick: (e) => { if (!foldable) return; e.stopPropagation(); if (!treeQ.trim()) setFold(n.id, !treeFold.has(n.id)); } }, foldable ? icoNode('chevr') : null),
@@ -2996,12 +3111,12 @@ function treeEl(n, par, depth = 0, inh = {}) {
   row.dataset.q = [nm, T?.name, extra].filter(Boolean).join(' ').toLowerCase();
   if (foldable) row.dataset.fold = '1';
   const pick = () => { select(n.id); revealOnCanvas(n.id); };
-  row.onclick = pick;
+  row.onclick = (e) => { if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(n.id); else pick(); };
   // 键盘：Tab 到这一行，回车或空格选中（HB-014）；上下、Home / End 换行，左右折叠 / 展开（HB-019）
-  row.tabIndex = 0; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', String(selId === n.id));
+  row.tabIndex = 0; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', String(selId === n.id || inMulti));
   row.onkeydown = (e) => {
     if (e.target !== row) return;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); return; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (e.shiftKey) toggleMulti(n.id); else pick(); return; } // Shift+回车 / 空格：加选（HB-022）
     treeNav(e, row, n, foldable);
   };
   row.addEventListener('mouseenter', () => $(`.node[data-id="${n.id}"]`)?.classList.add('peek'));
@@ -3099,6 +3214,7 @@ function renderSide() {
 }
 function renderSideBody() {
   if (!editing) return;
+  pruneMulti();
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const body = $('#sideBody'), keepScroll = body.dataset.tab === tab ? body.scrollTop : 0;
   body.replaceChildren(); body.dataset.tab = tab;
@@ -3151,11 +3267,12 @@ function renderSideBody() {
         el('button', { className: 'mini', title: i18n('删除模板'), innerHTML: ico('trash'), onclick: (e) => { e.stopPropagation(); delTpl(x.id); } })))) : null,
       el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('从文件导入模块…'), onclick: importNode })));
     // 结构树
-    put(el('h5', { textContent: i18n('结构') }), treeSearch(), el('ul', { className: 'tree', role: 'tree', ariaLabel: i18n('结构') }, treeEl(root, null)),
+    put(el('h5', { textContent: i18n('结构') }), treeSearch(), el('ul', { className: 'tree', role: 'tree', ariaLabel: i18n('结构'), ariaMultiSelectable: 'true' }, treeEl(root, null)),
       el('p', { className: 'tcount', role: 'status' }),
-      !n ? el('p', { className: 'hint', textContent: i18n('点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。') }) : null);
+      !n ? el('p', { className: 'hint', textContent: i18n('点页面上或上面列表里的模块来设置它。拖动列表里的行可以调整顺序、放进别的容器。按住 Shift 点可以多选。') }) : null);
     applyTreeFilter();
-    if (n) {
+    if (multiOn()) put(...multiPanel());
+    else if (n) {
       const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
       const T = TYPES[n.type];
       const ownLock = HBTree.isLocked(n), lockBy = HBTree.lockOf(root, n.id);
@@ -3167,6 +3284,8 @@ function renderSideBody() {
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('下移'), innerHTML: ico('arrowdown'), onclick: () => moveBy(n.id, 1) }) : null,
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('包进一个新容器'), innerHTML: ico('wrap'), onclick: () => wrapInBox(n.id) }) : null,
         n.kids && n.id !== 'root' ? el('button', { className: 'mini', title: i18n('拆开容器（保留里面的模块）'), innerHTML: ico('unwrap'), onclick: () => unwrap(n.id) }) : null,
+        n.id !== 'root' ? el('button', { className: 'mini', title: i18nf('复制样式（{0}）', KEYS.copyStyle), innerHTML: ico('brush'), onclick: () => copyStyleOf(n.id) }) : null,
+        n.id !== 'root' && styleClip ? el('button', { className: 'mini', title: i18nf('粘贴样式（{0}）', KEYS.pasteStyle), innerHTML: ico('paste'), onclick: () => pasteStyleTo(n.id) }) : null,
         el('button', { className: 'mini', title: i18n('存为我的模板'), innerHTML: ico('star'), onclick: () => saveTpl(n) }),
         el('button', { className: 'mini', title: i18n('导出成文件'), innerHTML: ico('download'), onclick: () => exportNode(n) }),
         n.id !== 'root' ? el('button', { className: 'mini', title: i18n('复制'), innerHTML: ico('copy'), onclick: () => dup(n.id) }) : null,
@@ -3355,7 +3474,7 @@ function setEditing(on) {
   applySideMin();
   if (on) showAnim($('#side')); else hideAnim($('#side'), 220);
   setTimeout(fitBars, 320);
-  if (!on) { selId = null; treeQ = ''; }
+  if (!on) { selId = null; treeQ = ''; multi = []; }
   render(); renderSide();
 }
 $('#editBtn').onclick = () => setEditing(true);
@@ -3367,7 +3486,14 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches?.('textarea, select, [contenteditable=true], [contenteditable=plaintext-only], input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file])');
   if (mod && !e.altKey && e.key.toLowerCase() === 'z' && editing && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y' && editing && !typing) { e.preventDefault(); redo(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && editing && !typing && multiOn()) { e.preventDefault(); batch('remove'); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && editing && !typing && selId && selId !== 'root') { e.preventDefault(); remove(selId); return; }
+  // 复制 / 粘贴样式：⌥⌘C / ⌥⌘V（Windows、Linux 上 Ctrl+Alt+C / V）（HB-022）
+  if (mod && e.altKey && editing && !typing && (e.code === 'KeyC' || e.code === 'KeyV')) {
+    e.preventDefault();
+    if (e.code === 'KeyC') { if (selId && !multiOn()) copyStyleOf(selId); } else pasteStyleTo(selId);
+    return;
+  }
   if (e.key === '/' && !mod && !typing && $('#modal').hidden) {
     const inp = $('.search input');
     if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
@@ -3377,6 +3503,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (menus.length) { closeMenus(0); return; }
   if (themePv) { endThemePreview(); toast(i18n('已取消预览，外观没有改')); return; }
+  if ($('#modal').hidden && editing && endMulti()) return; // 先结束多选，再按一次才退出编辑（HB-022）
   if (!$('#modal').hidden) closeModal();
   else if (editing) setEditing(false);
 });
@@ -3558,7 +3685,7 @@ addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0)
 
 /* 快捷键提示按系统写（HB-014）：Mac 上 ⌘Z / ⇧⌘Z，其他系统 Ctrl+Z / Ctrl+Y（两种按法在所有系统上都能用） */
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
-const KEYS = IS_MAC ? { undo: '⌘Z', redo: '⇧⌘Z' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Y' };
+const KEYS = IS_MAC ? { undo: '⌘Z', redo: '⇧⌘Z', copyStyle: '⌥⌘C', pasteStyle: '⌥⌘V' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Y', copyStyle: 'Ctrl+Alt+C', pasteStyle: 'Ctrl+Alt+V' };
 $('#undoBtn').title = i18nf('撤销（{0}）', KEYS.undo);
 $('#redoBtn').title = i18nf('重做（{0}）', KEYS.redo);
 /* 输入法正在选词时的按键（中文、日文输入时按回车是确认候选词，不是提交） */

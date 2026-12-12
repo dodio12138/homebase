@@ -1910,4 +1910,136 @@ export const SCENARIOS = [
       } finally { await a.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }).catch(() => {}); await a.close(); }
     },
   },
+  {
+    name: 'multi-select',
+    desc: '多选和批量操作（HB-022）：Shift 点画布 / 结构树、Shift+回车加选；不能跨容器多选；包进新容器、复制、删除（含删除键）、锁定、隐藏、对齐、占几列、粘贴样式每个都是一步撤销，撤销后和原来完全一样；有一个被锁挡住就整批不做；复制样式只带外观（⌥⌘C / ⌥⌘V）；Esc 先结束多选、再按才退出编辑；多选面板的名字、对比度、字号',
+    async run(b, origin) {
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const ev = (js) => a.eval(`(async () => { ${js} })()`);
+      const J = async (js) => JSON.parse(await a.eval(`JSON.stringify((() => { ${js} })())`));
+      const snap = () => J(`flushSave(); return { L: JSON.stringify(root), u: undoStack.length }`);
+      const kids = (id) => J(`return locate('${id}').n.kids.map(k => k.id)`);
+      const pt = (sel) => J(`const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + 8), y: Math.round(r.top + 8) }`); // 模块的左上角（内边距里），避开模块里能点的东西
+      const click = async (sel, mods = 0) => { const p = await pt(sel); await sleep2(80); for (const type of ['mousePressed', 'mouseReleased']) await a.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1, modifiers: mods }); await sleep2(150); };
+      const key = async (k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(150); };
+      const SHIFT = 8, ALT = 1, CMD = process.platform === 'darwin' ? 4 : 2;
+      // 一次批量操作：只多一步撤销，撤销后和原来完全一样
+      const oneStep = async (label, act, check) => {
+        const s0 = await snap(); await act(); await sleep2(150); const s1 = await snap();
+        want(s1.u === s0.u + 1, `${label}：撤销 ${s0.u} → ${s1.u}，应该正好多一步`);
+        if (check) await check();
+        await ev(`undo()`); await sleep2(150);
+        want((await snap()).L === s0.L, `${label}：撤销后和原来不一样`);
+      };
+      const reselect = async () => { await ev(`select('note-12')`); await sleep2(100); await click('.node[data-id="todo-13"]', SHIFT); await click('.node[data-id="weather-14"]', SHIFT); };
+      const btn = (txt) => ev(`[...document.querySelectorAll('#sideBody .mbtns .b, #sideBody .btns .b')].find(b => b.textContent.trim() === ${JSON.stringify(txt)}).click()`);
+      try {
+        await a.front();
+        await ev(`setEditing(true)`); await sleep2(300);
+        // A. Shift 点画布多选
+        await click('.node[data-id="note-12"]');
+        await click('.node[data-id="todo-13"]', SHIFT);
+        await click('.node[data-id="weather-14"]', SHIFT);
+        const A = await J(`return { multi, msel: [...document.querySelectorAll('.node.msel')].map(x => x.dataset.id), ol: (() => { document.getAnimations().forEach(x => x.finish()); const c = getComputedStyle(document.querySelector('.node.msel:not(.sel)')); return [c.outlineStyle, c.outlineWidth, c.outlineColor === getComputedStyle(document.querySelector('.node.sel')).outlineColor].join(); })(), head: document.querySelector('#sideBody .selhead.multi')?.textContent || '',
+          rows: [...document.querySelectorAll('#sideBody .tr[aria-selected="true"]')].map(x => x.dataset.id), ms: document.querySelector('#sideBody .tree')?.getAttribute('aria-multiselectable') }`);
+        want(A.multi.join() === 'note-12,todo-13,weather-14' && A.msel.length === 3 && A.ol === 'dashed,2px,true' && A.head.includes('3') && A.rows.length === 3 && A.ms === 'true', `Shift 点多选：${JSON.stringify(A)}`);
+        // 跨容器：不加，提示
+        await click('.node[data-id="clock-27"]', SHIFT);
+        want((await J(`return multi`)).join() === 'note-12,todo-13,weather-14', '跨容器多选没有被拒绝');
+        want(/同一个容器/.test(await a.eval(`document.querySelector('.toast')?.textContent || ''`)), '跨容器多选没有提示');
+        // Shift 再点一次取消
+        await click('.node[data-id="todo-13"]', SHIFT);
+        want((await J(`return multi`)).join() === 'note-12,weather-14', 'Shift 再点没有取消');
+        await click('.node[data-id="todo-13"]', SHIFT);
+        // 名字、对比度、字号（浅色、夜间）
+        for (const th of ['default', 'night']) {
+          await ev(`applyTheme(HBTheme.BUILTIN.find(t => t.id === '${th}')); await new Promise(r => setTimeout(r, 400)); document.getAnimations().forEach(x => x.finish())`);
+          const un = await a.eval(`JSON.stringify(__hbA11y.unnamed(document.querySelector('#sideBody')))`), low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('#sideBody')))`);
+          want(un === '[]', `${th}：多选面板有没有名字的控件：${un}`);
+          want(low === '[]', `${th}：多选面板对比度不够：${low}`);
+        }
+        const small = await a.eval(`JSON.stringify([...document.querySelectorAll('#sideBody .selhead.multi, #sideBody .mlist, #sideBody .mbtns, #sideBody .seg')].flatMap(e => [e, ...e.querySelectorAll('*')]).filter(e => e.childNodes[0]?.nodeType === 3 && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 11.5).map(e => e.textContent.trim().slice(0, 8)))`);
+        want(small === '[]', '多选面板有小于 11.5 px 的字：' + small);
+        await ev(`applyTheme(HBTheme.BUILTIN.find(t => t.id === 'default'))`); await sleep2(200);
+        // applyTheme 是一步撤销，下面从这里开始比较
+        await reselect();
+
+        // B. 包进新容器
+        await oneStep('包进新容器', () => btn('包进新容器'), async () => {
+          const k = await kids('box-8'), g = k[3];
+          want(k.indexOf('note-12') < 0 && (await kids(g)).join() === 'note-12,todo-13,weather-14', `分组后：主体 ${k}，新容器 ${await kids(g)}`);
+        });
+        await reselect();
+        // C. 复制
+        const n0 = (await kids('box-8')).length;
+        await oneStep('复制', () => btn('复制'), async () => {
+          const k = await kids('box-8');
+          want(k.length === n0 + 3 && k.slice(3, 6).join() === 'note-12,todo-13,weather-14' && k.slice(6, 9).every(x => !/^(note-12|todo-13|weather-14)$/.test(x)), `复制后：${k.slice(2, 10)}`);
+          want((await J(`return HBTree.duplicateIds(root).length`)) === 0, '复制后有重复的 id');
+          want((await J(`return multi.length`)) === 3, '复制后应该选中 3 个副本');
+        });
+        await reselect();
+        // D. 对齐、占几列、隐藏、锁定
+        await oneStep('对齐', () => ev(`batch('self:center')`), async () => want((await J(`return ['note-12','todo-13','weather-14'].map(id => locate(id).n.lay.self)`)).every(x => x === 'center'), '对齐没有改到每一个'));
+        await reselect();
+        await oneStep('占几列', () => ev(`[...document.querySelectorAll('#sideBody .seg[aria-label="占几列"] button')].find(b => b.textContent === '4').click()`), async () => want((await J(`return ['note-12','todo-13','weather-14'].map(id => locate(id).n.lay.span)`)).every(x => x === 4), '占几列没有改到每一个'));
+        await reselect();
+        await oneStep('隐藏', () => btn('隐藏'), async () => want((await J(`return ['note-12','todo-13','weather-14'].every(id => locate(id).n.lay.hide)`)), '隐藏没有改到每一个'));
+        await reselect();
+        await oneStep('锁定', () => btn('锁定'), async () => want((await J(`return ['note-12','todo-13','weather-14'].every(id => locate(id).n.lay.lock === true)`)), '锁定没有改到每一个'));
+        await reselect();
+        // E. 有一个被锁：分组、删除、删除键都整批不做
+        await ev(`locate('todo-13').n.lay.lock = true; commit()`); await sleep2(150); await reselect();
+        const s5 = await snap();
+        await btn('包进新容器'); await btn('删除'); await key('Delete', 'Delete', 46);
+        const s5b = await snap();
+        want(s5b.L === s5.L && s5b.u === s5.u, '有一个锁定的模块时，批量分组 / 删除还是改了布局');
+        want(/解锁/.test(await a.eval(`document.querySelector('.toast')?.textContent || ''`)), '被锁挡住时提示里没有「解锁」');
+        await ev(`undo()`); await sleep2(150); await reselect();
+        // 撤销以后多选里的模块不存在了：结束多选，不报错
+        await reselect(); await btn('复制'); await sleep2(150);
+        want((await J(`return multi.length`)) === 3, '复制后应该选中 3 个副本（撤销前）');
+        await ev(`undo()`); await sleep2(150);
+        const P = await J(`return { multi: multi.length, panel: !!document.querySelector('#sideBody .selhead.multi'), msel: document.querySelectorAll('.node.msel').length }`);
+        want(P.multi === 0 && !P.panel && P.msel === 0, '撤销后多选里的模块不存在了，应该结束多选：' + JSON.stringify(P));
+        await reselect();
+        // F. 删除键
+        await oneStep('删除键', () => key('Delete', 'Delete', 46), async () => {
+          const k = await kids('box-8');
+          want(!k.includes('note-12') && !k.includes('todo-13') && !k.includes('weather-14'), '删除键没有删掉多选的模块');
+        });
+        // G. 复制样式 / 粘贴样式（快捷键）
+        await ev(`const w = locate('weather-14').n; w.colors = { '--card': '#223344' }; w.lay.p = [5, 6, 7, 8]; commit()`); await sleep2(150);
+        await ev(`select('weather-14')`); await sleep2(100);
+        await key('ç', 'KeyC', 67, ALT | CMD);
+        want(/样式/.test(await a.eval(`document.querySelector('.toast')?.textContent || ''`)) && await a.eval(`!!styleClip`), '⌥⌘C 没有复制样式');
+        await ev(`const n = locate('note-12').n; n.lay.card = false; n.lay.span = 5; n.lay.m = [1, 1, 1, 1]; commit()`); await sleep2(150);
+        await ev(`select('note-12')`); await sleep2(100); await click('.node[data-id="todo-13"]', SHIFT);
+        const lowP = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('#sideBody')))`);
+        want(lowP === '[]' && await a.eval(`!!document.querySelector('#sideBody .mbtns .b svg') && [...document.querySelectorAll('#sideBody .b')].some(b => b.textContent.trim() === '粘贴样式')`), '复制样式后多选面板应该有「粘贴样式」按钮且对比度够：' + lowP);
+        await oneStep('粘贴样式', () => key('√', 'KeyV', 86, ALT | CMD), async () => {
+          const R = await J(`return ['note-12', 'todo-13'].map(id => { const n = locate(id).n; return { card: n.lay.card, p: n.lay.p, c: n.colors?.['--card'], span: n.lay.span, m: n.lay.m }; })`);
+          want(R.every(x => x.card === true && JSON.stringify(x.p) === '[5,6,7,8]' && x.c === '#223344'), '粘贴样式没有贴到每一个：' + JSON.stringify(R));
+          want(R[0].span === 5 && JSON.stringify(R[0].m) === '[1,1,1,1]', '粘贴样式改了占几列或外边距：' + JSON.stringify(R[0]));
+        });
+        // H. 结构树：Shift+回车加选；Esc 先结束多选再退出编辑
+        await ev(`select('note-12'); await new Promise(r => setTimeout(r, 100)); document.querySelector('#sideBody .tr[data-id="todo-13"]').focus()`);
+        await key('Enter', 'Enter', 13, SHIFT);
+        want((await J(`return multi`)).join() === 'note-12,todo-13', 'Shift+回车没有加选');
+        await ev(`document.activeElement?.blur()`);
+        await key('Escape', 'Escape', 27);
+        const H1 = await J(`return { multi: multi.length, editing }`);
+        want(H1.multi === 0 && H1.editing, `第一次 Esc 应该只结束多选：${JSON.stringify(H1)}`);
+        await key('Escape', 'Escape', 27);
+        want(!(await J(`return editing`)), '第二次 Esc 应该退出编辑');
+
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
 ];

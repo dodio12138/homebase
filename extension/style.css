@@ -833,3 +833,9 @@ html.side-min #doneBtn{padding:0;width:38px;font-size:12px;margin-left:0}
 #sideMinBtn svg{width:16px;height:16px}
 .seg.pvw button:disabled{opacity:.45;cursor:not-allowed}
 .seg.pvw button:disabled:hover{color:var(--ui-muted)}
+/* 多选（HB-022）：加选的模块虚线框，主选中的仍是实线框 */
+body.editing .node.msel:not(.sel){outline:2px dashed var(--ui-accent);outline-offset:2px}
+#side .selhead.multi strong{flex:1}
+#side .mlist{margin-top:4px}
+#side .mbtns{flex-wrap:wrap}
+#side .mbtns .b svg{width:15px;height:15px;flex:none}

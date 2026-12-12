@@ -174,8 +174,71 @@
     return { host, index, noop: S.p === host && S.i === index };
   }
 
+  /* ---------- 多选和批量操作（HB-022） ----------
+   * 多选只能是同一个容器里的模块（不含根）：这样分组、复制、删除都不会跨层级移动。
+   * siblingSet 返回 { p, list }，list 按在容器里的位置排好；不合格（有不存在的、有根、不在同一个容器里）返回 null。 */
+  function siblingSet(root, ids) {
+    if (!Array.isArray(ids) || !ids.length) return null;
+    let p = null; const list = [];
+    for (const id of new Set(ids)) {
+      const L = locate(root, id); if (!L || !L.p) return null;
+      if (p && L.p !== p) return null;
+      p = L.p; list.push(L);
+    }
+    list.sort((x, y) => x.i - y.i);
+    return { p, list };
+  }
+  /* 批量操作会不会被锁挡住：任何一个挡住就整批不做，返回挡住的那个锁定节点。op 同 lockBlocker，'group' 按 'move' 算 */
+  function batchBlocker(root, op, ids) {
+    for (const id of ids) { const b = lockBlocker(root, op === 'group' ? 'move' : op, id); if (b) return b; }
+    return null;
+  }
+  /* 把几个兄弟节点按原来的顺序包进一个新容器，容器放在第一个的位置，沿用第一个的 span / w / grow。返回新容器 */
+  function groupNodes(root, ids, makeBox) {
+    const S = siblingSet(root, ids); if (!S) return null;
+    const first = S.list[0];
+    const b = makeBox({ span: first.n.lay.span, w: first.n.lay.w, grow: first.n.lay.grow }, S.list.map(x => x.n));
+    for (let k = S.list.length - 1; k >= 0; k--) S.p.kids.splice(S.list[k].i, 1);
+    S.p.kids.splice(first.i, 0, b);
+    return b;
+  }
+  /* 复制几个兄弟节点，副本按原来的顺序放在最后一个后面。返回副本 */
+  function dupNodes(root, ids, newId = uid) {
+    const S = siblingSet(root, ids); if (!S) return null;
+    const copies = S.list.map(x => reId(clone(x.n), newId));
+    S.p.kids.splice(S.list[S.list.length - 1].i + 1, 0, ...copies);
+    return copies;
+  }
+  /* 删除几个兄弟节点，返回被删的节点 */
+  function removeNodes(root, ids) {
+    const S = siblingSet(root, ids); if (!S) return null;
+    for (let k = S.list.length - 1; k >= 0; k--) S.p.kids.splice(S.list[k].i, 1);
+    return S.list.map(x => x.n);
+  }
+  /* 样式只含外观：卡片背景、内边距、磨砂底（只对容器）、CSS 类名、内容对齐（只对模块）、颜色。
+   * 不含位置、尺寸、占几列、外边距、隐藏和锁定 */
+  const STYLE_LAY = ['card', 'p', 'frost', 'cls'];
+  function copyStyle(n) {
+    const lay = {};
+    for (const k of STYLE_LAY) if (isObj(n.lay) && k in n.lay) lay[k] = clone(n.lay[k]);
+    const st = { lay, colors: clone(isObj(n.colors) ? n.colors : {}) };
+    if (!n.kids && 'align' in n) st.align = n.align;
+    return st;
+  }
+  /* 把样式贴到节点上，返回有没有改动 */
+  function pasteStyle(n, st) {
+    if (!isObj(st) || !isObj(n.lay)) return false;
+    const before = JSON.stringify([n.lay, n.colors, n.align]);
+    for (const k of STYLE_LAY) { if (k === 'frost' && !n.kids) continue; if (isObj(st.lay) && k in st.lay) n.lay[k] = clone(st.lay[k]); }
+    const cols = isObj(st.colors) ? st.colors : {};
+    if (Object.keys(cols).length) n.colors = clone(cols); else delete n.colors;
+    if (!n.kids && 'align' in st) n.align = st.align;
+    return JSON.stringify([n.lay, n.colors, n.align]) !== before;
+  }
+
   const HBTree = { uid, clone, walk, locate, findRole, contains, reId, duplicateIds, createNorm, dupNode, removeNode, moveBy, moveNode, wrapNode, unwrapNode,
-    isLocked, pathTo, lockOf, lockedIn, lockBlocker, moveBlocker, planMove };
+    isLocked, pathTo, lockOf, lockedIn, lockBlocker, moveBlocker, planMove,
+    siblingSet, batchBlocker, groupNodes, dupNodes, removeNodes, copyStyle, pasteStyle, STYLE_LAY };
   g.HBTree = HBTree;
   if (typeof module === 'object' && module.exports) module.exports = HBTree;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

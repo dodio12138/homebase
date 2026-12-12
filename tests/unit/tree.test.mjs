@@ -311,3 +311,70 @@ test('planMove 和 moveNode 一致：随机 3000 次，算出来的容器和位�
     if (p.noop) assert.equal(JSON.stringify(r), before, `${id} → ${tid} ${zone}：原地不动但树变了`);
   }
 });
+
+/* ---------- 多选和批量操作（HB-022） ---------- */
+test('siblingSet：只接受同一个容器里的节点，按位置排好；有根、不存在、跨容器、空时返回 null', () => {
+  const r = sample();
+  assert.deepEqual(T.siblingSet(r, ['c', 'b']).list.map(x => x.n.id), ['b', 'c']);
+  assert.equal(T.siblingSet(r, ['b', 'c', 'b']).list.length, 2, '重复的只算一次');
+  assert.equal(T.siblingSet(r, ['b', 'd']), null, '跨层级');
+  assert.equal(T.siblingSet(r, ['h', 'b']), null, '不同容器');
+  assert.equal(T.siblingSet(r, ['root']), null);
+  assert.equal(T.siblingSet(r, ['b', 'nope']), null);
+  assert.equal(T.siblingSet(r, []), null);
+});
+test('groupNodes：按原顺序包进新容器，放在第一个的位置；跨容器时不改树', () => {
+  const r = sample();
+  const mk = (keep, kids) => ({ id: 'g', type: 'box', lay: { ...keep }, kids });
+  T.locate(r, 'h').n.kids.push(...norm({ id: 'x', type: 'box', kids: [{ id: 'y', type: 'clock' }, { id: 'z', type: 'note' }] }).kids);
+  // h: a, y, z
+  const g = T.groupNodes(r, ['z', 'a'], mk);
+  assert.equal(g.id, 'g');
+  assert.deepEqual(kidIds(r, 'h'), ['g', 'y']);
+  assert.deepEqual(kidIds(r, 'g'), ['a', 'z']);
+  const before = JSON.stringify(r);
+  assert.equal(T.groupNodes(r, ['b', 'd'], mk), null);
+  assert.equal(JSON.stringify(r), before);
+});
+test('dupNodes / removeNodes：副本按顺序放在最后一个后面、id 全新；删除只删选中的', () => {
+  const r = sample();
+  let n = 0; const copies = T.dupNodes(r, ['c', 'b'], () => 'n' + (++n));
+  assert.deepEqual(copies.map(c => c.id), ['n1', 'n2']);
+  assert.deepEqual(kidIds(r, 'm'), ['b', 'c', 'n1', 'n2']);
+  assert.equal(T.duplicateIds(r).length, 0);
+  assert.deepEqual(T.removeNodes(r, ['n2', 'b']).map(x => x.id), ['b', 'n2']);
+  assert.deepEqual(kidIds(r, 'm'), ['c', 'n1']);
+  assert.equal(T.removeNodes(r, ['c', 'a']), null);
+  assert.deepEqual(kidIds(r, 'm'), ['c', 'n1']);
+});
+test('batchBlocker：任何一个被锁挡住就返回锁定的节点', () => {
+  const r = sample();
+  assert.equal(T.batchBlocker(r, 'group', ['b', 'c']), null);
+  T.locate(r, 'c').n.lay.lock = true;
+  assert.equal(T.batchBlocker(r, 'group', ['b', 'c']).id, 'c');
+  assert.equal(T.batchBlocker(r, 'remove', ['b']), null);
+  T.locate(r, 'c').n.lay.lock = false; T.locate(r, 'e').n.lay.lock = true;
+  assert.equal(T.batchBlocker(r, 'remove', ['b', 'c']).id, 'e', '删除时看里面的锁');
+  assert.equal(T.batchBlocker(r, 'group', ['b', 'c']), null, '分组不看里面的锁');
+});
+test('copyStyle / pasteStyle：只复制外观，不碰位置、尺寸、外边距、隐藏、锁定；磨砂只贴到容器，内容对齐只贴到模块', () => {
+  const r = sample();
+  const b = T.locate(r, 'b').n, c = T.locate(r, 'c').n, e = T.locate(r, 'e').n;
+  Object.assign(b.lay, { card: true, p: [1, 2, 3, 4], cls: 'k', span: 3, m: [9, 9, 9, 9], hide: true, lock: true, frost: true });
+  b.colors = { '--card': '#112233' }; b.align = 'right';
+  const st = T.copyStyle(b);
+  assert.deepEqual(Object.keys(st.lay).sort(), ['card', 'cls', 'frost', 'p']);
+  assert.equal(st.align, 'right');
+  const keep = JSON.stringify({ span: e.lay.span, m: e.lay.m, hide: e.lay.hide, w: e.lay.w, lock: e.lay.lock });
+  assert.equal(T.pasteStyle(e, st), true);
+  assert.deepEqual([e.lay.card, e.lay.p, e.lay.cls, e.colors['--card'], e.align], [true, [1, 2, 3, 4], 'k', '#112233', 'right']);
+  assert.notEqual(e.lay.frost, true, '磨砂底不贴到模块上');
+  assert.equal(JSON.stringify({ span: e.lay.span, m: e.lay.m, hide: e.lay.hide, w: e.lay.w, lock: e.lay.lock }), keep);
+  e.lay.p[0] = 99; assert.equal(b.lay.p[0], 1, '贴上去的是副本'); assert.equal(st.lay.p[0], 1, '贴上去的不是复制下来的那一份');
+  assert.equal(T.pasteStyle(e, T.copyStyle(e)), false, '贴自己的样式没有改动');
+  T.pasteStyle(c, st);
+  c.lay.p[1] = 77; assert.equal(e.lay.p[1], 2, '贴到两个模块上的不是同一份');
+  assert.equal(c.lay.frost, true); assert.equal('align' in c, false);
+  const plain = T.copyStyle(T.locate(r, 'd').n);
+  T.pasteStyle(e, plain); assert.equal('colors' in e, false, '没有颜色的样式会清掉颜色');
+});
