@@ -2511,4 +2511,111 @@ export const SCENARIOS = [
       return fails;
     },
   },
+  {
+    name: 'palette',
+    desc: '命令面板（HB-027）：⌘K / Ctrl+K 在搜索框里也能打开（对话框、焦点在输入框）；没输入时列出主页上的链接；输入后搜索书签（去掉主页上已有的）、给出「用 Google 搜索」；上下键移动（aria-activedescendant、aria-selected）、Enter 打开（按页面的打开方式）、⌘Enter 在新标签页打开；输入网址时第一项是打开网址；搜空间名、Enter 换过去；编辑时 Esc 只关面板不退出编辑；再按 ⌘K 关闭；点背景关闭；关闭后焦点回到原来的地方；背景右击菜单里有「命令面板」；不读浏览记录；没有无名控件',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const CMD = process.platform === 'darwin' ? 4 : 2;
+      const key = async (k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(120); };
+      const cmdK = () => key('k', 'KeyK', 75, CMD);
+      const down = () => key('ArrowDown', 'ArrowDown', 40), up = () => key('ArrowUp', 'ArrowUp', 38);
+      const enter = (mods = 0) => key('Enter', 'Enter', 13, mods), esc = () => key('Escape', 'Escape', 27);
+      const typeText = async (t) => { await a.send('Input.insertText', { text: t }); await sleep2(500); };
+      const S = () => a.eval(`JSON.stringify((() => { const p = document.querySelector('.pal'), inp = p?.querySelector('.pal-in'); const ad = inp?.getAttribute('aria-activedescendant');
+        return { open: !!p, focus: document.activeElement === inp, role: p?.getAttribute('role'), modal: p?.getAttribute('aria-modal'),
+          heads: [...document.querySelectorAll('.pal .sg-head')].map(h => h.textContent),
+          rows: [...document.querySelectorAll('.pal .sg')].map(r => r.querySelector('.sg-main').textContent + ' | ' + (r.querySelector('.sg-sub')?.textContent || '')),
+          on: ad ? document.getElementById(ad)?.querySelector('.sg-main').textContent + ' | ' + (document.getElementById(ad)?.querySelector('.sg-sub')?.textContent || '') : null,
+          onIdx: ad ? [...document.querySelectorAll('.pal .sg')].indexOf(document.getElementById(ad)) : -1, sel: [...document.querySelectorAll('.pal .sg[aria-selected=true]')].length,
+          active: document.activeElement?.className || document.activeElement?.tagName };
+      })())`).then(JSON.parse);
+      try {
+        await a.eval(`window.__opened = []; window.openUrl = (u, w) => __opened.push([u, w]); window.__hist = 0; chrome.history = { search: async () => { if (/\bpal[A-Z]|openPalette/.test(new Error().stack)) __hist++; return []; } }; 1`);
+        await sleep2(400);
+        await a.eval(`page.linkTarget = 'same'; document.querySelector('.search input').focus(); 1`); // 先确定焦点在搜索框、链接在当前标签页打开
+        const focus0 = await a.eval(`document.activeElement?.closest?.('.search') ? 'search' : document.activeElement?.tagName`);
+        want(focus0 === 'search', '准备：焦点应该在搜索框');
+        await cmdK();
+        let s = await S();
+        want(s.open && s.focus && s.role === 'dialog' && s.modal === 'true', '⌘K 应该打开命令面板，焦点在输入框：' + JSON.stringify(s));
+        want(s.heads.includes('主页上的链接') && s.rows.some(r => r.startsWith('Gmail')), '没输入时应该列出主页上的链接：' + JSON.stringify(s.rows));
+        want(await a.eval(`__hbA11y.unnamed().length`) === 0, '命令面板里有无名控件：' + await a.eval(`JSON.stringify(__hbA11y.unnamed())`));
+        await typeText('wikipedia');
+        s = await S();
+        want(s.rows[0] === 'wikipedia | 用 Google 搜索', '第一项应该是「用 Google 搜索」：' + JSON.stringify(s.rows));
+        want(s.heads.includes('书签') && s.rows[1] === 'Wikipedia | wikipedia.org', '应该搜到书签 Wikipedia：' + JSON.stringify(s));
+        want(s.onIdx === 0 && s.sel === 1, '默认选中第一项：' + JSON.stringify(s));
+        await down(); s = await S();
+        want(s.on === 'Wikipedia | wikipedia.org' && s.sel === 1, '↓ 应该选到 Wikipedia：' + s.on);
+        await up(); await up(); s = await S();
+        want(s.onIdx === s.rows.length - 1, '↑ 到头后应该绕到最后一项：' + s.onIdx + ' / ' + s.rows.length);
+        await down(); await down();
+        await enter();
+        s = await S();
+        let op = await a.eval(`JSON.stringify(__opened)`).then(JSON.parse);
+        want(!s.open && op.length === 1 && op[0][0] === 'https://www.wikipedia.org/' && op[0][1] === 'same', 'Enter 应该按页面的打开方式（当前标签页）打开 Wikipedia 并关闭面板：' + JSON.stringify(op));
+        want((await a.eval(`document.activeElement?.closest?.('.search') ? 'search' : document.activeElement?.tagName`)) === focus0, '关闭后焦点应该回到原来的地方：' + s.active);
+        // 网址
+        await cmdK(); await typeText('example.com/abc');
+        s = await S();
+        want(s.rows[0] === 'example.com/abc | 打开网址', '输入网址时第一项是打开网址：' + JSON.stringify(s.rows));
+        await enter(CMD);
+        op = await a.eval(`JSON.stringify(__opened)`).then(JSON.parse);
+        want(JSON.stringify(op[1]) === JSON.stringify(['https://example.com/abc', 'new']), '⌘Enter 应该在新标签页打开：' + JSON.stringify(op[1]));
+        // Tab 不把焦点带出面板；搜索引擎跟页面上的搜索框
+        await a.eval(`(() => { let f; (function w(n) { if (n.type === 'search') f = n; (n.kids || []).forEach(w); })(root); f.engine = 'bing'; })()`);
+        await cmdK(); await typeText('天气');
+        await key('Tab', 'Tab', 9); s = await S();
+        want(s.open && s.focus, 'Tab 不该把焦点带出面板：' + s.active);
+        want(s.rows[0] === '天气 | 用 Bing 搜索', '搜索那一项应该用页面上搜索框的引擎：' + s.rows[0]);
+        await esc();
+        await a.eval(`(() => { let f; (function w(n) { if (n.type === 'search') f = n; (n.kids || []).forEach(w); })(root); f.engine = 'google'; })()`);
+        // 搜索
+        await cmdK(); await typeText('天气 预报');
+        await enter();
+        op = await a.eval(`JSON.stringify(__opened)`).then(JSON.parse);
+        want(op[2]?.[0] === 'https://www.google.com/search?q=' + encodeURIComponent('天气 预报'), 'Enter 应该用 Google 搜索：' + JSON.stringify(op[2]));
+        // 工作空间
+        await a.eval(`(async () => { await createSpace(false); spaceNaming = null; await putSpaces(HBSpaces.rename(spaces, shown, '研究')); setEditing(false); await goSpace('default'); })()`);
+        await sleep2(600);
+        const R = await a.eval(`spaces.list.find(x => x.name === '研究').id`);
+        await cmdK(); s = await S();
+        want(s.heads.includes('工作空间') && s.rows.some(r => r === '默认空间 | 当前空间'), '有两个空间时没输入也列出空间：' + JSON.stringify(s.rows));
+        await typeText('研究');
+        for (let i = 0; i < 12 && (await S()).on !== '研究 | 换到这个空间'; i++) await down();
+        await enter(); await sleep2(800);
+        want(await a.eval(`shown`) === R && !(await S()).open, '选空间后 Enter 应该换过去：' + await a.eval(`shown`));
+        // 编辑时：Esc 只关面板
+        await a.eval(`setEditing(true)`); await sleep2(300);
+        await cmdK(); await esc(); s = await S();
+        want(!s.open && await a.eval(`editing`), '编辑时 Esc 应该只关面板、不退出编辑');
+        await cmdK(); await cmdK();
+        want(!(await S()).open, '再按 ⌘K 应该关闭');
+        await cmdK();
+        await a.eval(`document.querySelector('.pal-back').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 1`); await sleep2(100);
+        want(!(await S()).open, '点背景应该关闭');
+        await a.eval(`setEditing(false)`); await sleep2(300);
+        // 背景右击菜单
+        await a.eval(`page.bgMenu = 'page'; document.body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 300 })); 1`); await sleep2(200);
+        const item = await a.eval(`[...document.querySelectorAll('.ctx .ctx-i')].find(b => /命令面板/.test(b.textContent))?.textContent || ''`);
+        want(/命令面板（(⌘K|Ctrl\+K)）/.test(item), '背景右击菜单里应该有「命令面板」：' + item);
+        await a.eval(`[...document.querySelectorAll('.ctx .ctx-i')].find(b => /命令面板/.test(b.textContent))?.click(); 1`); await sleep2(200);
+        want((await S()).open, '点菜单里的「命令面板」应该打开');
+        await esc();
+        want(await a.eval(`__hist`) === 0, '命令面板不该读浏览记录');
+        // 深色主题：选中行、分组标题、提示文字的对比度
+        await a.eval(`page.mode = 'dark'; applyPage(); 1`); await sleep2(300);
+        await cmdK(); await typeText('example');
+        const low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('.pal')))`).then(JSON.parse);
+        want(!low.length, '深色主题下命令面板里有对比度不够的文字：' + JSON.stringify(low));
+        await esc();
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
 ];

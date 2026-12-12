@@ -103,3 +103,10 @@
 - 「更多 › 工作空间」列表：当前空间的按钮带 `aria-current`；改名、上移、下移、归档按钮的名字带空间名（比如「归档 工作」）；列表两头不能再移的位置不放按钮（不放灰掉的按钮，避免对比度不够）。
 - 改名框：回车保存，Esc 取消（不退出编辑），输入法选词时的回车不算。
 - 场景 `spaces-switch` 在编辑面板和主页上检查没有名字的控件和对比度不够的文字，结果为 0。
+
+## 命令面板（HB-027）
+
+- 对话框（`role="dialog"`、`aria-modal`），焦点一直在输入框里，Tab 不会移出去；关闭后焦点回到打开前的地方。
+- 输入框是 combobox，`aria-controls` 指向结果列表（listbox），`aria-activedescendant` 指向选中的结果（option，带 `aria-selected`），读屏软件能读出当前项。
+- 全部能用键盘：↑↓、Ctrl+Home / End、Enter、⌘Enter / Ctrl+Enter、Esc；输入法选词时的方向键和回车不拦。
+- 场景 `palette` 检查打开时没有名字的控件，结果为 0。详见 [COMMAND_PALETTE.md](COMMAND_PALETTE.md)。
