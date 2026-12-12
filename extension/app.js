@@ -3459,9 +3459,7 @@ function renderSideBody() {
     let armed = false;
     const reset = el('button', { className: 'b danger', textContent: i18n('恢复默认'), onclick: () => {
       if (!armed) { armed = true; reset.textContent = i18n('再点一次确认'); setTimeout(() => { armed = false; reset.textContent = i18n('恢复默认'); }, 3000); return; }
-      takeSnapshot('reset', true);
-      page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
-      chrome.storage.local.remove('bgImage'); save(); render(); renderSide();
+      resetPage();
     } });
     put(el('h5', { textContent: i18n('工作空间') }), spacesSection());
     put(
@@ -3981,10 +3979,45 @@ document.addEventListener('keydown', (e) => {
 // 编辑时点页面上的链接不跳转，只选中模块
 $('#page').addEventListener('click', (e) => { if (editing && e.target.closest('a[href]')) e.preventDefault(); }, true);
 
-/* ================= 命令面板（HB-027） =================
-   ⌘K / Ctrl+K 打开：搜主页上的链接、书签和工作空间，输入的内容也可以直接搜索或打开网址。
-   只用书签和主页自己的数据，不读浏览记录。打分和去重在 core/palette.js */
-let pal = null; // { back, input, list, items, sel, token, prev, timer }
+/* ================= 命令面板（HB-027、HB-028） =================
+   ⌘K / Ctrl+K 打开：搜命令、主页上的链接、书签和工作空间，输入的内容也可以直接搜索或打开网址。
+   只用书签和主页自己的数据，不读浏览记录。打分、模糊匹配、去重和最近使用在 core/palette.js */
+let pal = null; // { back, input, list, live, items, sel, token, prev, timer, armed, ms }
+let palRecent = []; // 最近使用（HB-028）：只存在这台电脑上（palRecent），不同步、不进备份
+chrome.storage.local.get('palRecent').then(({ palRecent: r }) => { palRecent = HBPalette.cleanRecent(r); }).catch(() => {});
+function palUsed(entry) { palRecent = HBPalette.recentAdd(palRecent, entry); chrome.storage.local.set({ palRecent }).catch(() => {}); }
+/* 恢复默认（当前空间）：先存一份「以前的版本」 */
+function resetPage() {
+  takeSnapshot('reset', true);
+  page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
+  chrome.storage.local.remove('bgImage'); save(); render(); if (editing) renderSide();
+}
+/* 命令注册表（HB-028）：id 不变（最近使用按 id 记）；when 为 false 时不出现；danger 的要确认一次 */
+function palCommands() {
+  const en = window.HB_LANG === 'en';
+  const L = [
+    { id: 'edit', t: i18n('编辑主页'), k: 'edit customize settings 编辑 自定义 设置', i: 'pencil', when: !editing, run: () => setEditing(true) },
+    { id: 'done', t: i18n('完成编辑'), k: 'done finish exit 退出编辑 保存', i: 'check', when: editing, run: () => setEditing(false) },
+    { id: 'undo', t: i18n('撤销'), k: 'undo', i: 'undo', when: editing && undoStack.length > 0, run: undo },
+    { id: 'redo', t: i18n('重做'), k: 'redo', i: 'redo', when: editing && redoStack.length > 0, run: redo },
+    { id: 'new-space', t: i18n('新建工作空间'), k: 'new space workspace 空间', i: 'plus', when: HBSpaces.live(spaces).length < HBSpaces.MAX_SPACES, run: () => createSpace(false) },
+    { id: 'dup-space', t: i18n('复制当前空间'), k: 'duplicate copy space workspace 空间', i: 'copy', when: HBSpaces.live(spaces).length < HBSpaces.MAX_SPACES, run: () => createSpace(true) },
+    { id: 'mode-dark', t: i18n('配色：深色'), k: 'dark theme night 暗色 夜间 主题', i: 'palette', when: page.mode !== 'dark', run: () => palMode('dark') },
+    { id: 'mode-light', t: i18n('配色：浅色'), k: 'light theme day 亮色 白天 主题', i: 'sun', when: page.mode !== 'light', run: () => palMode('light') },
+    { id: 'mode-auto', t: i18n('配色：跟随系统'), k: 'auto system theme 自动 主题', i: 'palette', when: page.mode !== 'auto', run: () => palMode('auto') },
+    { id: 'mode-tint', t: i18n('配色：主题色'), k: 'tint accent theme color 主题', i: 'palette', when: page.mode !== 'tint', run: () => palMode('tint') },
+    { id: 'sync', t: i18n('同步设置'), k: 'sync account chrome 账号', i: 'spaces', run: openSyncPanel },
+    { id: 'snapshots', t: i18n('以前的版本'), k: 'history versions snapshot restore backup 恢复 历史 版本', i: 'clock', run: openSnapshots },
+    { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
+    { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
+    // 语言名称用那种语言自己写，不翻译
+    { id: 'lang', t: en ? '界面语言：中文' : 'Interface language: English', k: 'language lang english chinese 语言 英文 中文', i: 'globe', run: () => { page.lang = en ? 'zh' : 'en'; save(); switchLang(page.lang); } },
+    { id: 'reset', t: i18n('恢复默认（当前空间）'), k: 'reset default factory 重置 默认', i: 'reset', danger: true, run: () => { resetPage(); toast(i18n('已恢复默认。原来的布局存在「以前的版本」里'), { t: i18n('查看'), run: openSnapshots }, 8000); } },
+    { id: 'clear-recent', t: i18n('清除命令面板的最近使用'), k: 'clear recent history 清除 最近 记录', i: 'x', danger: true, when: palRecent.length > 0, run: () => { palRecent = []; chrome.storage.local.remove('palRecent'); toast(i18n('已清除命令面板的最近使用')); } },
+  ];
+  return L.filter(c => c.when !== false).map(c => ({ ...c, title: c.t, url: '', keys: c.k, rk: HBPalette.recentKey.cmd(c.id) }));
+}
+function palMode(m) { page.mode = m; save(); applyPage(); if (editing) renderSide(); }
 const looksUrl = (v) => /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(v) || /^localhost(:\d+)?/.test(v);
 function palEngine() {
   let s = null;
@@ -3996,14 +4029,21 @@ function openPalette() {
   if (pal) { closePalette(); return; }
   if (!$('#modal').hidden) return;
   closeMenus(0);
-  const input = el('input', { type: 'text', className: 'pal-in', placeholder: i18n('搜索主页链接、书签和工作空间，或输入网址'), autocomplete: 'off', spellcheck: false, role: 'combobox', ariaLabel: i18n('命令面板'), ariaExpanded: 'true', ariaAutoComplete: 'list' });
+  const input = el('input', { type: 'text', className: 'pal-in', placeholder: i18n('搜索链接、书签、工作空间和命令，或输入网址'), autocomplete: 'off', spellcheck: false, role: 'combobox', ariaLabel: i18n('命令面板'), ariaExpanded: 'true', ariaAutoComplete: 'list' });
   input.setAttribute('aria-controls', 'palList');
   const list = el('div', { id: 'palList', className: 'pal-list', role: 'listbox', ariaLabel: i18n('结果') });
+  const live = el('div', { className: 'sr-only', role: 'status', ariaLive: 'polite' }); // 读屏软件：要确认时读出来
   const keys = IS_MAC ? '⌘' : 'Ctrl+';
-  const box = el('div', { className: 'pal', role: 'dialog', ariaModal: 'true', ariaLabel: i18n('命令面板') }, input, list,
+  const box = el('div', { className: 'pal', role: 'dialog', ariaModal: 'true', ariaLabel: i18n('命令面板') }, input, list, live,
     el('div', { className: 'pal-foot' }, i18nf('↑↓ 选择 · Enter 打开 · {0}Enter 在新标签页打开 · Esc 关闭', keys)));
   const back = el('div', { className: 'pal-back', onmousedown: (e) => { if (e.target === back) { e.preventDefault(); closePalette(); } } }, box);
-  pal = { back, input, list, items: [], sel: -1, token: 0, prev: document.activeElement, timer: 0 };
+  pal = { back, input, list, live, items: [], sel: -1, token: 0, prev: document.activeElement, timer: 0, armed: null, ms: 0, bm: null };
+  // 书签：打开时读一次整棵树，之后在这里排序（Chrome 自己的书签搜索只认连着的字，模糊匹配要自己做）
+  const me = pal;
+  pal.bmLoad = (BM?.getTree ? BM.getTree() : Promise.resolve([])).then(t => {
+    const out = []; (function w(n) { if (n.url) out.push({ id: n.id, title: n.title, url: n.url }); (n.children || []).forEach(w); })({ children: t });
+    me.bm = out;
+  }).catch(() => { me.bm = []; });
   input.addEventListener('input', () => { clearTimeout(pal.timer); pal.timer = setTimeout(palRender, 60); });
   input.addEventListener('keydown', palKey);
   document.body.append(back);
@@ -4022,16 +4062,31 @@ function palKey(e) {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palMark(HBPalette.step(pal.sel, n, e.key === 'ArrowDown' ? 1 : -1)); }
   else if (e.key === 'Home' && n && e.ctrlKey) { e.preventDefault(); palMark(0); }
   else if (e.key === 'End' && n && e.ctrlKey) { e.preventDefault(); palMark(n - 1); }
-  else if (e.key === 'Enter') { e.preventDefault(); const it = pal.items[pal.sel >= 0 ? pal.sel : 0]; if (it) it.act(e.metaKey || e.ctrlKey); }
+  else if (e.key === 'Enter') { e.preventDefault(); const it = pal.items[pal.sel >= 0 ? pal.sel : 0]; if (it) palFire(it, e.metaKey || e.ctrlKey); }
   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
   else if (e.key === 'Tab') e.preventDefault(); // 焦点留在面板里
 }
 function palMark(i) {
+  if (pal.armed && pal.armed !== pal.items[i]) palDisarm(); // 换了一项：取消确认
   pal.sel = i;
   pal.items.forEach((it, k) => { it.node.classList.toggle('on', k === i); it.node.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
   const it = pal.items[i];
   if (it) { pal.input.setAttribute('aria-activedescendant', it.node.id); it.node.scrollIntoView({ block: 'nearest' }); }
   else pal.input.removeAttribute('aria-activedescendant');
+}
+/* 危险命令（HB-028）：第一次只提示「再按一次确认」，同一项再按一次才执行 */
+function palFire(it, newTab) {
+  if (it.danger && pal.armed !== it) {
+    palDisarm(); pal.armed = it;
+    it.node.classList.add('armed'); it.sub.textContent = i18n('再按一次 Enter 确认（或再点一次）');
+    pal.live.textContent = i18nf('「{0}」：再按一次 Enter 确认', it.title);
+    return;
+  }
+  it.act(newTab);
+}
+function palDisarm() {
+  const a = pal?.armed; if (!a) return;
+  pal.armed = null; a.node.classList.remove('armed'); a.sub.textContent = a.subText; pal.live.textContent = '';
 }
 function palGo(url, newTab) {
   closePalette();
@@ -4040,48 +4095,81 @@ function palGo(url, newTab) {
 }
 async function palRender() {
   if (!pal) return;
-  const v = pal.input.value.trim(), my = ++pal.token;
-  const links = HBPalette.rank(HBPalette.homeLinks(root), v, v ? 6 : 8);
-  const live = HBSpaces.live(spaces);
-  const sp = live.length > 1 || v ? HBPalette.spaces(live.map(e => ({ id: e.id, name: spaceName(e) })), v, 6) : [];
-  palDraw(v, links, null, sp);
-  if (!v || !BM?.search) return;
-  let found = [];
-  try { found = (await BM.search(v)).slice(0, 300); } catch (_) {}
+  const t0 = performance.now();
+  const v = pal.input.value.trim(), my = ++pal.token, rec = palRecent;
+  const cmds = palCommands();
+  const live = HBSpaces.live(spaces).map(e => ({ id: e.id, name: spaceName(e) }));
+  const allLinks = HBPalette.homeLinks(root);
+  const S = { v, cmds: [], recent: [], links: [], bms: null, sp: [] };
+  if (v) {
+    S.cmds = HBPalette.rank(cmds, v, 5, rec);
+    S.links = HBPalette.rank(allLinks, v, 6, rec);
+    S.sp = HBPalette.spaces(live, v, 6, rec);
+  } else {
+    // 没输入：最近使用（还在的）、主页上的链接、工作空间、常用命令；最近使用里有的不重复列
+    const byK = new Map([...cmds.map(c => [c.rk, { kind: 'cmd', x: c }]), ...live.map(x => [HBPalette.recentKey.space(x.id), { kind: 'space', x }])]);
+    for (const r of rec) {
+      if (S.recent.length >= 5) break;
+      if (r.k[0] === 'u') S.recent.push({ kind: 'url', x: { title: r.title, url: r.url, rk: r.k } });
+      else if (byK.has(r.k)) S.recent.push(byK.get(r.k));
+    }
+    const used = new Set(S.recent.map(r => r.x.rk || HBPalette.recentKey.space(r.x.id)));
+    S.links = allLinks.filter(l => !used.has(l.rk)).slice(0, 8);
+    S.sp = live.length > 1 ? live.filter(x => !used.has(HBPalette.recentKey.space(x.id))).slice(0, 6) : [];
+    S.cmds = cmds.filter(c => !used.has(c.rk)).slice(0, 4);
+  }
+  palDraw(S);
+  pal.ms = performance.now() - t0;
+  if (!v) return;
+  if (!pal.bm) await pal.bmLoad;
   if (!pal || my !== pal.token) return;
-  palDraw(v, links, HBPalette.bookmarks(found, v, 8, links), sp);
+  S.bms = HBPalette.bookmarks(pal.bm, v, 8, allLinks, rec);
+  palDraw(S, true);
+  pal.ms = performance.now() - t0; // 从开始找到书签结果画出来（测量用，HB-028）
 }
-function palDraw(v, links, bms, sp) {
-  const rows = [], items = [];
-  const row = (icon, text, sub, act) => {
-    const it = { act };
-    it.node = el('div', { className: 'sg', id: 'pal-o' + items.length, role: 'option', ariaSelected: 'false',
-      onmousedown: (e) => e.preventDefault(), onclick: (e) => act(e.metaKey || e.ctrlKey),
+function palDraw(S, keepSel) {
+  const { v } = S, rows = [], items = [];
+  const was = keepSel && pal.items[pal.sel] ? pal.items[pal.sel].key : null;
+  pal.armed = null; pal.live.textContent = '';
+  const row = (icon, text, sub, act, extra = {}) => {
+    const it = { act, title: text, subText: sub || '', key: extra.key || 'i' + items.length, danger: !!extra.danger };
+    it.sub = el('span', { className: 'sg-sub', textContent: sub || '' });
+    it.node = el('div', { className: 'sg' + (it.danger ? ' danger' : ''), id: 'pal-o' + items.length, role: 'option', ariaSelected: 'false',
+      onmousedown: (e) => e.preventDefault(), onclick: (e) => palFire(it, e.metaKey || e.ctrlKey),
       onmousemove: () => { const k = items.indexOf(it); if (pal && pal.sel !== k) palMark(k); } },
       el('span', { className: 'sg-i' }, icon),
-      el('span', { className: 'sg-t' }, el('span', { className: 'sg-main', textContent: text }), sub ? el('span', { className: 'sg-sub', textContent: sub }) : null));
+      el('span', { className: 'sg-t' }, el('span', { className: 'sg-main', textContent: text }), it.sub));
     items.push(it); rows.push(it.node);
   };
   const head = (t) => rows.push(el('div', { className: 'sg-head', role: 'presentation', textContent: t }));
+  const linkRow = (l, from) => row(smallIcon(l.url, l.title), l.title || prettyUrl(l.url), prettyUrl(l.url), (nt) => { palUsed({ k: HBPalette.recentKey.url(l.url), title: l.title, url: l.url }); palGo(l.url, nt); }, { key: from + l.url });
+  const cmdRow = (c) => row(icoEl(c.i), c.title, c.danger ? i18n('需要确认') : '', () => { palUsed({ k: c.rk }); closePalette(); c.run(); }, { key: 'c' + c.id, danger: c.danger });
+  const spaceRow = (x) => row(icoEl('spaces'), x.name, x.id === shown ? i18n('当前空间') : i18n('换到这个空间'), () => { palUsed({ k: HBPalette.recentKey.space(x.id) }); closePalette(); if (x.id !== shown) goSpace(x.id); }, { key: 's' + x.id });
   if (v) {
-    if (looksUrl(v)) row(icoEl('globe'), v, i18n('打开网址'), (nt) => palGo(/^https?:\/\//.test(v) ? v : 'https://' + v, nt));
+    if (looksUrl(v)) row(icoEl('globe'), v, i18n('打开网址'), (nt) => palGo(/^https?:\/\//.test(v) ? v : 'https://' + v, nt), { key: 'go' });
     const eng = palEngine();
     row(icoEl('search'), v, i18nf('用 {0} 搜索', eng.name), (nt) => {
       const url = eng.tpl.replace('%s', encodeURIComponent(v));
       if (eng.hist) addHist(v).finally(() => palGo(url, nt)); else palGo(url, nt);
-    });
+    }, { key: 'web' });
   }
-  if (links.length) { head(i18n('主页上的链接')); links.forEach(l => row(smallIcon(l.url, l.title), l.title || prettyUrl(l.url), prettyUrl(l.url), (nt) => palGo(l.url, nt))); }
-  if (bms?.length) { head(i18n('书签')); bms.forEach(b => row(smallIcon(b.url, b.title), b.title || prettyUrl(b.url), prettyUrl(b.url), (nt) => palGo(b.url, nt))); }
-  if (sp.length) {
-    head(i18n('工作空间'));
-    sp.forEach(x => row(icoEl('spaces'), x.name, x.id === shown ? i18n('当前空间') : i18n('换到这个空间'), () => { closePalette(); if (x.id !== shown) goSpace(x.id); }));
+  if (S.recent.length) {
+    head(i18n('最近使用'));
+    S.recent.forEach(r => r.kind === 'url' ? linkRow(r.x, 'r') : r.kind === 'cmd' ? cmdRow(r.x) : spaceRow(r.x));
   }
+  if (v && S.cmds.length) { head(i18n('命令')); S.cmds.forEach(cmdRow); }
+  if (S.links.length) { head(i18n('主页上的链接')); S.links.forEach(l => linkRow(l, 'l')); }
+  if (S.bms?.length) { head(i18n('书签')); S.bms.forEach(b => linkRow(b, 'b')); }
+  if (S.sp.length) { head(i18n('工作空间')); S.sp.forEach(spaceRow); }
+  if (!v && S.cmds.length) { head(i18n('命令')); S.cmds.forEach(cmdRow); }
   if (!items.length) rows.push(el('div', { className: 'pal-empty', role: 'presentation', textContent: v ? i18n('没有找到') : i18n('主页上还没有链接。输入文字搜索书签，或输入网址。') }));
-  if (v && bms === null) rows.push(el('div', { className: 'pal-empty pal-wait', role: 'presentation', textContent: i18n('正在搜索书签…') }));
+  if (v && S.bms === null) rows.push(el('div', { className: 'pal-empty pal-wait', role: 'presentation', textContent: i18n('正在搜索书签…') }));
   pal.items = items;
   pal.list.replaceChildren(...rows);
-  palMark(items.length ? 0 : -1);
+  // 书签结果晚到时，选中的那一项不跳走
+  const keep = was ? items.findIndex(it => it.key === was) : -1;
+  pal.sel = -1;
+  palMark(keep >= 0 ? keep : items.length ? 0 : -1);
 }
 
 /* ================= 链接打开方式 ================= */

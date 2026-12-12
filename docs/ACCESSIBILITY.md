@@ -110,3 +110,4 @@
 - 输入框是 combobox，`aria-controls` 指向结果列表（listbox），`aria-activedescendant` 指向选中的结果（option，带 `aria-selected`），读屏软件能读出当前项。
 - 全部能用键盘：↑↓、Ctrl+Home / End、Enter、⌘Enter / Ctrl+Enter、Esc；输入法选词时的方向键和回车不拦。
 - 场景 `palette` 检查打开时没有名字的控件，结果为 0。详见 [COMMAND_PALETTE.md](COMMAND_PALETTE.md)。
+- 需要确认的命令（HB-028）：第一次 Enter 后那一行变成「再按一次 Enter 确认」，同时写进面板里的 `role="status"` 区域，读屏软件会读出来；确认中的红字在浅色、深色主题下对比度都够（`palette-cmd` 在深色下检查）。

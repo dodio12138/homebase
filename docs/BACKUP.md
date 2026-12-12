@@ -18,7 +18,7 @@
 
 | 不包含 | 原因 |
 |---|---|
-| `searchHist`、`searchHidden` | 搜索记录是隐私数据，备份文件容易被转发 |
+| `searchHist`、`searchHidden`、`palRecent`（命令面板的最近使用，HB-028） | 搜索记录、打开过的网址是隐私数据，备份文件容易被转发 |
 | `iconStore`、`wxCache`、`rssCache` | 缓存，会自动重新获取 |
 | `layoutBroken`、`layoutBackup`、`layoutConflicts`、`importBackup`、`layoutV4Backup`、`spacesBroken` | 这台电脑上的恢复数据 |
 | `syncPushedAt`，localStorage 里的 `boot`、`hbTabs`、`hbLang`、`hbAdvOpen`、`hbTreeFold`、`hbSideMin` | 这台电脑的状态（分页停在哪页、高级设置是否展开、结构树折叠了哪些、编辑面板是否收起）；界面语言已经在 `page.lang` 里 |

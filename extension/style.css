@@ -259,6 +259,9 @@ body.editing .fab{display:none}
 .pal .sg.on .sg-sub{color:var(--ui-fg)} /* 选中行的底色上灰字对比度不够（深色主题 4.46） */
 .pal-empty{padding:14px 12px;color:var(--ui-muted)}
 .pal-wait{padding-top:4px;font-size:12px}
+.pal .sg.armed .sg-main,.pal .sg.armed .sg-sub{color:#b3261e;font-weight:600}
+html[data-mode=dark] .pal .sg.armed .sg-main,html[data-mode=dark] .pal .sg.armed .sg-sub{color:#ff9e97}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .pal-foot{border-top:1px solid var(--ui-line);padding:7px 14px;font-size:11.5px;color:var(--ui-muted)}
 .suggest.eng{right:auto;width:220px;border-radius:14px}
 .sg{display:flex;align-items:center;gap:12px;padding:7px 12px;border-radius:12px;cursor:pointer;min-width:0}

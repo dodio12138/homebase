@@ -2538,9 +2538,12 @@ export const SCENARIOS = [
         await a.eval(`page.linkTarget = 'same'; document.querySelector('.search input').focus(); 1`); // 先确定焦点在搜索框、链接在当前标签页打开
         const focus0 = await a.eval(`document.activeElement?.closest?.('.search') ? 'search' : document.activeElement?.tagName`);
         want(focus0 === 'search', '准备：焦点应该在搜索框');
+        await a.eval(`window.__kd = []; addEventListener('keydown', e => __kd.push([e.key, e.code, e.ctrlKey, e.metaKey, e.keyCode, e.defaultPrevented, e.target.tagName]), true); addEventListener('error', e => __kd.push(['error', String(e.message)])); 1`);
         await cmdK();
         let s = await S();
-        want(s.open && s.focus && s.role === 'dialog' && s.modal === 'true', '⌘K 应该打开命令面板，焦点在输入框：' + JSON.stringify(s));
+        // 诊断（HB-028）：Linux 上的 CI 里 Ctrl+K 没打开过面板，把页面收到的按键和报错带上
+        want(s.open && s.focus && s.role === 'dialog' && s.modal === 'true', '⌘K 应该打开命令面板，焦点在输入框：' + JSON.stringify(s) + ' 收到的按键：' + await a.eval(`JSON.stringify({ kd: __kd, mac: typeof IS_MAC === 'undefined' ? 'undef' : IS_MAC, p: navigator.userAgentData?.platform || navigator.platform })`) + ' 页面报错：' + JSON.stringify(a.errors.slice(0, 3)));
+        if (!s.open) { fails.push('Ctrl+K 没打开面板，后面的步骤不用看'); return fails; }
         want(s.heads.includes('主页上的链接') && s.rows.some(r => r.startsWith('Gmail')), '没输入时应该列出主页上的链接：' + JSON.stringify(s.rows));
         want(await a.eval(`__hbA11y.unnamed().length`) === 0, '命令面板里有无名控件：' + await a.eval(`JSON.stringify(__hbA11y.unnamed())`));
         await typeText('wikipedia');
@@ -2612,6 +2615,107 @@ export const SCENARIOS = [
         const low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('.pal')))`).then(JSON.parse);
         want(!low.length, '深色主题下命令面板里有对比度不够的文字：' + JSON.stringify(low));
         await esc();
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'palette-cmd',
+    desc: '命令面板的命令、模糊搜索和最近使用（HB-028）：搜「深色」出现命令、Enter 换成深色；不在编辑时没有「完成编辑」；模糊搜索 gthb 找到书签 GitHub、gml 找到主页上的 Gmail；打开过的链接出现在「最近使用」、刷新后还在、搜索时排在前面；危险命令（恢复默认）第一次 Enter 只提示确认（读屏文字、页面不变），换一项就取消，再按一次才执行（存了以前的版本、有提示）；清除最近使用也要确认；深色主题下确认中的那一行对比度够；1000 条书签时从输入到书签结果画出来的时间',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const CMD = process.platform === 'darwin' ? 4 : 2;
+      const key = async (p, k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(120); };
+      const cmdK = (p = a) => key(p, 'k', 'KeyK', 75, CMD);
+      const down = () => key(a, 'ArrowDown', 'ArrowDown', 40), enter = () => key(a, 'Enter', 'Enter', 13), esc = () => key(a, 'Escape', 'Escape', 27);
+      const typeText = async (t, p = a) => { await p.send('Input.insertText', { text: t }); await sleep2(500); };
+      const S = (p = a) => p.eval(`JSON.stringify((() => { const inp = document.querySelector('.pal-in'); const ad = inp?.getAttribute('aria-activedescendant');
+        const rows = [...document.querySelectorAll('.pal .sg')];
+        return { open: !!inp, heads: [...document.querySelectorAll('.pal .sg-head')].map(h => h.textContent),
+          rows: rows.map(r => r.querySelector('.sg-main').textContent + ' | ' + r.querySelector('.sg-sub').textContent),
+          groups: (() => { const g = {}; let cur = ''; for (const n of document.querySelectorAll('.pal-list > *')) { if (n.classList.contains('sg-head')) cur = n.textContent; else if (n.classList.contains('sg')) (g[cur] = g[cur] || []).push(n.querySelector('.sg-main').textContent); } return g; })(),
+          onIdx: ad ? rows.indexOf(document.getElementById(ad)) : -1, armed: rows.filter(r => r.classList.contains('armed')).length, live: document.querySelector('.pal [role=status]')?.textContent || '' };
+      })())`).then(JSON.parse);
+      const pick = async (text) => { for (let i = 0; i < 20; i++) { const s = await S(); if (s.rows[s.onIdx]?.startsWith(text)) return true; await down(); } return false; };
+      try {
+        await a.eval(`window.__opened = []; window.openUrl = (u, w) => __opened.push([u, w]); 1`);
+        await sleep2(400);
+        // 命令
+        await cmdK(); await typeText('深色');
+        let s = await S();
+        want((s.groups['命令'] || []).includes('配色：深色'), '搜「深色」应该出现命令：' + JSON.stringify(s.groups));
+        want(await pick('配色：深色'), '没选到「配色：深色」'); await enter(); await sleep2(200);
+        want(await a.eval(`page.mode`) === 'dark' && !(await S()).open, 'Enter 应该换成深色并关闭面板：' + await a.eval(`page.mode`));
+        await cmdK(); await typeText('编辑'); s = await S();
+        want((s.groups['命令'] || []).includes('编辑主页') && !(s.groups['命令'] || []).includes('完成编辑'), '不在编辑时应该有「编辑主页」、没有「完成编辑」：' + JSON.stringify(s.groups['命令']));
+        await esc();
+        // 模糊搜索
+        await cmdK(); await typeText('gthb'); s = await S();
+        want((s.groups['书签'] || [])[0] === 'GitHub', '模糊搜索 gthb 应该找到书签 GitHub：' + JSON.stringify(s.groups));
+        await esc();
+        await cmdK(); await typeText('gml'); s = await S();
+        want((s.groups['主页上的链接'] || [])[0] === 'Gmail', '模糊搜索 gml 应该找到主页上的 Gmail：' + JSON.stringify(s.groups));
+        await esc();
+        // 最近使用
+        await cmdK(); await typeText('wikipedia'); await pick('Wikipedia'); await enter();
+        const op0 = await a.eval(`JSON.stringify(__opened)`).then(JSON.parse);
+        want(JSON.stringify(op0[0]) === JSON.stringify(['https://www.wikipedia.org/', 'new']), '应该打开了 Wikipedia：' + JSON.stringify(op0));
+        await sleep2(300);
+        want(JSON.stringify((await storage(a)).local.palRecent?.[0]) === JSON.stringify({ k: 'u:wikipedia.org', at: (await storage(a)).local.palRecent?.[0]?.at, title: 'Wikipedia', url: 'https://www.wikipedia.org/' }), '最近使用应该存进 palRecent：' + JSON.stringify((await storage(a)).local.palRecent));
+        await openHomebase(b, origin, { page: a }); await a.eval(`window.__opened = []; window.openUrl = (u, w) => __opened.push([u, w]); 1`); await sleep2(400);
+        await cmdK(); s = await S();
+        want(s.heads[0] === '最近使用' && s.rows[0]?.startsWith('Wikipedia') && (s.groups['命令'] || []).length > 0, '刷新后没输入时「最近使用」在最上面、下面有常用命令：' + JSON.stringify(s.groups));
+        await typeText('wiki'); s = await S();
+        want((s.groups['书签'] || [])[0] === 'Wikipedia', '用过的 Wikipedia 应该排在 Wiki 前面：' + JSON.stringify(s.groups['书签']));
+        await esc();
+        // 危险命令：恢复默认
+        const before = await a.eval(`JSON.stringify(root)`);
+        await cmdK(); await typeText('恢复默认');
+        want(await pick('恢复默认（当前空间）'), '没选到「恢复默认（当前空间）」');
+        await enter(); s = await S();
+        want(s.open && s.armed === 1 && /再按一次 Enter 确认/.test(s.rows[s.onIdx]) && /再按一次 Enter 确认/.test(s.live) && await a.eval(`JSON.stringify(root)`) === before, '第一次 Enter 只提示确认、页面不变：' + JSON.stringify(s));
+        const low = await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('.pal')))`).then(JSON.parse);
+        want(!low.length, '深色主题下确认中的那一行对比度不够：' + JSON.stringify(low));
+        await down(); s = await S();
+        want(s.armed === 0 && !s.rows.some(r => /再按一次/.test(r)), '换一项应该取消确认：' + JSON.stringify(s.rows));
+        await key(a, 'ArrowUp', 'ArrowUp', 38); await enter(); await enter(); await sleep2(500);
+        want(await a.eval(`JSON.stringify(root)`) !== before && !(await S()).open, '再按一次 Enter 应该恢复默认');
+        const snaps = await a.eval(`JSON.stringify((__hbMock.local.layoutSnapshots || []).map(x => x.reason))`).then(JSON.parse);
+        want(snaps.includes('reset'), '恢复默认前应该存一份以前的版本：' + JSON.stringify(snaps));
+        want(/以前的版本/.test(await inPage(a, `return H.toast()`)), '恢复默认后应该提示在以前的版本里：' + await inPage(a, `return H.toast()`));
+        // 清除最近使用
+        await cmdK(); await typeText('清除最近'); await pick('清除命令面板的最近使用'); await enter();
+        want((await storage(a)).local.palRecent?.length > 0, '第一次 Enter 不该清除');
+        await enter(); await sleep2(300);
+        want(!(await storage(a)).local.palRecent && /已清除/.test(await inPage(a, `return H.toast()`)), '再按一次应该清除最近使用');
+        // 1000 条书签
+        const seed = typical(); const kids = [];
+        const W = ['Docs', 'Mail', 'Calendar', 'Notes', 'Drive', 'Photos', 'News', 'Board', '文档', '周报'];
+        for (let i = 0; i < 1000; i++) kids.push({ id: String(1000 + i), title: `${W[i % 10]} ${W[(i * 3) % 10]} ${i}`, url: `https://s${i}.example.com/${W[(i * 7) % 10].toLowerCase()}/${i}` });
+        kids.push({ id: '3000', title: 'GitHub', url: 'https://github.com/' });
+        seed.bookmarks = { id: '0', title: '', children: [{ id: '1', title: '书签栏', children: [{ id: '5', title: '很多', children: kids }] }, { id: '2', title: '其他书签', children: [] }] };
+        const { page: c } = await openHomebase(b, origin, { seed });
+        try {
+          await c.front(); await sleep2(400); // 后台标签页的计时器会被推迟，测速要在前台
+          const ms = [];
+          for (const q of ['doc', 'gthb', '周报 12', 'zzzz', 'mail cal']) {
+            await cmdK(c); await typeText(q, c);
+            const done = await c.eval(`(async () => { for (let i = 0; i < 40; i++) { if (pal && pal.input.value === ${JSON.stringify(q)} && !document.querySelector('.pal-wait') && pal.token > 1) return true; await new Promise(r => setTimeout(r, 50)); } return false; })()`);
+            ms.push(done ? Math.round(await c.eval(`pal.ms`)) : -1);
+            await key(c, 'Escape', 'Escape', 27);
+          }
+          await cmdK(c); await typeText('gthb', c);
+          const settled = await c.eval(`(async () => { for (let i = 0; i < 40; i++) { if (pal && pal.input.value === 'gthb' && !document.querySelector('.pal-wait') && pal.token > 1) return true; await new Promise(r => setTimeout(r, 50)); } return JSON.stringify({ tok: pal?.token, v: pal?.input.value, t: pal?.timer }); })()`);
+          want(settled === true, '输入后 2 秒内没有画出结果：' + settled);
+          const sc = await S(c);
+          want((sc.groups['书签'] || [])[0] === 'GitHub', '1000 条书签里模糊搜索 gthb 应该找到 GitHub：' + JSON.stringify(sc) + await c.eval(`JSON.stringify({ v: pal?.input.value, bm: pal?.bm?.length, ae: document.activeElement?.className })`));
+          console.log('    1000 条书签，从输入到书签结果画出来（毫秒）：' + ms.join(' / '));
+          want(ms.every(x => x >= 0 && x < 150), '1000 条书签时太慢（毫秒）：' + ms.join(' / '));
+        } finally { await c.close(); }
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
       } finally { await a.close(); }

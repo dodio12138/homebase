@@ -31,7 +31,7 @@ test('homeLinks：链接模块和「我的快捷方式」，按网址去重，�
     { id: 'e', type: 'tabs', kids: [{ id: 'f', type: 'box', kids: [{ id: 'g', type: 'link', text: '  Deep ', url: 'https://deep.example.com/' }] }] },
     { id: 'h', type: 'link', text: 'Empty', url: '' },
   ] };
-  assert.deepEqual(P.homeLinks(root), [
+  assert.deepEqual(P.homeLinks(root).map(({ title, url }) => ({ title, url })), [
     { title: 'Mail', url: 'https://mail.example.com/' },
     { title: 'Wiki', url: 'https://www.wikipedia.org' },
     { title: 'Old', url: 'https://old.example.com/' },
@@ -66,4 +66,49 @@ test('step：上下键从没选中开始，到头绕回', () => {
   assert.equal(P.step(2, 3, 1), 0);
   assert.equal(P.step(0, 3, -1), 2);
   assert.equal(P.step(1, 3, 1), 2);
+});
+
+test('fuzzy / score：字按顺序出现也算（HB-028），但比真的包含低；关键词能搜到、不盖过标题', () => {
+  assert.ok(P.fuzzy('gthb', 'github') > 0, 'gthb → github');
+  assert.equal(P.fuzzy('hbg', 'github'), -1, '顺序不对');
+  assert.equal(P.fuzzy('g', 'github'), -1, '一个字不做模糊');
+  assert.equal(P.fuzzy('ab', 'a' + 'x'.repeat(40) + 'b'), -1, '字散得太开不算');
+  assert.ok(P.fuzzy('gh', 'git hub') > P.fuzzy('gh', 'gaaah'), '从词开头开始的更高');
+  assert.ok(P.score('gthb', 'GitHub', 'https://github.com/') > 0);
+  assert.ok(P.score('git', 'GitHub', '') > P.score('gthb', 'GitHub', ''), '包含比模糊高');
+  assert.ok(P.score('stack', 'Stack Overflow', '') > P.score('stck', 'Stack Overflow', ''));
+  assert.ok(P.score('dark', '配色：深色', '', 'dark theme 暗色') > 0, '关键词');
+  assert.ok(P.score('深色', '配色：深色', '', 'dark') > P.score('dark', '配色：深色', '', 'dark'), '标题里的比关键词高');
+  assert.ok(P.score('dark', 'x', 'https://dark.example/', '') < P.score('dark', 'x', '', 'dark'), '关键词比网址高');
+  assert.equal(P.score('zzqq', 'GitHub', 'https://github.com/'), -1);
+});
+
+test('最近使用：去重、新的在前、最多 20 条、坏数据丢掉；rank 给用过的加分但不盖过明显更好的匹配', () => {
+  let r = [];
+  r = P.recentAdd(r, { k: P.recentKey.cmd('edit') }, 1);
+  r = P.recentAdd(r, { k: P.recentKey.url('https://www.example.com/'), title: 'Ex', url: 'https://www.example.com/' }, 2);
+  r = P.recentAdd(r, { k: P.recentKey.cmd('edit') }, 3);
+  assert.deepEqual(r.map(x => [x.k, x.at]), [['c:edit', 3], ['u:example.com', 2]]);
+  for (let i = 0; i < 30; i++) r = P.recentAdd(r, { k: 's:x' + i }, 10 + i);
+  assert.equal(r.length, P.RECENT_MAX);
+  assert.equal(r[0].k, 's:x29');
+  assert.deepEqual(P.cleanRecent([null, { k: 5 }, { k: 'zz' }, { k: 'u:x', url: 'javascript:1' }, { k: 'c:a', extra: 1 }, { k: 'c:a' }]), [{ k: 'c:a', at: 0 }]);
+  assert.deepEqual(P.cleanRecent('bad'), []);
+  const items = [{ title: 'Docs', url: 'https://docs.example.org/', rk: 'u:docs.example.org' }, { title: 'Dashboard', url: 'https://dash.example.org/', rk: 'u:dash.example.org' }];
+  const rec = [{ k: 'u:dash.example.org' }];
+  assert.deepEqual(P.rank(items, 'd', 2, rec).map(x => x.title), ['Dashboard', 'Docs'], '分差不大时用过的在前');
+  assert.deepEqual(P.rank(items, 'docs', 2, rec).map(x => x.title), ['Docs'], '对不上的不会因为用过就出现');
+  const far = [{ title: 'Board', url: 'https://x/', rk: 'u:x' }, { title: 'Docs board', url: 'https://y/', rk: 'u:y' }];
+  assert.equal(P.rank(far, 'board', 1, [{ k: 'u:y' }])[0].title, 'Board', '标题开头比用过更重要');
+});
+
+test('1000 条本地入口：每次搜索的排序在 20 毫秒以内（HB-028）', () => {
+  const words = ['github', 'docs', 'mail', 'calendar', 'wiki', 'news', 'board', 'notes', 'drive', 'photos', '文档', '项目', '周报', '设计', '研究'];
+  const items = Array.from({ length: 1000 }, (_, i) => ({ title: `${words[i % words.length]} ${words[(i * 7) % words.length]} ${i}`, url: `https://site${i}.example.com/${words[(i * 3) % words.length]}/page${i}`, rk: 'u:site' + i }));
+  const recent = items.slice(0, 20).map(x => ({ k: x.rk }));
+  const qs = ['g', 'git', 'gthb', 'docs mail', '文档', 'site99', 'zzzz', 'page 12', 'wk', 'example'];
+  P.rank(items, 'warm', 8, recent);
+  const times = qs.map(q => { const t = performance.now(); P.rank(items, q, 8, recent); return performance.now() - t; });
+  const worst = Math.max(...times);
+  assert.ok(worst < 20, '最慢的一次 ' + worst.toFixed(2) + ' ms');
 });
