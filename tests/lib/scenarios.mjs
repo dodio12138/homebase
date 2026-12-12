@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openHomebase } from './hb.mjs';
+import { toJson } from './json.mjs';
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -258,7 +259,7 @@ export const SCENARIOS = [
           '数组': '[1,2,3]',
           '别的应用的文件': JSON.stringify({ app: 'OtherApp', v: 4, root: { id: 'root', type: 'box', kids: [{ type: 'note', text: '别的应用' }] } }),
           '单个模块的文件': JSON.stringify({ app: 'Homebase', kind: 'module', v: 4, node: { type: 'note', text: 'x' }, root: { id: 'root', type: 'box', kids: [] } }),
-          '嵌套 5000 层': JSON.stringify({ app: 'Homebase', v: 4, root: deep }),
+          '嵌套 5000 层': toJson({ app: 'Homebase', v: 4, root: deep }),
         };
         const fails = [];
         for (const [label, text] of Object.entries(files)) {

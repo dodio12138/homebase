@@ -57,9 +57,18 @@
 - 正常的包、没改动的代码、`extension/` 里有没提交的新文件，都通过（最后一种只给提示）。
 - **场景测试和时区无关**：在 UTC 和美国太平洋时间下，用英文系统语言跑完整回归，都是 55/55，单元测试 76/76。所以 CI 不需要固定时区。
 
+## 第一次 CI 运行发现的问题
+
+第一次运行（提交 `42529b6`）：发布检查、单元测试、Linux 上的 Chrome 沙箱和中文字体都正常；场景测试 53 个通过，2 个失败（`deep-overflow-5000`、`backup-import-garbage`），都是「Maximum call stack size exceeded」。
+
+- **原因在测试工具，不在扩展。** 测试工具在 Node 里用 `JSON.stringify` 序列化 5000 层嵌套的测试数据。Node 24 及更早版本的 `JSON.stringify` 是递归实现，会栈溢出；本机的 Node 25 换成了不递归的实现，所以本机一直没出现。扩展运行在 Chrome 158 里，不受影响。
+- **复现**：本机用 `node --no-json-stringify-fast-path`（关掉新实现，相当于 Node 24）运行，这两个测试同样失败。
+- **修复**：新增 `tests/lib/json.mjs` 的 `toJson`，输出和 `JSON.stringify` 完全一样，但不递归。测试工具序列化初始数据、比较存储、生成导入文件的三处都改用它；单元测试 `tests/unit/json.test.mjs` 对比所有测试样本，并测 20000 层嵌套。
+- **验证**：在旧实现下，完整回归 55/55、单元测试全部通过。CI 继续用 Node 24（长期支持版），「Node 22 及以上」的要求因此成立。
+
 ## 没有覆盖的
 
-- **GitHub 上的第一次 CI 运行要推送后才能看到。** 本机没有 Linux 环境（Docker 没有运行），Linux 上的 Chrome 沙箱和中文字体按经验处理：CI 里加 `--no-sandbox`，并安装 `fonts-noto-cjk`。
+- Linux 上只在 GitHub 的 CI 里跑过，本机没有 Linux 环境（Docker 没有运行）。
 - 性能基准（`bench.mjs`）不在 CI 里跑：共享的 CI 机器上时间波动太大，结果没有参考意义。
 - 敏感信息检查靠规则匹配，只能发现常见格式的密钥和地址，不能代替提交前自己看一遍。
 - 没有自动发布到 Chrome 应用商店；上传 zip 仍然手动进行（HB-010）。

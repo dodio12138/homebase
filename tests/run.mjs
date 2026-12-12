@@ -9,6 +9,7 @@ import { launch } from './lib/cdp.mjs';
 import { startServer, TESTS } from './lib/server.mjs';
 import { openHomebase } from './lib/hb.mjs';
 import { SCENARIOS } from './lib/scenarios.mjs';
+import { toJson } from './lib/json.mjs';
 
 const args = process.argv.slice(2);
 const UPDATE = args.includes('--update');
@@ -65,7 +66,7 @@ async function runOne(browser, origin, f) {
 
     // 样本自己的期望
     for (const [k, v] of Object.entries(f.expect || {})) {
-      if (k === 'storedUnchanged') check(s.storedJson === JSON.stringify(f.seed.local.layout), '存储里的原始布局被改动或覆盖了');
+      if (k === 'storedUnchanged') check(s.storedJson === toJson(f.seed.local.layout), '存储里的原始布局被改动或覆盖了');
       else if (k === 'localHas') check(s.localKeys.includes(v), `本地存储里应有 ${v}，实际只有 ${s.localKeys.join(', ')}`);
       else if (k === 'storedLacks') for (const x of [].concat(v)) check(!s.storedJson.includes(x), `存储里的布局不应再有「${x}」`);
       else if (k === 'idsStable') check(s.treeJson === s2.treeJson, '刷新后模块 ID 变了');

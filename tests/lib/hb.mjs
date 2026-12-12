@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TESTS } from './server.mjs';
+import { toJson } from './json.mjs';
 
 const PROBE = readFileSync(join(TESTS, 'harness', 'probe.js'), 'utf8') + '\n' + readFileSync(join(TESTS, 'harness', 'a11y.js'), 'utf8');
 
@@ -26,7 +27,7 @@ export async function openHomebase(browser, origin, { seed = {}, network = 'onli
   const p = reuse || await browser.newPage({ context });
   p.network = network;
   p.fakes = fakeNet;
-  if (!reuse) await p.addInit(`window.__HB_SEED = JSON.parse(${JSON.stringify(JSON.stringify(seed))});\n${PROBE}`);
+  if (!reuse) await p.addInit(`window.__HB_SEED = JSON.parse(${JSON.stringify(toJson(seed))});\n${PROBE}`);
   const t0 = Date.now();
   if (reuse) await p.reload(); else await p.goto(`${origin}/ext/${path}`);
   const ready = await p.eval(`__hbWaitReady(${timeout})`, { timeout: timeout + 5000 });
