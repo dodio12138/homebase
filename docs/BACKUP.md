@@ -12,6 +12,7 @@
 | `bgImage` | 背景图（只存在本地，不同步，所以要靠备份） |
 | `avatarImage` | 自定义头像（同上；v2.2.4 之前的备份里没有） |
 | `myTpl` | 我的模板 |
+| `spaces` | 工作空间索引和其他空间的布局（HB-024，见 [WORKSPACES.md](WORKSPACES.md)）；`page`、`root` 是当前空间。导入旧备份（没有这一项）时其他空间不变 |
 | `myThemes` | 我的主题（HB-016；导入时每一项重新校验，坏的丢掉并计入「有 N 处数据读不懂」；旧备份没有这一项时，我的主题不变） |
 | `app`、`kind`、`backup`、`v`、`appVersion`、`exportedAt` | 文件格式和来源 |
 
@@ -19,7 +20,7 @@
 |---|---|
 | `searchHist`、`searchHidden` | 搜索记录是隐私数据，备份文件容易被转发 |
 | `iconStore`、`wxCache`、`rssCache` | 缓存，会自动重新获取 |
-| `layoutBroken`、`layoutBackup`、`layoutConflicts`、`importBackup` | 这台电脑上的恢复数据 |
+| `layoutBroken`、`layoutBackup`、`layoutConflicts`、`importBackup`、`layoutV4Backup`、`spacesBroken` | 这台电脑上的恢复数据 |
 | `syncPushedAt`，localStorage 里的 `boot`、`hbTabs`、`hbLang`、`hbAdvOpen`、`hbTreeFold`、`hbSideMin` | 这台电脑的状态（分页停在哪页、高级设置是否展开、结构树折叠了哪些、编辑面板是否收起）；界面语言已经在 `page.lang` 里 |
 
 文件仍是平铺的 `{ app, v: 4, page, root, ... }`，和以前的格式兼容：旧版本的 Homebase 也能导入新文件（会忽略头像），新版本也能导入旧文件、没写 `app` 的文件和 v2 的 `blocks` 格式。
@@ -32,7 +33,7 @@
    - 图片只接受 base64 编码的 `data:image/…`，不超过约 11 MB。远程地址、`javascript:`、带引号或括号的（可能改写 CSS），一律不导入，保留当前的。
    - 模板去掉坏项（没有 `node`、`node.type` 不是字符串的），最多 200 个。
    - 文件里没写的图片和模板，保留当前的；写了空字符串才是清空。
-2. **一次写入。** 布局、背景图、头像、模板，以及导入前的备份 `importBackup`，用一次 `chrome.storage.local.set` 写入：要么全部成功，要么什么都不变。写入成功后，才换掉页面上的配置。
+2. **一次写入。** 布局、背景图、头像、模板、工作空间，以及导入前的备份 `importBackup`，用一次 `chrome.storage.local.set` 写入：要么全部成功，要么什么都不变。写入成功后，才换掉页面上的配置。
 3. **可以撤销。** 导入成功后，提示里有「撤销导入」，把布局、图片、模板都换回导入前的。只撤销布局的话，也可以用普通的撤销。
 4. 有数据读不懂、被改成默认值或跳过时，提示里会说有几处。
 

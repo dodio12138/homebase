@@ -562,7 +562,12 @@ const openFolder = {};
 
 let saveT = null, lastSnap = null, undoStack = [], redoStack = [], savedAt = 0;
 const snap = () => JSON.stringify({ page, root });
-const layoutObj = () => ({ v: 4, page, root, savedAt });
+/* 工作空间（HB-024，见 core/spaces.js）：layout 是当前空间的布局，带上空间 id；spaces 是索引和其他空间的布局。
+   spacesStored：存储里是不是已经有索引（全新安装第一次改动时才和布局一起写） */
+let spaces = HBSpaces.fresh(), spacesStored = false;
+const layoutObj = () => ({ v: 4, page, root, savedAt, space: spaces.active });
+/* 写布局时要不要顺带写索引 */
+const spacesWrite = () => spacesStored ? {} : { spaces };
 /* 多个标签页 / 设备同时改（HB-004）：最后保存的那一份生效，另一份存进 layoutConflicts（最多 10 份），并提示可以换过去。
    别的标签页或设备写了更新的版本时，如果这里正在编辑或有没保存的改动，先记在 extLocal / extSync，不马上采用：
    这里接着保存时，那一份存成副本；什么都没改就退出编辑时，再采用那一份 */
@@ -578,7 +583,7 @@ function writeLocal(prev = null) {
     if (b !== prev && b !== snap()) lost.push({ reason, layout: ext }); // 和改动前的这里一样，说明那边其实没改什么
   }
   extLocal = extSync = null;
-  savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj() }); queueSync();
+  savedAt = Date.now(); chrome.storage.local.set({ layout: layoutObj(), ...spacesWrite() }); spacesStored = true; queueSync();
   if (lost.length) keepConflicts(lost, 'theirs');
 }
 async function keepConflicts(list, which) {
@@ -3487,7 +3492,7 @@ function pickImage() {
 /* 完整备份（HB-005）：包含哪些、不包含哪些见 core/backup.js */
 const appVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return ''; } };
 function exportCfg() {
-  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes }, { appVersion: appVersion() }));
+  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces) }, { appVersion: appVersion() }));
 }
 function importCfg() {
   pickFile('application/json,.json', async (file) => {
@@ -3512,9 +3517,12 @@ async function importData(d) {
   try { v = toV4(P.layout); } catch (_) {}
   if (!v) throw new Error(i18n('文件里的布局无法读取'));
   const themes = P.myThemes && HBTheme.cleanLibrary(P.myThemes, themeCtx());
-  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0);
-  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes) };
-  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes };
+  // 工作空间：备份里有就整个换成备份里的（文件里的 page / root 是它的当前空间）；旧备份没有，只换当前空间，其他空间不动
+  const sc = P.spaces && HBSpaces.clean(P.spaces);
+  const spFix = P.spaces ? (sc ? sc.fixes.filter(f => f === 'bad-entry' || f === 'bad-data').length : 1) : 0;
+  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0) + spFix;
+  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces) };
+  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes, spaces: sc ? sc.spaces : spaces };
   takeSnapshot('import');
   await applyAll(next, { importBackup: { at: Date.now(), ...before } });
   toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
@@ -3523,7 +3531,7 @@ async function undoImport() {
   const { importBackup: B } = await chrome.storage.local.get('importBackup');
   if (!B?.layout?.root) return toast(i18n('没有可以撤销的导入'));
   try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [],
-    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes }); toast(i18n('已撤销导入')); }
+    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes, spaces: HBSpaces.clean(B.spaces)?.spaces || spaces }); toast(i18n('已撤销导入')); }
   catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
 }
 /* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
@@ -3531,7 +3539,9 @@ async function applyAll(x, extra = {}) {
   if (saveT) flushSave();
   endThemePreview();
   const at = Date.now();
-  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes });
+  const sp = x.spaces || spaces;
+  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at, space: sp.active }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes, spaces: sp });
+  spaces = clone(sp); spacesStored = true;
   if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
   redoStack = []; extLocal = extSync = null;
   page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl); myThemes = clone(x.myThemes);
@@ -3860,7 +3870,7 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
@@ -3877,6 +3887,11 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
     }
   }
   const local = layout;
+  // 工作空间（HB-024）：第一次用这个版本时，现有的布局变成默认空间，并把原样的布局存一份 layoutV4Backup。幂等；全新安装不写
+  const M = HBSpaces.migrate({ layout: local, spaces: spRaw, layoutV4Backup: v4b });
+  spaces = M.spaces; spacesStored = spRaw != null || !!M.write.spaces;
+  if (Object.keys(M.write).length) chrome.storage.local.set(M.write);
+  if (M.fixes.length && !M.fixes.includes('migrated')) console.warn('Homebase: 工作空间索引有问题，已修正', M.fixes);
   // 以前的版本没记录推送时间：当作已经推送过（和以前的行为一样，不会凭空产生冲突副本）
   pushedAt = typeof sp === 'number' ? sp : (local?.savedAt || 0);
   let remote = null, pushLater = false, unpushed = null;

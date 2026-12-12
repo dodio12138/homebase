@@ -1,0 +1,110 @@
+/* 工作空间（HB-024）：数据格式、校验和从单一布局迁移。
+ * 页面里是 HBSpaces，Node 里 require 进来做单元测试。不碰 DOM、不读写存储：输入存储里读到的东西，返回要写回去的东西。
+ *
+ * 存储（chrome.storage.local）：
+ *   layout  —— 当前空间的布局，还是 v4 格式（{ v: 4, page, root, savedAt }），另外带 space: 空间 id。
+ *              旧版本的 Homebase 只认 layout，所以退回旧版本时照样能打开当前空间（其他空间看不到，但数据不动）。
+ *   spaces  —— 空间索引：{ v: 1, active, list: [{ id, name, at, archived }], data: { id: 布局 } }
+ *              data 里只放「不是当前空间」的布局；当前空间的布局在 layout 里，不重复存。
+ *              name 为空表示默认名字（界面上显示「默认空间」并翻译，不把中文名字写死在数据里）。
+ *   layoutV4Backup —— 第一次迁移前存储里原样的布局 { at, layout }，只写一次，退回或出问题时用。
+ *
+ * 每个空间是一份完整的 v4 布局：有自己的模块树、主题、搜索引擎和其他页面设置。 */
+(function (g) {
+  const SPACES_V = 1, DEFAULT_ID = 'default', MAX_SPACES = 50, MAX_NAME = 40;
+  const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const clone = (o) => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
+  const isLayout = (L) => isObj(L) && (isObj(L.root) || Array.isArray(L.blocks));
+  const isId = (id) => typeof id === 'string' && ID.test(id);
+
+  function entry(id, x = {}) {
+    return { id, name: typeof x.name === 'string' ? x.name.trim().slice(0, MAX_NAME) : '', at: Number.isFinite(x.at) ? x.at : 0, archived: x.archived === true };
+  }
+  /* 只有一个默认空间的索引 */
+  function fresh(now = 0, id = DEFAULT_ID) { return { v: SPACES_V, active: id, list: [entry(id, { at: now })], data: {} }; }
+  /* 不和已有的重复的新 id */
+  function newId(taken, base = 's') {
+    const has = (x) => taken instanceof Set ? taken.has(x) : taken.includes(x);
+    let id; do id = base + '-' + Math.random().toString(36).slice(2, 8); while (has(id));
+    return id;
+  }
+
+  /* 校验读进来的索引。不修改输入。不是索引（不是对象、版本不对、没有 list）时返回 null。
+   * 返回 { spaces, fixes }，fixes 是修正过的地方（'bad-entry' 'bad-data' 'orphan' 'active' 'active-archived' 'active-data' 'empty'）。
+   * 不丢布局：data 里有、list 里没有的空间补一个条目；data 里有当前空间的（不应该有）改成另一个空间留着 */
+  function clean(raw) {
+    if (!isObj(raw) || raw.v !== SPACES_V || !Array.isArray(raw.list)) return null;
+    const fixes = [], list = [], seen = new Set();
+    for (const x of raw.list) {
+      if (!isObj(x) || !isId(x.id) || seen.has(x.id)) { fixes.push('bad-entry'); continue; }
+      seen.add(x.id); list.push(entry(x.id, x));
+    }
+    const data = {};
+    for (const [id, L] of Object.entries(isObj(raw.data) ? raw.data : {})) {
+      if (!isId(id) || !isLayout(L)) { fixes.push('bad-data'); continue; }
+      if (!seen.has(id)) { seen.add(id); list.push(entry(id)); fixes.push('orphan'); }
+      data[id] = clone(L);
+    }
+    if (!list.length) { list.push(entry(DEFAULT_ID)); seen.add(DEFAULT_ID); fixes.push('empty'); }
+    let active = isId(raw.active) && seen.has(raw.active) ? raw.active : null;
+    if (!active) { active = (list.find(x => !x.archived) || list[0]).id; fixes.push('active'); }
+    const a = list.find(x => x.id === active);
+    if (a.archived) { a.archived = false; fixes.push('active-archived'); }
+    if (data[active]) {
+      const id = newId(seen, active.slice(0, 30)); seen.add(id);
+      list.push({ ...entry(id), name: a.name }); data[id] = data[active]; delete data[active]; fixes.push('active-data');
+    }
+    return { spaces: { v: SPACES_V, active, list, data }, fixes };
+  }
+  /* 丢了信息的修正（需要先把原样的索引备份起来） */
+  const LOSSY = new Set(['bad-entry', 'bad-data']);
+
+  /* 启动时调用：从存储里读到的 { layout, spaces, layoutV4Backup } 算出这次用的索引，以及要写回存储的键。幂等：第二次调用不再写东西。
+   *   - 还没有索引（以前的版本）：当前布局变成默认空间；存储里有布局时，写入索引，并把原样的布局存进 layoutV4Backup（已有就不覆盖）；
+   *     全新安装（没有布局）什么都不写，和以前一样等第一次改动时再保存；
+   *   - 索引坏了：原样存进 spacesBroken，重建一个只有当前空间的索引（别的空间的数据在 spacesBroken 里）；
+   *   - 布局上的 space 和索引的 active 不一样（比如旧版本写过布局）：以布局为准，它就是当前空间。
+   * 返回 { spaces, write, fixes }；write 为空对象表示不用写 */
+  function migrate({ layout, spaces: raw, layoutV4Backup } = {}, { now = Date.now() } = {}) {
+    const write = {}, tag = isLayout(layout) && isId(layout.space) ? layout.space : null;
+    let spaces, fixes = [];
+    if (raw === undefined || raw === null) {
+      spaces = fresh(now, tag || DEFAULT_ID);
+      if (isLayout(layout)) {
+        write.spaces = spaces;
+        if (!isObj(layoutV4Backup)) write.layoutV4Backup = { at: now, layout: clone(layout) };
+        fixes.push('migrated');
+      }
+      return { spaces, write, fixes };
+    }
+    const c = clean(raw);
+    if (!c) {
+      spaces = fresh(now, tag || DEFAULT_ID);
+      write.spaces = spaces; write.spacesBroken = { at: now, spaces: clone(raw) };
+      return { spaces, write, fixes: ['broken'] };
+    }
+    spaces = c.spaces; fixes = c.fixes;
+    if (fixes.some(f => LOSSY.has(f))) write.spacesBroken = { at: now, spaces: clone(raw) };
+    if (tag && tag !== spaces.active) {
+      if (!spaces.list.some(x => x.id === tag)) spaces.list.push(entry(tag, { at: now }));
+      if (spaces.data[tag]) { // 索引里还存着这个空间的旧布局：当前布局才是新的；旧的留成另一个空间
+        const id = newId(spaces.list.map(x => x.id), tag.slice(0, 30));
+        spaces.list.push(entry(id, { name: (spaces.list.find(x => x.id === tag) || {}).name, at: now })); spaces.data[id] = spaces.data[tag]; delete spaces.data[tag];
+      }
+      spaces.active = tag; spaces.list.find(x => x.id === tag).archived = false;
+      fixes.push('tag');
+    }
+    if (fixes.length) write.spaces = spaces;
+    return { spaces, write, fixes };
+  }
+
+  /* 当前空间在索引里的条目 */
+  const activeEntry = (spaces) => spaces.list.find(x => x.id === spaces.active);
+  /* 完整备份里的空间部分：索引 + 其他空间的布局（当前空间的布局就是备份里的 page / root） */
+  const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data });
+
+  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup };
+  g.HBSpaces = HBSpaces;
+  if (typeof module === 'object' && module.exports) module.exports = HBSpaces;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

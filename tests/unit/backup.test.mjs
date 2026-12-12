@@ -166,3 +166,16 @@ test('addSnapshot / isSnapshot：坏数据过滤掉，不报错', () => {
   assert.equal(l.length, 2);
   assert.equal(B.addSnapshot('坏', snap(2, 'preset', 'b'), { now: 2 }).length, 1);
 });
+
+test('工作空间（HB-024）：完整备份带上 spaces（副本）；导入时原样交给调用方；旧备份没有时是 undefined；不是对象时记一条警告', () => {
+  const spaces = { v: 1, active: 'default', list: [{ id: 'default', name: '', at: 1, archived: false }], data: {} };
+  const f = B.buildBackup({ page: {}, root: { id: 'root', type: 'box', kids: [] }, spaces });
+  assert.deepEqual(f.spaces, spaces);
+  f.spaces.list[0].name = 'x'; assert.equal(spaces.list[0].name, '', '是副本');
+  assert.equal('spaces' in B.buildBackup({ page: {}, root: { id: 'root', type: 'box', kids: [] } }), false, '没传就不写');
+  const p = B.parseBackup(JSON.parse(JSON.stringify(B.buildBackup({ page: {}, root: { id: 'root', type: 'box', kids: [] }, spaces }))));
+  assert.deepEqual(p.spaces, spaces);
+  assert.equal(B.parseBackup({ app: 'Homebase', v: 4, page: {}, root: { id: 'root', type: 'box', kids: [] } }).spaces, undefined);
+  const bad = B.parseBackup({ app: 'Homebase', v: 4, page: {}, root: { id: 'root', type: 'box', kids: [] }, spaces: 'x' });
+  assert.equal(bad.spaces, undefined); assert.ok(bad.warnings.includes('spaces'));
+});

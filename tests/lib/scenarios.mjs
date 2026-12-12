@@ -2143,4 +2143,93 @@ export const SCENARIOS = [
       } finally { await a.close(); }
     },
   },
+  {
+    name: 'spaces-migrate',
+    desc: '工作空间迁移（HB-024）：旧用户的布局变成默认空间，节点 id 和内容不变、存一份原样的回退备份、刷新后不再迁移；全新安装第一次打开不写存储、第一次改动时一起写；v1 / v2 旧格式也能迁移；索引坏了原样备份并重建；退回旧版本写过布局后再打开不出问题；完整备份带空间，导入旧备份时空间不变、导入带空间的备份整个换掉、撤销导入换回来',
+    async run(b, origin) {
+      const fails = [];
+      const want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const L = (p) => p.eval(`JSON.stringify(__hbMock.local)`).then(JSON.parse);
+      const ids = (n, out = []) => { out.push(n.id + ':' + n.type); (n.kids || []).forEach(k => ids(k, out)); return out; };
+      // A. 旧用户
+      const seed = typical(), orig = JSON.parse(JSON.stringify(seed.local.layout));
+      const { page: a } = await openHomebase(b, origin, { seed });
+      try {
+        await sleep2(300);
+        let st = await L(a);
+        want(st.spaces?.v === 1 && st.spaces.active === 'default' && st.spaces.list?.length === 1 && st.spaces.list[0].id === 'default' && st.spaces.list[0].name === '' && JSON.stringify(st.spaces.data) === '{}', '迁移后的索引：' + JSON.stringify(st.spaces));
+        want(JSON.stringify(st.layoutV4Backup?.layout) === JSON.stringify(orig), '回退备份应该是迁移前原样的布局');
+        want(JSON.stringify(ids(st.layout.root)) === JSON.stringify(ids(orig.root)), '迁移后节点 id 变了');
+        want(JSON.stringify(st.layout.root) === JSON.stringify(orig.root) && JSON.stringify(st.layout.page) === JSON.stringify(orig.page), '迁移改了布局内容');
+        const at0 = st.layoutV4Backup?.at;
+        // 刷新：不再迁移；改一下：布局带上空间 id
+        await openHomebase(b, origin, { page: a }); await sleep2(300);
+        st = await L(a);
+        want(st.layoutV4Backup?.at === at0 && st.spaces.list.length === 1, '刷新后又迁移了一次');
+        await inPage(a, `H.type('迁移后写的'); flushSave();`); await sleep2(200);
+        st = await L(a);
+        want(st.layout.space === 'default' && has(st.layout, '迁移后写的'), '保存的布局应该带 space: default');
+        // B. 退回旧版本：旧版本写布局时没有 space，也不认识 spaces
+        await a.eval(`(async () => { const l = __hbMock.local.layout; delete l.space; l.root.kids[1].kids.find(k => k.type === 'note').text = '旧版本写的'; l.savedAt = Date.now(); await chrome.storage.local.set({ layout: l }); })()`);
+        await openHomebase(b, origin, { page: a }); await sleep2(300);
+        st = await L(a);
+        want(await inPage(a, `return H.note().text`) === '旧版本写的' && st.spaces.list.length === 1 && st.spaces.active === 'default' && !(st.layoutConflicts || []).length, '退回旧版本写过布局后再打开：' + JSON.stringify({ n: st.spaces.list.length, c: (st.layoutConflicts || []).length }));
+        // C. 完整备份带空间；导入旧备份时空间不变；导入带两个空间的备份整个换掉；撤销导入换回来
+        const file = JSON.parse(await inPage(a, `return await H.exportNow();`));
+        want(file.spaces?.active === 'default' && file.spaces.list?.length === 1 && !('layoutV4Backup' in file) && !('spacesBroken' in file), '完整备份里应该有空间、没有回退备份：' + JSON.stringify(Object.keys(file)));
+        const old = { ...file }; delete old.spaces; old.root = JSON.parse(JSON.stringify(old.root)); old.root.kids[1].kids.find(k => k.type === 'note').text = '旧备份';
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(old))})`); await sleep2(200);
+        st = await L(a);
+        want(has(st.layout, '旧备份') && JSON.stringify(st.spaces.list.map(x => x.id)) === '["default"]', '导入旧备份后空间应该不变');
+        const two = JSON.parse(JSON.stringify(file));
+        two.spaces = { v: 1, active: 'work', list: [{ id: 'default', name: '' }, { id: 'work', name: '工作' }], data: { default: { v: 4, page: file.page, root: file.root } } };
+        two.root.kids[1].kids.find(k => k.type === 'note').text = '工作空间的便签';
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(two))})`); await sleep2(200);
+        st = await L(a);
+        want(st.spaces.active === 'work' && st.spaces.list.length === 2 && st.layout.space === 'work' && has(st.layout, '工作空间的便签') && !!st.spaces.data.default?.root, '导入带空间的备份：' + JSON.stringify({ a: st.spaces.active, n: st.spaces.list.length, s: st.layout.space }));
+        await a.eval(`undoImport()`); await sleep2(400);
+        st = await L(a);
+        want(st.spaces.active === 'default' && st.spaces.list.length === 1 && has(st.layout, '旧备份') && st.layout.space === 'default', '撤销导入后空间应该换回来：' + JSON.stringify({ a: st.spaces.active, n: st.spaces.list.length }));
+        // 有两个空间时导入旧备份：只换当前空间，另一个空间还在
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(two))})`); await sleep2(200);
+        old.root.kids[1].kids.find(k => k.type === 'note').text = '旧备份二';
+        await inPage(a, `await H.importText(${JSON.stringify(JSON.stringify(old))})`); await sleep2(200);
+        st = await L(a);
+        want(st.spaces.active === 'work' && st.spaces.list.length === 2 && !!st.spaces.data.default?.root && has(st.layout, '旧备份二') && st.layout.space === 'work', '有两个空间时导入旧备份，应该只换当前空间：' + JSON.stringify({ a: st.spaces.active, n: st.spaces.list.length, d: Object.keys(st.spaces.data) }));
+        const errs = a.errors.filter(x => !/favicon|404/.test(x));
+        if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
+      } finally { await a.close(); }
+      // D. 全新安装：第一次打开不写存储；第一次改动时布局和索引一起写
+      const { page: f } = await openHomebase(b, origin, { seed: {} });
+      try {
+        await sleep2(400);
+        let st = await L(f);
+        // 有「最常访问」时第一次打开就会填进网站并保存（以前就这样）：这时布局和索引要一起写；没有要备份的旧布局
+        want(!st.layoutV4Backup && (!st.layout || (st.layout.space === 'default' && st.spaces?.active === 'default')), '全新安装第一次打开：' + JSON.stringify({ keys: Object.keys(st), s: st.layout?.space, sp: st.spaces?.active }));
+        await f.eval(`page.title = '第一次'; save(); flushSave()`); await sleep2(200);
+        st = await L(f);
+        want(st.layout?.space === 'default' && st.spaces?.active === 'default' && !st.layoutV4Backup, '全新安装第一次改动后：' + JSON.stringify({ s: st.layout?.space, sp: st.spaces?.active, b: !!st.layoutV4Backup }));
+      } finally { await f.close(); }
+      // E. v1 / v2 旧格式，以及坏掉的索引
+      for (const [name, extra] of [['v2-blocks', {}], ['v1-cfg', {}], ['v4-typical', { spaces: 'garbage' }], ['v4-typical', { spaces: { v: 1, active: 'default', list: [{ id: 'default' }, { id: 'BAD ID' }], data: { lost: 'nope' } } }]]) {
+        const fx = JSON.parse(readFileSync(join(FIX, name + '.json'), 'utf8')).seed;
+        Object.assign(fx.local, extra);
+        const { page: p } = await openHomebase(b, origin, { seed: fx });
+        try {
+          await sleep2(500);
+          const st = await L(p), label = name + (extra.spaces ? '（坏索引）' : '');
+          // 布局在启动时只有需要转换格式（v1、v2）才重新保存，这时带上空间 id；v4 的布局等第一次改动时再带
+          want(st.spaces?.active === 'default' && st.spaces.list?.length === 1 && st.layout?.root && (st.layout.space ?? 'default') === 'default', `${label} 迁移后：` + JSON.stringify({ sp: st.spaces, s: st.layout?.space }));
+          if (name !== 'v4-typical') want(st.layout.space === 'default', `${label}：转换格式后保存的布局应该带空间 id`);
+          if (extra.spaces) want(JSON.stringify(st.spacesBroken?.spaces) === JSON.stringify(extra.spaces), `${label}：坏的索引应该原样存进 spacesBroken`);
+          else if (name === 'v1-cfg') want(!!st.cfg && !st.layoutV4Backup, 'v1-cfg：第一版的 cfg 不删（不用另外备份）');
+          else want(!!st.layoutV4Backup?.layout?.blocks, `${label}：回退备份应该是原样的旧格式布局`);
+          const errs = p.errors.filter(x => !/favicon|404/.test(x));
+          if (errs.length) fails.push(`${label} 页面报错：` + errs.slice(0, 2).join('；'));
+        } finally { await p.close(); }
+      }
+      return fails;
+    },
+  },
 ];

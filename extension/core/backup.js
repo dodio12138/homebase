@@ -34,14 +34,16 @@
   }
 
   /* 从当前状态生成备份对象 */
-  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [], myThemes = [] }, { appVersion = '', now = Date.now() } = {}) {
-    return {
+  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [], myThemes = [], spaces }, { appVersion = '', now = Date.now() } = {}) {
+    const out = {
       app: 'Homebase', kind: 'backup', backup: BACKUP_VERSION, v: 4, appVersion, exportedAt: now,
       page: clone(page), root: clone(root),
       bgImage: bgImage || '', avatarImage: avatarImage || '',
       myTpl: clone(Array.isArray(myTpl) ? myTpl : []),
       myThemes: clone(Array.isArray(myThemes) ? myThemes : []),
     };
+    if (isObj(spaces)) out.spaces = clone(spaces); // 工作空间索引和其他空间的布局（HB-024）；page / root 是当前空间
+    return out;
   }
 
   /* 校验导入的文件内容（已经 JSON.parse 过）。不修改输入。
@@ -78,7 +80,10 @@
       myThemes = d.myThemes.filter(x => isObj(x) && x.kind === 'theme' && isObj(x.tokens)).slice(0, MAX_THEMES);
       if (myThemes.length !== d.myThemes.length) warnings.push('myThemes');
     } else if (d.myThemes != null) warnings.push('myThemes');
-    return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, warnings };
+    // 工作空间（HB-024）：原样交给调用方用 HBSpaces.clean 校验；没有这一项（旧备份）时是 undefined，调用方保留当前的空间
+    let spaces;
+    if (isObj(d.spaces)) spaces = d.spaces; else if (d.spaces != null) warnings.push('spaces');
+    return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, spaces, warnings };
   }
 
   /* ---------- 分享 ----------
