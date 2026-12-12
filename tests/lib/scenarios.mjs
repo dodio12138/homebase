@@ -2518,7 +2518,7 @@ export const SCENARIOS = [
       const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
       const { page: a } = await openHomebase(b, origin, { seed: typical() });
       const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
-      const CMD = process.platform === 'darwin' ? 4 : 2;
+      const CMD = 4; // 测试页面的平台固定是 Mac（cdp.mjs 里的 MacIntel），不管跑测试的是什么系统；Windows 另外开一个页面测
       const key = async (k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(120); };
       const cmdK = () => key('k', 'KeyK', 75, CMD);
       const down = () => key('ArrowDown', 'ArrowDown', 40), up = () => key('ArrowUp', 'ArrowUp', 38);
@@ -2545,6 +2545,11 @@ export const SCENARIOS = [
         want(s.open && s.focus && s.role === 'dialog' && s.modal === 'true', '⌘K 应该打开命令面板，焦点在输入框：' + JSON.stringify(s) + ' 收到的按键：' + await a.eval(`JSON.stringify({ kd: __kd, mac: typeof IS_MAC === 'undefined' ? 'undef' : IS_MAC, p: navigator.userAgentData?.platform || navigator.platform })`) + ' 页面报错：' + JSON.stringify(a.errors.slice(0, 3)));
         if (!s.open) { fails.push('Ctrl+K 没打开面板，后面的步骤不用看'); return fails; }
         want(s.heads.includes('主页上的链接') && s.rows.some(r => r.startsWith('Gmail')), '没输入时应该列出主页上的链接：' + JSON.stringify(s.rows));
+        await esc();
+        // 网站图标模块的来源是「快捷方式」（自己的列表）时，里面的网站也算主页上的链接
+        await a.eval(`(() => { let f; (function w(n) { if (n.type === 'shortcuts') f = f || n; (n.kids || []).forEach(w); })(root); f.source = 'list'; f.links = [{ title: '我的列表里的站', url: 'https://mine.example.net/' }]; })()`);
+        await cmdK(); s = await S();
+        want(s.rows.some(r => r.startsWith('我的列表里的站')), '来源是「快捷方式」的网站图标应该列在主页上的链接里：' + JSON.stringify(s.rows));
         want(await a.eval(`__hbA11y.unnamed().length`) === 0, '命令面板里有无名控件：' + await a.eval(`JSON.stringify(__hbA11y.unnamed())`));
         await typeText('wikipedia');
         s = await S();
@@ -2609,6 +2614,14 @@ export const SCENARIOS = [
         want((await S()).open, '点菜单里的「命令面板」应该打开');
         await esc();
         want(await a.eval(`__hist`) === 0, '命令面板不该读浏览记录');
+        // Mac：文字框里的 Ctrl+K（删到行尾）留给系统，文字框外面的 Ctrl+K 能打开
+        await a.eval(`document.querySelector('.search input').focus(); 1`);
+        await key('k', 'KeyK', 75, 2);
+        want(!(await S()).open, 'Mac 上文字框里的 Ctrl+K 应该留给系统');
+        await a.eval(`document.activeElement.blur(); 1`);
+        await key('k', 'KeyK', 75, 2);
+        want((await S()).open, 'Mac 上文字框外面的 Ctrl+K 也应该能打开');
+        await esc();
         // 深色主题：选中行、分组标题、提示文字的对比度
         await a.eval(`page.mode = 'dark'; applyPage(); 1`); await sleep2(300);
         await cmdK(); await typeText('example');
@@ -2618,6 +2631,16 @@ export const SCENARIOS = [
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
       } finally { await a.close(); }
+      // Windows / Linux：Ctrl+K，在搜索框里也能打开；菜单里写 Ctrl+K
+      const { page: w } = await openHomebase(b, origin, { seed: { ...typical(), platform: 'Win32' } });
+      try {
+        await sleep2(400);
+        await w.eval(`document.querySelector('.search input').focus(); 1`);
+        for (const type of ['rawKeyDown', 'keyUp']) await w.send('Input.dispatchKeyEvent', { type, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 });
+        await sleep2(200);
+        want(await w.eval(`!!document.querySelector('.pal') && document.activeElement?.className === 'pal-in'`), 'Windows 上在搜索框里按 Ctrl+K 应该打开命令面板');
+        want(/Ctrl\+Enter/.test(await w.eval(`document.querySelector('.pal-foot')?.textContent || ''`)), 'Windows 上提示应该写 Ctrl+Enter');
+      } finally { await w.close(); }
       return fails;
     },
   },
@@ -2628,7 +2651,7 @@ export const SCENARIOS = [
       const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
       const { page: a } = await openHomebase(b, origin, { seed: typical() });
       const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
-      const CMD = process.platform === 'darwin' ? 4 : 2;
+      const CMD = 4; // 测试页面的平台固定是 Mac
       const key = async (p, k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await p.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(120); };
       const cmdK = (p = a) => key(p, 'k', 'KeyK', 75, CMD);
       const down = () => key(a, 'ArrowDown', 'ArrowDown', 40), enter = () => key(a, 'Enter', 'Enter', 13), esc = () => key(a, 'Escape', 'Escape', 27);

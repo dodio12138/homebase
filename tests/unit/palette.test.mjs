@@ -22,12 +22,13 @@ test('score：词的匹配规则', () => {
   assert.ok(P.score('git', 'Git', '') > P.score('git', 'Git 很长很长的标题', ''), '同分时短的在前');
 });
 
-test('homeLinks：链接模块和「我的快捷方式」，按网址去重，只要 http(s)', () => {
+test('homeLinks：链接模块和来源是「快捷方式」（list）的网站图标，按网址去重，只要 http(s)', () => {
   const root = { id: 'root', type: 'box', kids: [
     { id: 'a', type: 'link', text: 'Mail', url: 'https://mail.example.com/' },
-    { id: 'b', type: 'shortcuts', source: 'mine', links: [{ title: 'Wiki', url: 'https://www.wikipedia.org' }, { title: 'Mail 2', url: 'http://mail.example.com' }, { title: 'JS', url: 'javascript:alert(1)' }, null] },
+    { id: 'b', type: 'shortcuts', source: 'list', links: [{ title: 'Wiki', url: 'https://www.wikipedia.org' }, { title: 'Mail 2', url: 'http://mail.example.com' }, { title: 'JS', url: 'javascript:alert(1)' }, null] },
     { id: 'c', type: 'shortcuts', links: [{ title: 'Old', url: 'https://old.example.com/' }] },
     { id: 'd', type: 'shortcuts', source: 'bookmarks', links: [{ title: 'BM', url: 'https://bm.example.com/' }] },
+    { id: 'd2', type: 'shortcuts', source: 'mine', links: [{ title: 'Unknown src', url: 'https://unk.example.com/' }] },
     { id: 'e', type: 'tabs', kids: [{ id: 'f', type: 'box', kids: [{ id: 'g', type: 'link', text: '  Deep ', url: 'https://deep.example.com/' }] }] },
     { id: 'h', type: 'link', text: 'Empty', url: '' },
   ] };

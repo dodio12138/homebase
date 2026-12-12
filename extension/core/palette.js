@@ -47,7 +47,7 @@
     return s - Math.min(t.length, 80) / 100; // 同分时短的在前
   }
 
-  /* 主页上的链接：链接模块，以及「我的快捷方式」（来源是书签或最常访问的快捷方式由书签搜索管）。
+  /* 主页上的链接：链接模块，以及来源是「快捷方式」（source: 'list'，自己的列表）的网站图标模块（来源是书签或最常访问的不算：书签另外搜）。
    * 返回 [{ title, url }]，按网址去重、只要 http(s) 地址 */
   function homeLinks(root) {
     const out = [], seen = new Set();
@@ -59,7 +59,7 @@
     (function walk(n) {
       if (!n || typeof n !== 'object') return;
       if (n.type === 'link') add(n.text, n.url);
-      if (n.type === 'shortcuts' && (!n.source || n.source === 'mine') && Array.isArray(n.links)) n.links.forEach(l => l && add(l.title, l.url));
+      if (n.type === 'shortcuts' && (!n.source || n.source === 'list') && Array.isArray(n.links)) n.links.forEach(l => l && add(l.title, l.url));
       (Array.isArray(n.kids) ? n.kids : []).forEach(walk);
     })(root);
     return out;
