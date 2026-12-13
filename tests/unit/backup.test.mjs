@@ -303,3 +303,67 @@ test('importDiff：只改了模块设置、或模板内容一样但不是同一�
   const e = B.importDiff(c, { ...c, myTpl: JSON.parse(JSON.stringify(c.myTpl)), myThemes: [], shelf: JSON.parse(JSON.stringify(c.shelf)) });
   assert.deepEqual([e.myTpl, e.myThemes, e.shelf, e.same], [null, null, null, true], '内容一样就不算改');
 });
+
+/* ---------- 命名的版本、按空间保留（HB-041） ---------- */
+const sp = (at, reason, body, space, name) => ({ ...snap(at, reason, body), ...(space ? { space } : {}), ...(name !== undefined ? { name } : {}) });
+test('命名的版本：名字清理；内容相同也存；不被自动的挤掉；满了返回 null', () => {
+  let l = B.addSnapshot([], sp(1, 'preset', 'a'), { now: 1 });
+  l = B.addSnapshot(l, sp(2, 'named', 'a', undefined, '  发布 \n 之前  '), { now: 2 });
+  assert.equal(l.length, 2, '和最新一份内容相同也存');
+  assert.equal(l[1].name, '发布 之前');
+  for (let i = 0; i < 15; i++) l = B.addSnapshot(l, sp(10 + i, 'preset', 'x' + i), { now: 10 + i, max: 10 });
+  assert.ok(l.some(s => s.name === '发布 之前'), '自动的再多也挤不掉命名的');
+  assert.equal(l.filter(s => !s.name).length, 10);
+  assert.equal(B.addSnapshot(l, sp(99, 'named', 'z', undefined, '   '), { now: 99 }), null, '名字是空的');
+  let n = [];
+  for (let i = 0; i < 3; i++) n = B.addSnapshot(n, sp(i, 'named', 'n' + i, undefined, 'v' + i), { now: i, namedMax: 3 });
+  assert.equal(B.namedCount(n), 3);
+  assert.equal(B.addSnapshot(n, sp(9, 'named', 'n9', undefined, 'v9'), { now: 9, namedMax: 3 }), null, '命名的满了');
+  assert.equal(B.addSnapshot(n, sp(9, 'preset', 'n9'), { now: 9, namedMax: 3 }).length, 4, '满了也能存自动的');
+  assert.equal(B.cleanSnapName('x'.repeat(100)).length, B.SNAP_NAME_MAX);
+  // 自动的只和自动的比：最新一份是内容相同的命名版本时照常存
+  let k = B.addSnapshot([], sp(1, 'named', 'same', undefined, 'n'), { now: 1 });
+  assert.equal(B.addSnapshot(k, sp(2, 'restore', 'same'), { now: 2 }).length, 2);
+});
+test('自动的按空间各留 max 份，合起来最多 total 份；去重和「打开时」间隔也按空间算', () => {
+  let l = [];
+  for (let i = 0; i < 12; i++) l = B.addSnapshot(l, sp(i, 'preset', 'a' + i, 'A'), { now: i, max: 10 });
+  for (let i = 0; i < 3; i++) l = B.addSnapshot(l, sp(100 + i, 'preset', 'b' + i, 'B'), { now: 100 + i, max: 10 });
+  assert.equal(l.filter(s => s.space === 'A').length, 10, 'A 留 10 份');
+  assert.equal(l.filter(s => s.space === 'B').length, 3, 'B 的不会把 A 的挤掉，A 的也不会把 B 的挤掉');
+  assert.deepEqual(l.filter(s => s.space === 'A').map(s => s.at), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  let t = [];
+  for (let i = 0; i < 8; i++) t = B.addSnapshot(t, sp(i, 'preset', 'c' + i, 'S' + (i % 4)), { now: i, max: 10, total: 5 });
+  assert.equal(t.length, 5, '合起来最多 total 份'); assert.deepEqual(t.map(s => s.at), [3, 4, 5, 6, 7]);
+  // 去重看同一个空间的最新一份
+  let d = B.addSnapshot([], sp(1, 'preset', 'same', 'A'), { now: 1 });
+  d = B.addSnapshot(d, sp(2, 'preset', 'other', 'B'), { now: 2 });
+  assert.equal(B.addSnapshot(d, sp(3, 'preset', 'same', 'A'), { now: 3 }), null, 'A 最新一份内容相同');
+  assert.equal(B.addSnapshot(d, sp(3, 'preset', 'same', 'B'), { now: 3 }).length, 3, 'B 的最新一份不同');
+  // 「打开时」间隔按空间
+  let o = B.addSnapshot([], sp(0, 'open', 'a', 'A'), { now: 0, gap: 100 });
+  assert.equal(B.addSnapshot(o, sp(5, 'open', 'b', 'B'), { now: 5, gap: 100 }).length, 2, '别的空间刚存过不影响');
+  assert.equal(B.addSnapshot(o, sp(5, 'open', 'b', 'A'), { now: 5, gap: 100 }), null);
+});
+test('at 当作 id：同一毫秒存两份也不重复；改名、删除、按空间列出', () => {
+  let l = B.addSnapshot([], sp(5, 'preset', 'a'), { now: 5 });
+  l = B.addSnapshot(l, sp(5, 'named', 'b', undefined, 'n'), { now: 5 });
+  assert.deepEqual(l.map(s => s.at), [5, 6]);
+  assert.equal(B.renameSnapshot(l, 6, '  新名字 ')[1].name, '新名字');
+  assert.equal(B.renameSnapshot(l, 6, '   '), null, '空名字');
+  assert.equal(B.renameSnapshot(l, 5, 'x'), null, '自动的不能改名');
+  assert.equal(B.renameSnapshot(l, 7, 'x'), null, '找不到');
+  assert.deepEqual(B.deleteSnapshot(l, 5).map(s => s.at), [6]);
+  assert.equal(B.deleteSnapshot(l, 99), null);
+  const m = [sp(1, 'preset', 'a', 'A'), sp(2, 'named', 'b', 'A', 'n1'), sp(3, 'preset', 'c'), sp(4, 'named', 'd', 'A', 'n2'), sp(5, 'preset', 'e', 'A'), { bad: 1 }];
+  const f = B.snapshotsFor(m, 'A');
+  assert.deepEqual([f.named.map(s => s.at), f.auto.map(s => s.at)], [[4, 2], [5, 1]], '新的在前');
+  assert.deepEqual(B.snapshotsFor(m, 'default').auto.map(s => s.at), [3], '没有 space 的算默认空间');
+  assert.equal(B.isSnapshot({ ...sp(1, 'named', 'a'), name: 5 }), false, '名字不是字符串');
+  // 已删除空间的版本：不自动删，在默认空间里另外列出来
+  const g = [sp(1, 'named', 'a', 'gone', 'x'), sp(2, 'named', 'b', 'A', 'y'), sp(3, 'preset', 'c', 'gone'), sp(4, 'preset', 'd')];
+  assert.deepEqual(B.snapshotsFor(g, 'default', ['A']).orphan.map(s => s.at), [3, 1]);
+  assert.deepEqual(B.snapshotsFor(g, 'A', ['A']).orphan, [], '只在默认空间里列');
+  assert.deepEqual(B.snapshotsFor(g, 'default').orphan, [], '不给 live 时不列');
+  assert.equal(B.addSnapshot(g, sp(5, 'preset', 'e', 'A'), { now: 5 }).length, 5, '存新的时不删');
+});

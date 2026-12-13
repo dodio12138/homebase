@@ -242,28 +242,69 @@
      存在 chrome.storage.local 的 layoutSnapshots 里，最旧的在前：
        { at, reason: 'open' | 'preset' | 'theme' | 'recipe' | 'reset' | 'restore' | 'import', layout: { v: 4, page, root }, bgImage? }
      打开主页时自动存一份（离上一份「打开时」的快照至少 SNAP_GAP），套用模板、恢复默认、恢复以前的版本之前也存一份。
-     只有「恢复默认」会删背景图，所以只有那一份带 bgImage；新的带图快照进来时，旧的去掉图片，最多只占一张图的空间 */
-  const SNAP_MAX = 10, SNAP_GAP = 30 * 60e3;
+     只有「恢复默认」会删背景图，所以只有那一份带 bgImage；新的带图快照进来时，旧的去掉图片，最多只占一张图的空间
+     命名的版本（HB-041）：{ …, reason: 'named', name }，自己存的，不会被自动的挤掉，所有空间合起来最多 NAMED_MAX 份；
+     自动的按空间（space，没有就是 default）各留最近 SNAP_MAX 份，所有空间合起来最多 AUTO_TOTAL 份。at 当作 id，同一个列表里不重复 */
+  const SNAP_MAX = 10, SNAP_GAP = 30 * 60e3, NAMED_MAX = 20, AUTO_TOTAL = 30, SNAP_NAME_MAX = 60;
   const isSnapshot = (s) => !!s && typeof s === 'object' && Number.isFinite(s.at) && typeof s.reason === 'string' &&
     !!s.layout && typeof s.layout === 'object' && !!s.layout.root && typeof s.layout.root === 'object' &&
-    (s.bgImage === undefined || isImageData(s.bgImage));
+    (s.bgImage === undefined || isImageData(s.bgImage)) && (s.name === undefined || typeof s.name === 'string');
   const bodyOf = (s) => JSON.stringify({ page: s.layout.page, root: s.layout.root });
+  const snapSpace = (s) => (typeof s.space === 'string' && s.space) || 'default';
+  const isNamed = (s) => typeof s.name === 'string' && !!s.name;
+  const cleanSnapName = (x) => typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, SNAP_NAME_MAX) : '';
+  const namedCount = (list) => (Array.isArray(list) ? list : []).filter(s => isSnapshot(s) && isNamed(s)).length;
   /* 返回新的列表；不需要存（和最新的一份相同，或者「打开时」的快照间隔太短）时返回 null */
-  function addSnapshot(list, entry, { now = Date.now(), gap = SNAP_GAP, max = SNAP_MAX } = {}) {
+  function addSnapshot(list, entry, { now = Date.now(), gap = SNAP_GAP, max = SNAP_MAX, total = AUTO_TOTAL, namedMax = NAMED_MAX } = {}) {
     if (!isSnapshot(entry)) return null;
     const arr = (Array.isArray(list) ? list : []).filter(isSnapshot);
-    const last = arr[arr.length - 1];
-    if (last && bodyOf(last) === bodyOf(entry) && !entry.bgImage) return null;
-    if (entry.reason === 'open') {
-      const lastOpen = [...arr].reverse().find(s => s.reason === 'open');
-      if (lastOpen && now - lastOpen.at < gap) return null;
+    const sp = snapSpace(entry), mine = arr.filter(s => snapSpace(s) === sp);
+    entry = { ...entry };
+    if (isNamed(entry)) {
+      entry.name = cleanSnapName(entry.name);
+      if (!entry.name || namedCount(arr) >= namedMax) return null;   // 命名的满了：先删掉几份
+    } else {
+      delete entry.name;
+      const last = mine.filter(s => !isNamed(s)).pop();
+      if (last && bodyOf(last) === bodyOf(entry) && !entry.bgImage) return null; // 和这个空间最新的一份自动保存相同
+      if (entry.reason === 'open') {
+        const lastOpen = [...mine].reverse().find(s => s.reason === 'open');
+        if (lastOpen && now - lastOpen.at < gap) return null;
+      }
     }
-    const out = entry.bgImage ? arr.map(s => { if (!s.bgImage) return s; const { bgImage, ...rest } = s; return rest; }) : arr.slice();
+    while (arr.some(s => s.at === entry.at)) entry.at++;             // at 当作 id
+    let out = entry.bgImage ? arr.map(s => { if (!s.bgImage) return s; const { bgImage, ...rest } = s; return rest; }) : arr.slice();
     out.push(entry);
-    return out.slice(-max);
+    // 自动的：每个空间最近 max 份，合起来最多 total 份；命名的不动
+    const autoOf = (o, f) => o.filter(s => !isNamed(s) && f(s));
+    const extra = autoOf(out, s => snapSpace(s) === sp).length - max;
+    if (extra > 0) { const drop = new Set(autoOf(out, s => snapSpace(s) === sp).slice(0, extra)); out = out.filter(s => !drop.has(s)); }
+    const over = autoOf(out, () => true).length - total;
+    if (over > 0) { const drop = new Set(autoOf(out, () => true).slice(0, over)); out = out.filter(s => !drop.has(s)); }
+    return out;
+  }
+  /* 改名：只改命名的版本；名字清理后为空、找不到时返回 null */
+  function renameSnapshot(list, at, name) {
+    const n = cleanSnapName(name), arr = (Array.isArray(list) ? list : []).filter(isSnapshot);
+    if (!n || !arr.some(s => s.at === at && isNamed(s))) return null;
+    return arr.map(s => s.at === at ? { ...s, name: n } : s);
+  }
+  /* 删掉一份；找不到时返回 null */
+  function deleteSnapshot(list, at) {
+    const arr = (Array.isArray(list) ? list : []).filter(isSnapshot);
+    return arr.some(s => s.at === at) ? arr.filter(s => s.at !== at) : null;
+  }
+  /* 某个空间的版本，新的在前：{ named, auto, orphan }。
+     live：还在的空间 id（含归档的）；给了且是默认空间时，orphan 是已删除空间的版本（空间索引坏了时可能是唯一的副本，不自动删，列出来让人恢复或删除） */
+  function snapshotsFor(list, space, live = null) {
+    const all = (Array.isArray(list) ? list : []).filter(isSnapshot).reverse(), sp = space || 'default';
+    const arr = all.filter(s => snapSpace(s) === sp);
+    const keep = Array.isArray(live) ? new Set(['default', ...live]) : null;
+    const orphan = keep && sp === 'default' ? all.filter(s => !keep.has(snapSpace(s))) : [];
+    return { named: arr.filter(isNamed), auto: arr.filter(s => !isNamed(s)), orphan };
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, importDiff, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, importDiff, SNAP_MAX, SNAP_GAP, NAMED_MAX, AUTO_TOTAL, SNAP_NAME_MAX, isSnapshot, addSnapshot, renameSnapshot, deleteSnapshot, snapshotsFor, cleanSnapName, namedCount };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

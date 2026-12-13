@@ -632,11 +632,11 @@ export const SCENARIOS = [
           return [...document.querySelectorAll('#snapList li')].map(li => li.textContent)`);
         if (!list || !list.length) { fails.push('刷新后找不到以前的版本'); return fails; }
         // 先恢复「恢复默认之前」那一份：背景图回来
-        await inPage(a, `[...document.querySelectorAll('#snapList li')].find(li => li.textContent.includes('恢复默认之前'))?.querySelector('button').click(); await new Promise(r => setTimeout(r, 600));`);
+        await inPage(a, `[...document.querySelectorAll('#snapList li')].find(li => li.textContent.includes('恢复默认之前'))?.querySelector('button').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('.overlay:not([inert]) .gcard button.primary').click(); await new Promise(r => setTimeout(r, 600));`);
         const bg = await inPage(a, `return { bg: bgImage, storedBg: __hbMock.local.bgImage || '' }`);
         if (!bg.bg || !bg.storedBg) fails.push('恢复默认时删掉的背景图没有找回来');
         // 再恢复最早的那一份（打开页面时的版本）：布局回到最开始
-        await inPage(a, `renderSide(); await new Promise(r => setTimeout(r, 300)); const li = [...document.querySelectorAll('#snapList li')].filter(li => li.textContent.includes('打开主页时')).pop(); li.querySelector('button').click(); await new Promise(r => setTimeout(r, 600));`);
+        await inPage(a, `renderSide(); await new Promise(r => setTimeout(r, 300)); const li = [...document.querySelectorAll('#snapList li')].filter(li => li.textContent.includes('打开主页时')).pop(); li.querySelector('button').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('.overlay:not([inert]) .gcard button.primary').click(); await new Promise(r => setTimeout(r, 600));`);
         const after = await inPage(a, `return { root: JSON.stringify(root), bg: bgImage, stored: JSON.stringify(__hbMock.local.layout.root) }`);
         if (after.root !== orig) fails.push('恢复后布局和原来的不一样');
         if (after.stored !== orig) fails.push('恢复后没有保存');
@@ -1334,6 +1334,126 @@ export const SCENARIOS = [
           if (r.low.length) fails.push(`${id}：套用后 ${r.low.length} 处对比度不足，比如 ${r.low.slice(0, 2).join('；')}`);
           if (!r.back || !r.backStored) fails.push(`${id}：撤销一次没有完全回到套用前（内存 ${r.back}，存储 ${r.backStored}）`);
         }
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'named-versions',
+    desc: '命名版本和版本历史（HB-041）：起名字存一份（空名字不存）；列表分「命名的版本」「自动保存」，只列这个空间的；恢复前先比较、列出会变什么（会换掉的内容标出来）、取消不改；勾选后把现在的样子另存为命名版本，恢复后能撤销；和现在一样时说明；改名（空名字不改）、删除和撤销删除；自动保存再多也挤不掉命名的；命名满 20 份时说明；以前的快照照常列出；命令面板；对比度和无名控件',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const seed = typical();
+      const old = (at, reason, space) => ({ at, reason, ...(space ? { space } : {}), layout: { v: 4, page: structuredClone(seed.local.layout.page), root: { id: 'root', type: 'box', kids: [{ id: 'o' + at, type: 'note', text: 'old ' + at }] } } });
+      seed.local.layoutSnapshots = [old(1000, 'preset'), old(2000, 'preset', 'other'), { ...old(3000, 'named', 'other'), name: 'OTHER-SPACE' }, { ...old(4000, 'named', 'gone'), name: 'GONE-SPACE' }, old(5000, 'preset', 'gone')];
+      seed.local.spaces = { v: 1, active: 'default', list: [{ id: 'default', name: '', at: 0 }, { id: 'other', name: 'Other', at: 1, archived: true }], data: { other: { v: 4, page: structuredClone(seed.local.layout.page), root: { id: 'root', type: 'box', kids: [] } } } };
+      const { page: a } = await openHomebase(b, origin, { seed });
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+        const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+        const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`;
+        const snaps = `(__hbMock.local.layoutSnapshots || [])`;
+        const open = () => J(`openSnapshots(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const rows = () => J(`return [...document.querySelectorAll('#snapList li')].map(li => (li.className || '-') + ':' + li.textContent)`);
+        const sleep = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        // A. 空名字不存；以前的快照照常列出；别的空间的不列
+        await open();
+        let r = await rows();
+        want(r.some(x => x.includes('自动保存')) && r.some(x => x.includes('套用模板之前')), '以前的快照照常列在「自动保存」里：' + JSON.stringify(r));
+        want(!r.some(x => /OTHER-SPACE|old 2000/.test(x)), '别的（还在的）空间的版本不该列出来：' + JSON.stringify(r));
+        const oi = r.findIndex(x => x.includes('已删除空间的版本'));
+        want(oi > 0 && r.slice(oi).some(x => x.includes('GONE-SPACE')) && r.slice(oi).some(x => x.includes('套用模板之前')), '已删除空间的版本列在默认空间最后：' + JSON.stringify(r));
+        // 已删除空间的自动版本也能删
+        await J(`document.querySelector('#snapList li[data-at="5000"]').querySelectorAll('button')[1].click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(!(await J(`return ${snaps}.some(s => s.at === 5000)`)), '已删除空间的版本能删除');
+        const n0 = await J(`return ${snaps}.length`);
+        await J(`document.querySelector('#snapName').value = '   '; document.querySelector('.snap-new').requestSubmit(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return ${snaps}.length`) === n0 && /先起个名字/.test(await J(`return ${toasts}`)), '空名字不该存，要提示');
+        // B. 起名字存一份
+        const orig = await J(`return JSON.stringify(root)`);
+        await J(`document.querySelector('#snapName').value = '  发布 \\n 之前 '; document.querySelector('.snap-new').requestSubmit(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        const named = await J(`return ${snaps}.filter(s => s.name)`);
+        want(await J(`return ${snaps}.filter(s => s.space === 'gone').length`) === 1 && await J(`return ${snaps}.filter(s => s.space === 'other').length`) === 2, '存版本时不删别的空间的版本：' + JSON.stringify(await J(`return ${snaps}.map(s => s.space || '-')`)));
+        const mine = named.find(s => s.name === '发布 之前');
+        want(mine && (mine.space || 'default') === 'default' && JSON.stringify(mine.layout.root) === orig, '存下的命名版本：' + JSON.stringify(named.map(s => [s.name, s.space])));
+        want(/已存为版本「发布 之前」/.test(await J(`return ${toasts}`)), '存好要提示');
+        r = await rows();
+        want(r[0] && r[0].includes('命名的版本') && r[1] && r[1].startsWith('named:') && r[1].includes('发布 之前'), '命名的版本列在最前：' + JSON.stringify(r.slice(0, 3)));
+        want(await J(`return document.querySelector('#snapName').value`) === '', '存好后清空输入框');
+        // C. 改了以后恢复：先比较，取消不改
+        await J(`walk(root, n => { if (n.type === 'note') n.text = 'CHANGED-NOTE'; }); root.kids = root.kids.filter(n => n.type !== 'todo'); save(); flushSave(); render(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const changed = await J(`return JSON.stringify(root)`);
+        await open();
+        await J(`[...document.querySelectorAll('#snapList li.named')].find(li => li.textContent.includes('发布 之前')).querySelector('button').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const dlg = await J(`const c = ${card}; return c && { t: c.textContent, items: [...c.querySelectorAll('.imp-changes li')].map(li => (li.className || '-') + ':' + li.textContent), focus: document.activeElement?.textContent, keep: !!c.querySelector('#snapKeep'), low: __hbA11y.lowContrast(c), un: __hbA11y.unnamed(c) }`);
+        want(dlg && /恢复后/.test(dlg.t) && dlg.items.some(x => /模块/.test(x)) && dlg.items.some(x => x.startsWith('warn:') && /自己写的内容/.test(x)), '恢复前要列出会变什么：' + JSON.stringify(dlg && dlg.items));
+        want(dlg && dlg.keep && dlg.focus === '恢复' && !dlg.low.length && !dlg.un.length, '比较对话框：' + JSON.stringify(dlg && [dlg.keep, dlg.focus, dlg.low, dlg.un]));
+        await J(`[...${card}.querySelectorAll('button')].find(x => x.textContent === '取消').click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return JSON.stringify(root)`) === changed, '取消后不该改');
+        // D. 勾选另存后恢复；能撤销
+        const n1 = await J(`return ${snaps}.length`);
+        await J(`[...document.querySelectorAll('#snapList li.named')].find(li => li.textContent.includes('发布 之前')).querySelector('button').click(); await new Promise(r => setTimeout(r, 400));
+          ${card}.querySelector('#snapKeep').click(); ${card}.querySelector('button.primary').click(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        want(await J(`return JSON.stringify(root)`) === orig && await J(`return JSON.stringify(__hbMock.local.layout.root)`) === orig, '恢复后布局回到命名时的样子并保存');
+        const after = await J(`return ${snaps}.map(s => [s.reason, s.name || '', JSON.stringify(s.layout.root)])`);
+        const kept = after.find(x => x[1] === '恢复「发布 之前」之前');
+        want(kept && kept[2] === changed, '勾选后要把恢复前的样子另存为命名版本：' + JSON.stringify(after.map(x => x.slice(0, 2))));
+        want(after.some(x => x[0] === 'restore' && x[2] === changed) && after.length === n1 + 2, '恢复前照常自动存一份：' + JSON.stringify(after.map(x => x.slice(0, 2))));
+        await J(`undo(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return JSON.stringify(root)`) === changed, '恢复后能撤销');
+        // E. 和现在一样
+        await open();
+        await J(`[...document.querySelectorAll('#snapList li.named')].find(li => li.textContent.includes('恢复「发布 之前」之前')).querySelector('button').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const same = await J(`return ${card}.textContent`);
+        want(/恢复不会改变什么/.test(same) && !/导入/.test(same), '和现在一样时要说明（说的是恢复，不是导入）：' + same);
+        await J(`closeGroupDlg(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // E2. 不勾选就不另存
+        const nn = await J(`return ${snaps}.filter(s => s.name).length`);
+        await J(`[...document.querySelectorAll('#snapList li:not(.named):not(.snap-h)')].find(li => li.textContent.includes('打开主页时')).querySelector('button').click(); await new Promise(r => setTimeout(r, 400));
+          ${card}.querySelector('button.primary').click(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        want(await J(`return ${snaps}.filter(s => s.name).length`) === nn, '没勾选时不该另存命名版本');
+        await J(`undo(); await new Promise(r => setTimeout(r, 300)); await open(); return 1`.replace('await open();', `openSnapshots(); await new Promise(r => setTimeout(r, 400));`));
+        want(await J(`return JSON.stringify(root)`) === changed, '撤销后回到改过的样子');
+        // F. 改名
+        const atOf = await J(`return ${snaps}.find(s => s.name === '发布 之前').at`);
+        await J(`document.querySelector('#snapList li[data-at="${atOf}"]').querySelectorAll('button')[1].click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        await J(`const i = ${card}.querySelector('input'); i.value = '  '; ${card}.querySelector('button.primary').click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return ${snaps}.find(s => s.at === ${atOf}).name`) === '发布 之前' && await J(`return !!${card}`), '空名字不改，对话框还在');
+        await J(`const i = ${card}.querySelector('input'); i.value = '新名字'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await J(`return ${snaps}.find(s => s.at === ${atOf}).name`) === '新名字' && await J(`return [...document.querySelectorAll('#snapList li.named')].some(li => li.textContent.includes('新名字'))`), '改名后存下并刷新列表');
+        // G. 删除和撤销删除
+        await J(`document.querySelector('#snapList li[data-at="${atOf}"]').querySelectorAll('button')[2].click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(!(await J(`return ${snaps}.some(s => s.at === ${atOf})`)) && !(await J(`return !!document.querySelector('#snapList li[data-at="${atOf}"]')`)), '删除后存储和列表里都没有');
+        await J(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        // 撤销时那一份已经回来了（比如另一个标签页）：不重复
+        await J(`document.querySelector('#snapList li[data-at="${atOf}"]').querySelectorAll('button')[2].click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        await J(`const { layoutSnapshots: L } = await chrome.storage.local.get('layoutSnapshots'); window.__back = L; return 1`);
+        await J(`const L = window.__back; L.push({ ...L[L.length - 1], at: ${atOf}, reason: 'named', name: '新名字' }); L.sort((a, b) => a.at - b.at); await chrome.storage.local.set({ layoutSnapshots: L });
+          [...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await J(`return ${snaps}.filter(s => s.at === ${atOf}).length`) === 1, '撤销删除时那一份已经回来了，不该重复');
+        want(await J(`return ${snaps}.some(s => s.at === ${atOf} && s.name === '新名字')`) && await J(`return !!document.querySelector('#snapList li[data-at="${atOf}"]')`), '撤销删除后找回来');
+        // H. 自动保存再多也挤不掉命名的；每个空间最多 10 份
+        await J(`for (let i = 0; i < 14; i++) { walk(root, n => { if (n.type === 'note') n.text = 'auto ' + i; }); await takeSnapshot('preset'); } return 1`);
+        const h = await J(`const L = ${snaps}; return { named: L.filter(s => s.name).map(s => s.name), mine: L.filter(s => !s.name && (s.space || 'default') === 'default').length, other: L.filter(s => s.space === 'other').length }`);
+        want(h.named.includes('新名字') && h.named.includes('恢复「发布 之前」之前') && h.named.includes('OTHER-SPACE'), '命名的不会被挤掉：' + JSON.stringify(h.named));
+        want(h.mine === 10 && h.other === 2, '自动保存每个空间最多 10 份，别的空间的不被挤掉：' + JSON.stringify(h));
+        await J(`walk(root, n => { if (n.type === 'note') n.text = 'CHANGED-NOTE'; }); return 1`);
+        // I. 命名满了
+        await J(`const L = ${snaps}; for (let i = 0; L.filter(s => s.name).length < 20; i++) L.push({ ...L[L.length - 1], at: 9e12 + i, reason: 'named', name: 'fill ' + i }); await chrome.storage.local.set({ layoutSnapshots: L }); return 1`);
+        await open();
+        const n2 = await J(`return ${snaps}.length`);
+        await J(`document.querySelector('#snapName').value = 'one more'; document.querySelector('.snap-new').requestSubmit(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await J(`return ${snaps}.length`) === n2 && /最多 20 份/.test(await J(`return ${toasts}`)), '命名满 20 份时不存，要说明：' + await J(`return ${toasts}`));
+        // J. 命令面板
+        await J(`setEditing(false); closeGroupDlg(); openPalette(); const i = document.querySelector('.pal-in'); i.value = '命名版本'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const hit = await J(`return [...document.querySelectorAll('.pal [role=option]')].map(o => o.textContent).slice(0, 3)`);
+        want(hit.some(x => x.includes('存为命名版本')), '命令面板能找到：' + JSON.stringify(hit));
+        await J(`[...document.querySelectorAll('.pal [role=option]')].find(o => o.textContent.includes('存为命名版本')).click(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        want(await J(`return document.activeElement?.id`) === 'snapName', '命令打开后光标在名字输入框里');
+        // K. 列表区对比度、无名控件
+        const box = await J(`const c = document.querySelector('.snap-box'); return [...__hbA11y.lowContrast(c), ...__hbA11y.unnamed(c)]`);
+        want(!box.length, '版本列表：' + JSON.stringify(box));
+        want(!(await J(`return window.__hbErrors || []`)).length, '不该有报错');
         return fails;
       } finally { await a.close(); }
     },

@@ -4858,6 +4858,7 @@ function palCommands() {
     { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
     { id: 'privacy', t: privacy.on ? i18n('退出隐私模式') : i18n('进入隐私模式'), k: 'privacy demo presentation screen share hide 隐私 演示 录屏 隐藏', i: 'eyeoff', run: () => setPrivacy(!privacy.on) },
     { id: 'catalog', t: i18n('模板目录…'), k: 'catalog gallery templates themes recipes 模板 目录 主题 配方', i: 'grid', run: catalogDlg },
+    { id: 'version', t: i18n('存为命名版本…'), k: 'version snapshot history save name restore 版本 快照 历史 命名 恢复', i: 'archive', run: saveVersionCmd },
     { id: 'shot', t: i18n('分享截图…'), k: 'screenshot image png picture share 截图 图片 分享', i: 'download', run: shotDlg },
     { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
@@ -5243,47 +5244,129 @@ function safeBar(msg) {
 }
 function openSnapshots() { if (!editing) setEditing(true); selId = null; tab = 'more'; renderSide(); setTimeout(() => $('#snapList')?.scrollIntoView({ block: 'center' }), 50); }
 
-/* 存一份当前布局的快照。withBg：同时存背景图（只有「恢复默认」会删背景图） */
-async function takeSnapshot(reason, withBg) {
-  if (!booted || !root) return;
+/* 存一份当前布局的快照。withBg：同时存背景图（只有「恢复默认」会删背景图）；name：命名的版本（HB-041）
+   返回 'ok' | 'same'（不需要存）| 'full'（命名的版本满了）| 'error' | 'no'（还没启动） */
+async function takeSnapshot(reason, withBg, name) {
+  if (!booted || !root) return 'no';
   // 打开主页时的快照：30 分钟内存过就不再读存储（快照可能有几百 KB）
   let last = 0; try { last = +localStorage.getItem('hbSnapAt') || 0; } catch (_) {}
-  if (reason === 'open' && Date.now() - last < HBBackup.SNAP_GAP) return;
+  if (reason === 'open' && Date.now() - last < HBBackup.SNAP_GAP) return 'same';
   const entry = { at: Date.now(), reason, space: shown, layout: { v: 4, page: clone(page), root: clone(root) } };
+  if (name) entry.name = name;
   if (withBg && HBBackup.isImageData(bgImage)) entry.bgImage = bgImage;
   try {
     const { layoutSnapshots: old } = await chrome.storage.local.get('layoutSnapshots');
     const next = HBBackup.addSnapshot(old, entry);
-    if (next) await chrome.storage.local.set({ layoutSnapshots: next });
     if (reason === 'open') try { localStorage.setItem('hbSnapAt', String(Date.now())); } catch (_) {}
-  } catch (err) { console.warn('Homebase: 保存快照失败', err); }
+    if (!next) return name && HBBackup.namedCount(old) >= HBBackup.NAMED_MAX ? 'full' : 'same';
+    await chrome.storage.local.set({ layoutSnapshots: next });
+    return 'ok';
+  } catch (err) { console.warn('Homebase: 保存快照失败', err); return 'error'; }
 }
-const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', recipe: '套用主页配方之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前' };
+const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', recipe: '套用主页配方之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前', named: '命名的版本' };
+const snapWhen = (s) => new Date(s.at).toLocaleString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const snapLabel = (s) => s.name ? i18nf('「{0}」', s.name) : snapWhen(s) + ' ' + i18n(SNAP_REASON[s.reason] || s.reason);
+async function snapStore(fn) {
+  const { layoutSnapshots: L } = await chrome.storage.local.get('layoutSnapshots');
+  const next = fn(L);
+  if (next) await chrome.storage.local.set({ layoutSnapshots: next });
+  return { before: L, next };
+}
+/* 以前的版本（HB-012）：这个空间的命名版本和自动保存的版本；存命名版本、改名、删除、比较后恢复（HB-041） */
 function snapshotList() {
   const ul = el('ul', { id: 'snapList', className: 'snaps' });
-  const wrap = el('div', {}, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，保留最近 10 份。恢复前会先把当前的布局也存一份，恢复后可以撤销。') }));
-  chrome.storage.local.get('layoutSnapshots').then(({ layoutSnapshots: L }) => {
-    const list = (Array.isArray(L) ? L : []).filter(s => HBBackup.isSnapshot(s) && (s.space || HBSpaces.DEFAULT_ID) === shown).reverse(); // 只列这个空间的（HB-025）
-    if (!list.length) { ul.replaceWith(el('p', { id: 'snapList', className: 'hint', textContent: i18n('还没有保存的版本。') })); return; }
-    ul.replaceChildren(...list.map(s => {
-      let n = 0; try { walk(s.layout.root, () => n++); } catch (_) {}
-      const when = new Date(s.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-      return el('li', {}, el('span', {}, el('b', { textContent: when }), ' ', i18n(SNAP_REASON[s.reason] || s.reason),
-        el('small', { textContent: ' · ' + i18nf('{0} 个模块', n) + (s.bgImage ? ' · ' + i18n('含背景图') : '') })),
-        el('button', { className: 'b', textContent: i18n('恢复'), onclick: () => restoreSnapshot(s) }));
-    }));
-  }).catch(() => {});
+  const name = el('input', { id: 'snapName', type: 'text', maxLength: HBBackup.SNAP_NAME_MAX, placeholder: i18n('给现在的样子起个名字'), ariaLabel: i18n('版本名字') });
+  const form = el('form', { className: 'snap-new', onsubmit: async (e) => {
+    e.preventDefault();
+    const n = HBBackup.cleanSnapName(name.value);
+    if (!n) { toast(i18n('先起个名字')); name.focus(); return; }
+    if (saveT) flushSave();
+    const r = await takeSnapshot('named', false, n);
+    if (r === 'ok') { name.value = ''; toast(i18nf('已存为版本「{0}」', n)); fill(); }
+    else if (r === 'full') toast(i18nf('命名的版本最多 {0} 份，先删掉几份再存', HBBackup.NAMED_MAX), null, 6000);
+    else toast(i18n('没能存下这个版本'));
+  } }, name, el('button', { type: 'submit', className: 'b', textContent: i18n('存为版本') }));
+  const wrap = el('div', { className: 'snap-box' }, form, ul, el('p', { className: 'hint', textContent: i18n('打开主页时（最多每 30 分钟一次）、套用模板和恢复默认之前会自动存一份，每个空间保留最近 10 份。起了名字的版本不会被自动保存挤掉。恢复前会先列出会变什么。') }));
+  const row = (s, orph) => {
+    let n = 0; try { walk(s.layout.root, () => n++); } catch (_) {}
+    const info = ' · ' + i18nf('{0} 个模块', n) + (s.bgImage ? ' · ' + i18n('含背景图') : '');
+    const btns = [el('button', { className: 'b', textContent: i18n('恢复'), ariaLabel: i18n('恢复') + ' ' + snapLabel(s), onclick: () => restoreSnapshot(s) })];
+    if (s.name || orph) btns.push(
+      ...(s.name ? [el('button', { className: 'b', textContent: i18n('改名'), ariaLabel: i18n('改名') + ' ' + snapLabel(s), onclick: () => renameSnapDlg(s, fill) })] : []),
+      el('button', { className: 'b', textContent: i18n('删除'), ariaLabel: i18n('删除') + ' ' + snapLabel(s), onclick: () => deleteSnap(s, fill) }));
+    return el('li', { className: s.name ? 'named' : '', dataset: { at: String(s.at) } },
+      s.name ? el('span', {}, el('b', { textContent: s.name }), el('small', { textContent: ' · ' + snapWhen(s) + info }))
+        : el('span', {}, el('b', { textContent: snapWhen(s) }), ' ', i18n(SNAP_REASON[s.reason] || s.reason), el('small', { textContent: info })),
+      ...btns);
+  };
+  function fill() {
+    chrome.storage.local.get('layoutSnapshots').then(({ layoutSnapshots: L }) => {
+      const { named, auto, orphan } = HBBackup.snapshotsFor(L, shown || HBSpaces.DEFAULT_ID, (spaces?.list || []).map(x => x.id)); // 只列这个空间的（HB-025）
+      if (!named.length && !auto.length && !orphan.length) { ul.replaceChildren(el('li', { className: 'empty', textContent: i18n('还没有保存的版本。') })); return; }
+      ul.replaceChildren(
+        ...(named.length ? [el('li', { className: 'snap-h', textContent: i18n('命名的版本') }), ...named.map(s => row(s))] : []),
+        ...(auto.length ? [el('li', { className: 'snap-h', textContent: i18n('自动保存') }), ...auto.map(s => row(s))] : []),
+        ...(orphan.length ? [el('li', { className: 'snap-h', textContent: i18n('已删除空间的版本') }), ...orphan.map(s => row(s, true))] : []));
+    }).catch(() => {});
+  }
+  fill();
   return wrap;
 }
-async function restoreSnapshot(s) {
+function renameSnapDlg(s, done) {
+  const inp = el('input', { type: 'text', value: s.name, maxLength: HBBackup.SNAP_NAME_MAX, ariaLabel: i18n('版本名字') });
+  const go = async () => {
+    const n = HBBackup.cleanSnapName(inp.value);
+    if (!n) { inp.focus(); return toast(i18n('先起个名字')); }
+    const { next } = await snapStore(L => HBBackup.renameSnapshot(L, s.at, n));
+    closeGroupDlg();
+    if (!next) return toast(i18n('这个版本已经不在了'));
+    toast(i18nf('已改名为「{0}」', n)); done && done();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); go(); } });
+  groupOverlay(i18n('给版本改名'), el('div', {}, inp), el('div', { className: 'row' },
+    el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }),
+    el('button', { type: 'button', className: 'primary', textContent: i18n('保存'), onclick: go })));
+  inp.focus(); inp.select();
+}
+async function deleteSnap(s, done) {
+  const { next } = await snapStore(L => HBBackup.deleteSnapshot(L, s.at));
+  if (!next) return toast(i18n('这个版本已经不在了'));
+  done && done();
+  toast(i18nf('已删除版本「{0}」', s.name || snapWhen(s)), { t: i18n('撤销'), run: async () => {
+    const { next: back } = await snapStore(L => { const arr = (Array.isArray(L) ? L : []).filter(HBBackup.isSnapshot); if (arr.some(x => x.at === s.at)) return null; return [...arr, s].sort((a, b) => a.at - b.at); });
+    if (back) toast(i18n('已找回这个版本'));
+    done && done();
+  } }, 8000);
+}
+/* 恢复前先比较（HB-041）：列出会变什么；可以把现在的样子另存为命名版本 */
+function restoreSnapshot(s) {
   if (saveT) flushSave();
+  const D = HBBackup.importDiff({ page, root, bgImage }, { page: s.layout.page, root: s.layout.root, bgImage: s.bgImage });
+  const items = D.same ? [{ t: i18n('这个版本和现在的一样，恢复不会改变什么。') }] : importChanges(D);
+  const keep = el('input', { type: 'checkbox', id: 'snapKeep' });
+  const ok = el('button', { type: 'button', className: 'primary', textContent: i18n('恢复'), onclick: () => { closeGroupDlg(); doRestoreSnapshot(s, keep.checked); } });
+  const body = el('div', {},
+    el('p', { className: 'ghint', textContent: snapLabel(s) + (s.name ? ' · ' + snapWhen(s) : '') }),
+    el('h4', { className: 'imp-h', textContent: i18n('恢复后') }),
+    el('ul', { className: 'tpl-notes imp-changes' }, items.map(x => el('li', { className: x.warn ? 'warn' : '', textContent: x.t }))),
+    el('label', { className: 'snap-keep' }, keep, el('span', { textContent: i18n('把现在的样子另存为命名版本（不会被自动保存挤掉）') })),
+    el('p', { className: 'ghint', textContent: i18n('只换这个空间的布局和设置；恢复前的样子也会自动存一份，恢复后可以撤销。') }));
+  groupOverlay(i18n('恢复以前的版本'), body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), ok));
+  ok.focus();
+}
+async function doRestoreSnapshot(s, keep) {
+  if (saveT) flushSave();
+  let kept = null;
+  if (keep) kept = await takeSnapshot('named', false, HBBackup.cleanSnapName(i18nf('恢复「{0}」之前', s.name || snapWhen(s))));
   await takeSnapshot('restore');
   if (!adoptLayout({ ...s.layout })) return toast(i18n('这个版本无法读取'));
   selId = null;
   if (s.bgImage) { bgImage = s.bgImage; chrome.storage.local.set({ bgImage }); }
   flushSave(); render(); renderSide();
-  toast(i18n('已恢复到以前的版本'), { t: i18n('撤销'), run: undo }, 6000);
+  const note = kept === 'full' ? ' · ' + i18nf('命名的版本最多 {0} 份，这次没有另存', HBBackup.NAMED_MAX) : '';
+  toast(i18n('已恢复到以前的版本') + note, { t: i18n('撤销'), run: undo }, 6000);
 }
+function saveVersionCmd() { openSnapshots(); setTimeout(() => $('#snapName')?.focus(), 80); }
 
 /* ================= 启动 ================= */
 ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered'].forEach(ev => BM[ev].addListener(renderSoon));
