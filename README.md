@@ -26,6 +26,7 @@
 - **Editor width.** The editor panel collapses to a slim strip (automatically in narrow windows), and the page keeps its real layout while you edit. “Preview width” shows the page at 900, 600 or 390 px without changing your settings.
 - **Workspaces.** Keep several independent home pages (work, study, home), each with its own modules, theme and search engine. Create, duplicate, rename, reorder, archive and restore them, and switch from the editor, the switcher in the bottom-left corner or the background menu. The browser reopens on the space you used last. Each space can choose whether to sync with your account; if two computers change the same space, both versions are kept.
 - **Switch by time** (off by default). E.g. use “Work” on weekdays 9–18. It switches once when a new time slot starts, keeps any manual switch until the next slot, and never switches while you're editing or typing.
+- **Continue where you left off.** Save the pages open in this window as a session (you see the list first and can untick any; only URLs and titles are kept, and no tab is closed), then reopen them together later. A Read later list takes pasted URLs or the “Read later” button in the toolbar popup, with pin, mark as read and notes. Saving a window asks for permission to read tabs only when you click it.
 - **Command palette.** Press ⌘K (Mac) or Ctrl+K anywhere on the start page to search its links, your bookmarks, your spaces and commands (edit, new space, dark mode, export…), or to search the web or open a URL. Typos like “gthb” still find GitHub, things you used recently come first, and risky commands ask you to press Enter again. It never reads your browsing history.
 - **Day and night themes.** Optionally switch between a day theme and a night theme by the system light / dark setting or by the time. Off by default; a theme you pick yourself stays until the next switch.
 - **Multi-select and copy style.** Shift-, ⌘- or Ctrl-click modules in the same container to group them into a new container, duplicate, delete, lock, hide, align or resize them together — each action is one undo step, and nothing happens if a locked module is in the way. Copy a module's look (card, padding, colors, alignment) and paste it onto others with ⌥⌘C / ⌥⌘V.
@@ -125,6 +126,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
 - 快捷方式可以加标签、描述、自己的图标（字、emoji 或上传的小图）和颜色；「网站图标」可以选「智能收藏」，按标签、网站或书签文件夹自动列出，按最近添加或最常访问排序。来自 Chrome 书签的网站有小标记，删之前就知道删的是真书签。
 - 入口组：把几个网页放成一组（比如「开始工作」），点一下先列出要打开哪些、可以逐个勾掉，再一起打开；最多 12 个，不会关闭任何标签页。
+- 继续工作：把这个窗口里打开的网页存成一个会话（先列出来、可以勾掉，只存网址和标题，不关闭标签页），以后点一下再一起打开；还有稍后读：粘贴网址或在工具栏弹窗里点「稍后读」，可以固定、标为已读、写备注。保存窗口要读取标签页的权限，点的时候才申请。
 - 点工具栏上的图标，可以一键把当前网页加到主页：能选加到哪个工作空间的哪个网站图标模块（记住上一次的选择），已经加过的会说出加在哪里。
 - 布局可以跟随 Chrome 账号同步，也可以导出 / 导入备份。
 - 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开；「编辑 → 更多 → 以前的版本」里保留最近 10 份布局（打开时、套用模板 / 恢复默认 / 导入之前自动保存）。

@@ -28,7 +28,8 @@
   ],
   "optional_permissions": [
     "history",
-    "topSites"
+    "topSites",
+    "tabs"
   ],
   "chrome_url_overrides": {
     "newtab": "index.html"

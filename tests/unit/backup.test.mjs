@@ -187,3 +187,13 @@ test('shareable：入口组也算个人内容，去掉（HB-031）', () => {
   assert.ok(!json.includes('intranet.example') && !json.includes('我的工作'), json);
   assert.equal(out.root.kids[0].cols, 4);
 });
+test('继续工作（HB-033）：buildBackup 带上 shelf（复制，不共用）；parseBackup 原样交出，旧备份 undefined，不是对象时警告', () => {
+  const shelf = { v: 1, sessions: [{ id: 's1', name: '写代码', space: 'default', at: 1, links: [{ title: 'GitHub', url: 'https://github.com/' }] }], later: [] };
+  const d = B.buildBackup({ ...state(), shelf });
+  assert.deepEqual(d.shelf, shelf); d.shelf.sessions[0].name = '改了'; assert.equal(shelf.sessions[0].name, '写代码');
+  assert.equal('shelf' in B.buildBackup(state()), false);
+  assert.deepEqual(B.parseBackup(JSON.parse(JSON.stringify(B.buildBackup({ ...state(), shelf })))).shelf, shelf);
+  assert.equal(B.parseBackup({ root: root() }).shelf, undefined);
+  const bad = B.parseBackup({ root: root(), shelf: 'x' });
+  assert.equal(bad.shelf, undefined); assert.ok(bad.warnings.includes('shelf'));
+});

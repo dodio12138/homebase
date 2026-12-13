@@ -7,6 +7,7 @@
  *   avatarImage   自定义头像（只存在本地，不同步）
  *   myTpl         我的模板
  *   myThemes      我的主题（HB-016；每一项由页面用 HBTheme.cleanLibrary 再校验一遍）
+ *   shelf         继续工作：保存的会话和稍后读（HB-033；由页面用 HBShelf.clean 再校验一遍）
  * 不包含：
  *   iconStore、wxCache、rssCache       缓存，会自动重新获取
  *   searchHist、searchHidden           搜索记录：隐私数据，备份文件容易被转发，默认不放进去
@@ -34,7 +35,7 @@
   }
 
   /* 从当前状态生成备份对象 */
-  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [], myThemes = [], spaces }, { appVersion = '', now = Date.now() } = {}) {
+  function buildBackup({ page, root, bgImage = '', avatarImage = '', myTpl = [], myThemes = [], spaces, shelf }, { appVersion = '', now = Date.now() } = {}) {
     const out = {
       app: 'Homebase', kind: 'backup', backup: BACKUP_VERSION, v: 4, appVersion, exportedAt: now,
       page: clone(page), root: clone(root),
@@ -43,6 +44,7 @@
       myThemes: clone(Array.isArray(myThemes) ? myThemes : []),
     };
     if (isObj(spaces)) out.spaces = clone(spaces); // 工作空间索引和其他空间的布局（HB-024）；page / root 是当前空间
+    if (isObj(shelf)) out.shelf = clone(shelf);    // 保存的会话和稍后读（HB-033）
     return out;
   }
 
@@ -83,7 +85,10 @@
     // 工作空间（HB-024）：原样交给调用方用 HBSpaces.clean 校验；没有这一项（旧备份）时是 undefined，调用方保留当前的空间
     let spaces;
     if (isObj(d.spaces)) spaces = d.spaces; else if (d.spaces != null) warnings.push('spaces');
-    return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, spaces, warnings };
+    // 继续工作（HB-033）：同样原样交给调用方用 HBShelf.clean 校验；旧备份没有时 undefined，保留当前的
+    let shelf;
+    if (isObj(d.shelf)) shelf = d.shelf; else if (d.shelf != null) warnings.push('shelf');
+    return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, spaces, shelf, warnings };
   }
 
   /* ---------- 分享 ----------

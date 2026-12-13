@@ -89,6 +89,15 @@ if (manifest) {
   const csp = JSON.stringify(manifest.content_security_policy || '');
   if (/unsafe-eval|unsafe-inline|https?:/.test(csp)) fail(M, 'content_security_policy 放宽了脚本来源');
   if (manifest.externally_connectable || manifest.web_accessible_resources) notes.push('Manifest 有 externally_connectable / web_accessible_resources，发布前确认确实需要');
+  // 代码里请求的权限（permissions: ['x']、模块设置的 perm: 'x'）都要写进 manifest，否则 Chrome 会直接拒绝（HB-033）
+  const declared = new Set([...(manifest.permissions || []), ...(manifest.optional_permissions || [])]);
+  for (const f of readdirSync(join(ROOT, 'extension')).filter(f => f.endsWith('.js'))) {
+    const src = read('extension/' + f);
+    for (const m of src.matchAll(/permissions:\s*\[([^\]]*)\]|\bperm:\s*'([a-zA-Z]+)'/g)) {
+      const names = m[2] ? [m[2]] : [...m[1].matchAll(/'([a-zA-Z]+)'/g)].map(x => x[1]);
+      for (const p of names) if (!declared.has(p)) fail(`extension/${f}`, `请求了 manifest 里没有的权限 ${p}`);
+    }
+  }
   // 每个权限都要在 docs/PERMISSIONS.md 里有说明（用反引号写出名称或主机）
   const doc = read('docs/PERMISSIONS.md');
   const documented = (s) => doc.includes('`' + s + '`');

@@ -2980,6 +2980,150 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'shelf',
+    desc: '继续工作（HB-033）：加模块、空的说明、没有无名控件；「保存这个窗口」拒绝权限时只提示；允许后列出这个窗口的网页（跳过新标签页自己、设置页、重复的），可以勾掉、起名字，保存不打开也不关闭标签页；打开会话先确认、超过 20 个先只勾 20 个、多勾不能打开；改名、删除撤销；会话属于空间（另一个空间看不到，「所有空间」能看到）；稍后读：粘贴网址（补 https、焦点留着）、重复提示、固定、已读、隐藏已读、备注、删除撤销；命令面板；工具栏弹窗加入和移除、主页马上更新；备份导出带上、导入换掉、撤销导入换回；刷新还在',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (p, js) => JSON.parse(await p.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (p, js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`;
+      const clearT = () => a.eval(`document.querySelectorAll('.toast').forEach(t => t.remove())`);
+      const stored = () => J(a, `return __hbMock.local.shelf || null`);
+      const dlg = () => J(a, `const c = document.querySelector('.overlay:not([inert]) .gcard'); if (!c) return null; return { title: c.querySelector('h3').textContent, rows: [...c.querySelectorAll('.glist li')].map(li => (li.querySelector('input').checked ? '+' : '-') + li.querySelector('.gt').textContent),
+        hint: [...c.querySelectorAll('.ghint')].map(x => x.textContent).join('|'), go: [...c.querySelectorAll('.row button')].pop().textContent, goOff: [...c.querySelectorAll('.row button')].pop().disabled }`);
+      // 主页重画（比如启动后的同步）时模块会短暂不在：等它在了再点
+      const tap = async (sel) => { await until(a, `document.querySelector(${JSON.stringify(sel)})`); await a.eval(`document.querySelector(${JSON.stringify(sel)}).click()`); };
+      const goBtn = `[...document.querySelector('.overlay:not([inert]) .gcard').querySelectorAll('.row button')].pop()`;
+      try {
+        await a.front();
+        // A. 加模块
+        await J(a, `setEditing(true); await new Promise(r => setTimeout(r, 300)); addNode('shelf'); await new Promise(r => setTimeout(r, 300)); setEditing(false); return 1`);
+        await until(a, `document.querySelector('.shelf .sh-btn') && !document.body.classList.contains('editing')`); await sleep2(300);
+        const add = await J(a, `const m = document.querySelector('.shelf'); return { ok: !!m, text: m?.textContent || '', unnamed: __hbA11y.unnamed(m), low: __hbA11y.lowContrast(m) }`);
+        want(add.ok && /还没有保存的会话/.test(add.text) && /稍后读是空的/.test(add.text), '加了模块应该显示两部分和空的说明：' + JSON.stringify(add).slice(0, 300));
+        want(!add.unnamed?.length && !add.low?.length, '模块里有没名字的控件或对比度不够：' + JSON.stringify([add.unnamed, add.low]));
+        // B. 拒绝权限：只提示，不弹对话框
+        await a.eval(`window.__HB_TABS = [{ id: 1, url: location.href, title: 'Homebase' }, { id: 2, url: 'https://github.com/', title: 'GitHub', active: true }, { id: 3, url: 'chrome://settings/', title: '设置' }, { id: 4, url: 'https://github.com/#readme', title: 'GitHub 2' }, { id: 5, url: 'https://docs.example.org/a', title: 'Docs' }]`);
+        const deny = await J(a, `const o = chrome.permissions.request; chrome.permissions.request = () => Promise.resolve(false); while (!document.querySelector('.shelf .sh-btn')) await new Promise(r => setTimeout(r, 50)); document.querySelector('.shelf .sh-btn').click(); await new Promise(r => setTimeout(r, 400)); chrome.permissions.request = o;
+          return { dlg: !!document.querySelector('.overlay:not([inert]) .gcard'), toasts: ${toasts}, perm: tabsPerm }`);
+        want(!deny.dlg && /没有获得读取标签页的权限/.test(deny.toasts) && !deny.perm, '拒绝权限时应该只提示：' + JSON.stringify(deny));
+        await clearT();
+        // C. 允许：列出网页，可以勾掉、起名字
+        await a.eval(`window.__hbOpened = []`); await tap('.shelf .sh-btn');
+        await until(a, `document.querySelector('.overlay:not([inert]) .gcard')`);
+        let d = await dlg();
+        want(d?.title === '保存这个窗口的网页' && JSON.stringify(d.rows) === '["+GitHub","+Docs"]' && /1 个不是网页/.test(d.hint) && /不会关闭这些标签页/.test(d.hint) && d.go === '保存 2 个', '保存窗口的对话框不对：' + JSON.stringify(d));
+        await a.eval(`document.querySelectorAll('.overlay:not([inert]) .gcard .glist input')[1].click()`); d = await dlg();
+        want(d.go === '保存 1 个', '勾掉一个后应该是「保存 1 个」：' + d.go);
+        await a.eval(`{ document.querySelectorAll('.overlay:not([inert]) .gcard .glist input')[1].click(); const n = document.querySelector('.overlay:not([inert]) .gcard .glabel input'); n.value = '写代码'; n.focus(); }`);
+        await a.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await a.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await until(a, `__hbMock.local.shelf?.sessions?.length`);
+        await until(a, `document.querySelector('.shelf .sh-row .sh-t')`);
+        let sh = await stored();
+        want(sh?.sessions?.[0]?.name === '写代码' && sh.sessions[0].space === 'default' && JSON.stringify(sh.sessions[0].links.map(l => l.url)) === '["https://github.com/","https://docs.example.org/a"]', '存下的会话不对：' + JSON.stringify(sh));
+        const after = await J(a, `return { opened: window.__hbOpened.length, dlg: !!document.querySelector('.overlay:not([inert]) .gcard'), toasts: ${toasts}, perm: tabsPerm, row: document.querySelector('.shelf .sh-row .sh-t')?.textContent }`);
+        want(!after.opened && !after.dlg && /已保存会话「写代码」（2 个网页）/.test(after.toasts) && after.perm && after.row === '写代码', '保存后：' + JSON.stringify(after));
+        await clearT();
+        // D. 打开会话：先确认
+        await tap('.shelf .sh-main'); await until(a, `document.querySelector('.overlay:not([inert]) .gcard')`);
+        d = await dlg(); want(d?.title === '打开「写代码」' && d.go === '打开 2 个', '打开会话应该先确认：' + JSON.stringify(d));
+        await a.eval(`${goBtn}.click()`); await until(a, `window.__hbOpened.length === 2`);
+        want(JSON.stringify(await J(a, `return window.__hbOpened`)) === '["https://github.com/","https://docs.example.org/a"]', '应该打开会话里的两个网页');
+        // E. 超过 20 个
+        await J(a, `await putShelf(s => HBShelf.addSession(s, { name: '很多', space: 'default', links: Array.from({ length: 25 }, (_, i) => ({ title: 'p' + i, url: 'https://p' + i + '.example/' })) })); return 1`);
+        await until(a, `[...document.querySelectorAll('.shelf .sh-t')].some(x => x.textContent === '很多')`);
+        await a.eval(`[...document.querySelectorAll('.shelf .sh-main')].find(x => x.textContent.includes('很多')).click()`); await until(a, `document.querySelector('.overlay:not([inert]) .gcard')`);
+        d = await dlg();
+        want(d.rows.filter(r => r[0] === '+').length === 20 && d.go === '打开 20 个' && /一次最多打开 20 个/.test(d.hint), '超过 20 个应该先只勾 20 个：' + JSON.stringify({ n: d.rows.filter(r => r[0] === '+').length, go: d.go, hint: d.hint }));
+        await a.eval(`document.querySelectorAll('.overlay:not([inert]) .gcard .glist input')[22].click()`); d = await dlg();
+        want(d.goOff && d.go === '一次最多打开 20 个', '勾了 21 个时不能打开：' + JSON.stringify({ go: d.go, off: d.goOff }));
+        await a.eval(`closeGroupDlg()`); await sleep2(250);
+        // F. 改名、删除撤销
+        await a.eval(`[...document.querySelectorAll('.shelf .sh-row')].find(r => r.textContent.includes('很多')).querySelector('.mini').click()`); await until(a, `document.querySelector('.overlay:not([inert]) .gcard input')`);
+        await a.eval(`{ const i = document.querySelector('.overlay:not([inert]) .gcard .glabel input'); i.value = '读论文'; ${goBtn}.click(); }`);
+        want(await until(a, `__hbMock.local.shelf.sessions.some(s => s.name === '读论文')`), '改名没存下');
+        await clearT(); await until(a, `[...document.querySelectorAll('.shelf .sh-row')].some(r => r.textContent.includes('读论文'))`);
+        await a.eval(`[...document.querySelectorAll('.shelf .sh-row')].find(r => r.textContent.includes('读论文')).querySelectorAll('.mini')[1].click()`);
+        await until(a, `__hbMock.local.shelf.sessions.length === 1`);
+        await a.eval(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click()`);
+        want(await until(a, `__hbMock.local.shelf.sessions.length === 2`), '删除会话应该能撤销');
+        // G. 会话属于空间
+        const sp = await J(a, `await createSpace(true); spaceNaming = null; setEditing(false); await new Promise(r => setTimeout(r, 400)); const here = document.querySelectorAll('.shelf .sh-row').length;
+          saveWindowSession(); while (!document.querySelector('.overlay:not([inert]) .gcard')) await new Promise(r => setTimeout(r, 50));
+          [...document.querySelector('.overlay:not([inert]) .gcard').querySelectorAll('.row button')].pop().click();
+          while (__hbMock.local.shelf.sessions.length < 3) await new Promise(r => setTimeout(r, 50));
+          const newSp = shown, savedIn = __hbMock.local.shelf.sessions[0].space, own = HBShelf.sessionsFor(shelf, shown).length;
+          await putShelf(s => HBShelf.remove(s, 'session', s.sessions[0].id)); await new Promise(r => setTimeout(r, 300));
+          let m; walk(root, n => { if (n.type === 'shelf') m = n; }); m.allSpaces = true; save(); render(); await new Promise(r => setTimeout(r, 400));
+          const all = [...document.querySelectorAll('.shelf .sh-row small')].map(x => x.textContent); await goSpace('default', { quiet: true }); await new Promise(r => setTimeout(r, 300)); return { here, all, newSp, savedIn, own }`);
+        want(sp.savedIn === sp.newSp && sp.newSp !== 'default' && sp.own === 1, '在新空间保存的会话应该属于新空间：' + JSON.stringify(sp));
+        want(sp.here === 0 && sp.all.length === 2 && sp.all.every(t => /默认空间/.test(t)), '会话应该属于保存时的空间：' + JSON.stringify(sp));
+        // H. 稍后读
+        await a.eval(`{ const i = document.querySelector('.shelf .sh-add'); i.focus(); i.value = 'news.example.com/a'; }`);
+        await a.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await a.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await until(a, `__hbMock.local.shelf.later.length === 1`); await sleep2(300);
+        let L = await J(a, `return { item: __hbMock.local.shelf.later[0], focus: document.activeElement?.className, val: document.activeElement?.value }`);
+        want(L.item.url === 'https://news.example.com/a' && L.focus === 'sh-add' && L.val === '', '粘贴网址加入稍后读（补 https、焦点留在输入框）：' + JSON.stringify(L));
+        await J(a, `for (const u of ['https://b.example/', 'https://c.example/']) await putShelf(s => HBShelf.addLater(s, { url: u, title: u.slice(8, 9).toUpperCase() })); return 1`);
+        await a.eval(`{ const i = document.querySelector('.shelf .sh-add'); i.focus(); i.value = 'https://news.example.com/a#x'; }`);
+        await a.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await a.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        want(await until(a, `/已经在稍后读里了/.test(${toasts})`), '重复加入应该提示');
+        const rowBtn = (title, i) => `[...document.querySelectorAll('.shelf .sh-row.later')].find(r => r.querySelector('.sh-t').textContent === ${JSON.stringify(title)}).querySelectorAll('.mini')[${i}]`;
+        await a.eval(`${rowBtn('news.example.com', 0)}.click()`); await until(a, `__hbMock.local.shelf.later.some(x => x.pinned)`); await sleep2(250);
+        await a.eval(`${rowBtn('C', 1)}.click()`); await until(a, `__hbMock.local.shelf.later.some(x => x.done)`); await sleep2(250);
+        L = await J(a, `return [...document.querySelectorAll('.shelf .sh-row.later')].map(r => (r.classList.contains('pinned') ? '^' : '') + (r.classList.contains('done') ? 'x' : '') + r.querySelector('.sh-t').textContent + ':' + r.querySelectorAll('.mini')[0].getAttribute('aria-pressed') + r.querySelectorAll('.mini')[1].getAttribute('aria-pressed'))`);
+        want(JSON.stringify(L) === '["^news.example.com:truefalse","B:falsefalse","xC:falsetrue"]', '固定的在前、已读的在后，aria-pressed 跟着变：' + JSON.stringify(L));
+        await a.eval(`${rowBtn('B', 2)}.click()`); await until(a, `document.querySelector('.overlay:not([inert]) .gcard textarea')`);
+        await a.eval(`document.querySelector('.overlay:not([inert]) .gcard textarea').value = '周末看'; ${goBtn}.click()`);
+        want(await until(a, `[...document.querySelectorAll('.shelf .sh-row.later small')].some(x => /周末看/.test(x.textContent))`), '备注应该显示出来');
+        L = await J(a, `let m; walk(root, n => { if (n.type === 'shelf') m = n; }); m.hideDone = true; save(); render(); await new Promise(r => setTimeout(r, 300)); const t = [...document.querySelectorAll('.shelf .sh-row.later .sh-t')].map(x => x.textContent); m.hideDone = false; save(); render(); await new Promise(r => setTimeout(r, 300)); return t`);
+        want(JSON.stringify(L) === '["news.example.com","B"]', '隐藏已读：' + JSON.stringify(L));
+        await clearT();
+        await a.eval(`${rowBtn('B', 3)}.click()`); await until(a, `__hbMock.local.shelf.later.length === 2`);
+        await a.eval(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click()`);
+        want(await until(a, `__hbMock.local.shelf.later.length === 3 && __hbMock.local.shelf.later.some(x => x.note === '周末看')`), '删除稍后读应该能撤销（备注还在）');
+        // 别的标签页刚写入、这个页面还没收到通知：改动前先重新读存储，不会盖掉它
+        const race = await J(a, `const cur = JSON.parse(JSON.stringify(__hbMock.local.shelf)); cur.later.push({ id: 'lzz', url: 'https://other-tab.example/', title: 'Other', at: 1, pinned: false, done: false, note: '' });
+          const raw = JSON.parse(localStorage.getItem('__hbMock')); raw.local.shelf = cur; localStorage.setItem('__hbMock', JSON.stringify(raw)); await putShelf(s => HBShelf.updateLater(s, s.later.find(x => x.title === 'B').id, { pinned: true })); await new Promise(r => setTimeout(r, 300));
+          const urls = __hbMock.local.shelf.later.map(x => x.url); await putShelf(s => HBShelf.remove(s, 'later', 'lzz')); await putShelf(s => HBShelf.updateLater(s, s.later.find(x => x.title === 'B').id, { pinned: false })); return urls`);
+        want(race.includes('https://other-tab.example/'), '改动前没有重新读存储，盖掉了别的标签页刚加的：' + JSON.stringify(race));
+        // I. 命令面板
+        const pal = await J(a, `openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = '会话'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 400));
+          const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); closePalette(); return rows`);
+        want(pal.some(r => r.includes('把这个窗口存成会话')) && pal.some(r => r.includes('打开会话「写代码」')), '命令面板里应该有会话命令：' + JSON.stringify(pal));
+        // J. 工具栏弹窗
+        const p = await b.newPage({ context: a.ctx });
+        await p.addInit(`window.__HB_TAB = { url: 'https://blog.example/post', title: 'A post – Blog' }; window.close = () => {};`);
+        await p.goto(`${origin}/ext/popup.html`); await until(p, `document.body.dataset.ready`, 8000);
+        const p1 = await J(p, `return document.querySelector('#later span').textContent`);
+        await p.eval(`document.querySelector('#later').click()`); want(await until(p, `/已在稍后读/.test(document.querySelector('#later span').textContent) && document.querySelector('#later').classList.contains('added')`), '弹窗加入后按钮应该变成「已在稍后读 · 点击移除」');
+        const p2 = await J(p, `return { btn: document.querySelector('#later span').textContent, note: document.querySelector('#note').textContent }`);
+        want(p1 === '稍后读' && /已加入稍后读/.test(p2.note), '弹窗加入稍后读：' + JSON.stringify([p1, p2]));
+        await a.front();
+        want(await until(a, `[...document.querySelectorAll('.shelf .sh-row.later .sh-t')].some(x => x.textContent === 'Blog')`), '主页应该马上显示弹窗加的稍后读');
+        await p.eval(`document.querySelector('#later').click()`); want(await until(p, `document.querySelector('#later span').textContent === '稍后读' && !document.querySelector('#later').classList.contains('added')`), '弹窗移除后按钮应该变回「稍后读」');
+        want(await until(a, `!__hbMock.local.shelf.later.some(x => x.url === 'https://blog.example/post')`), '弹窗里再点一下应该移除');
+        await p.close();
+        // K. 备份：导出带上，导入换掉，撤销导入换回
+        const bk = await J(a, `let blob = null; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); }; try { exportCfg(); } finally { URL.createObjectURL = oc; }
+          const d = JSON.parse(await blob.text()); const n = d.shelf?.sessions?.length;
+          d.shelf = { v: 1, sessions: [{ id: 'imp', name: '导入的', space: 'default', at: 1, links: [{ title: 'X', url: 'https://x.example/' }, { url: 'javascript:alert(1)' }] }], later: [] };
+          await importData(d); await new Promise(r => setTimeout(r, 400)); const imp = { names: shelf.sessions.map(s => s.name), links: shelf.sessions[0]?.links.length, stored: __hbMock.local.shelf.sessions.length, t: ${toasts} };
+          await undoImport(); await new Promise(r => setTimeout(r, 400)); return { n, imp, back: shelf.sessions.map(s => s.name).sort(), later: shelf.later.length }`);
+        want(bk.n === 2 && JSON.stringify(bk.imp.names) === '["导入的"]' && bk.imp.links === 1 && /有 1 处数据读不懂/.test(bk.imp.t), '导入备份里的会话（坏网址去掉）：' + JSON.stringify(bk));
+        want(JSON.stringify(bk.back) === '["写代码","读论文"]' && bk.later === 3, '撤销导入应该换回原来的会话和稍后读：' + JSON.stringify(bk));
+        // L. 刷新还在
+        await a.eval(`flushSave(); location.reload()`).catch(() => {}); await sleep2(800); await until(a, `typeof __hbWaitReady === 'function'`, 15000); await a.eval(`__hbWaitReady(15000)`); await sleep2(300);
+        const rl = await J(a, `return { s: document.querySelectorAll('.shelf .sh-row:not(.later)').length, l: document.querySelectorAll('.shelf .sh-row.later').length, perm: tabsPerm }`);
+        want(rl.s === 2 && rl.l === 3 && rl.perm, '刷新后还在、记得已经允许过：' + JSON.stringify(rl));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'popup-target',
     desc: '工具栏弹窗加到指定空间和模块（HB-029）：已加过的说出在哪里；加到另一个空间时开着的主页不会盖掉它，换过去能看到；记住上一次的目标；改名、移除；当前空间加了主页马上显示；没有可加的模块时说明怎么办',
     async run(b, origin) {

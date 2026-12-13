@@ -151,6 +151,7 @@ const ICONS = {
   quotemod: '<path d="M10 7H6.5A1.5 1.5 0 0 0 5 8.5V12h5V7zM10 12v1a5 5 0 0 1-5 5M19 7h-3.5A1.5 1.5 0 0 0 14 8.5V12h5V7zM19 12v1a5 5 0 0 1-5 5"/>',
   worldmod: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/>',
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  shelf: '<path d="M4 13.5 6.5 5h11l2.5 8.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13.5h4.5a3.5 3.5 0 0 0 7 0H20"/>',
   tabsmod: '<path d="M3.5 9V6.5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2V9"/><rect x="3.5" y="9" width="17" height="11" rx="2.5"/><path d="M11.5 6.5h4a2 2 0 0 1 2 2V9"/>',
   star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>',
@@ -161,7 +162,7 @@ const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICO_TPL = new Map();
 function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
 const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
@@ -219,7 +220,7 @@ const LAY_DEF = {
 /* 新建模块时的布局默认值 */
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
-  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 },
+  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true },
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
@@ -397,6 +398,18 @@ const TYPES = {
       { k: 'zones', label: i18n('城市 = 时区'), t: 'textarea', ph: i18n('一行一个，例如：\n巴黎 = Europe/Paris') },
       { k: 'hour24', label: i18n('24 小时制'), t: 'toggle' },
       { k: 'look', label: i18n('排列'), t: 'seg', opts: [['row', i18n('横排')], ['list', i18n('列表')]] },
+    ],
+  },
+  shelf: {
+    name: i18n('继续工作'), desc: i18n('保存的会话和稍后读'),
+    def: { align: 'left', title: i18n('继续工作'), show: 'both', allSpaces: false, hideDone: false, max: 8 },
+    fields: [
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'show', label: i18n('显示'), t: 'select', opts: [['both', i18n('会话和稍后读')], ['sessions', i18n('只有会话')], ['later', i18n('只有稍后读')]] },
+      { k: 'allSpaces', label: i18n('所有空间的会话'), t: 'toggle', when: b => b.show !== 'later' },
+      { k: 'hideDone', label: i18n('隐藏已读'), t: 'toggle', when: b => b.show !== 'sessions' },
+      { k: 'max', label: i18n('最多显示'), t: 'range', min: 3, max: 30, unit: i18n(' 条') },
+      { k: '', label: i18n('读取标签页'), t: 'perm', perm: 'tabs', hint: i18n('「保存这个窗口」要读这个窗口里各个标签页的网址和标题，需要你允许；不允许也能用稍后读。'), when: b => b.show !== 'later' && !tabsPerm },
     ],
   },
   focus: {
@@ -778,6 +791,8 @@ function settleExternal() {
 let syncWhileBoot = false;
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'local') return;
+  // 继续工作（HB-033）：工具栏弹窗、别的标签页改了会话或稍后读
+  if (ch.shelf && booted) { shelf = HBShelf.clean(ch.shelf.newValue).shelf; let has = false; walk(root, n => { if (n.type === 'shelf') has = true; }); if (has) renderSoon(); }
   // 工作空间索引（HB-025）：别的标签页新建、改名、换了空间。启动期间先记下，启动完成后再用（启动时读到的可能已经旧了）
   const SP = ch.spaces?.newValue;
   if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; scheduleAuto(); } } }
@@ -1390,6 +1405,7 @@ R.search = (b) => {
 async function askPerm(p) {
   const ok = await chrome.permissions?.request({ permissions: [p] }).catch(() => false);
   if (!ok) { toast(i18n('没有获得权限，相关内容不会显示')); return false; }
+  if (p === 'tabs') tabsPerm = true; // chrome.tabs 一直都在，权限只决定读不读得到网址和标题（HB-033）
   if (!chrome[p]) { flushSave(); location.reload(); return true; }
   renderSoon(); renderSide();
   return true;
@@ -1537,7 +1553,7 @@ function groupTile(b, g, iconCss, editable) {
 }
 function closeGroupDlg() {
   if (!grpDlg) return;
-  const d = grpDlg; grpDlg = null; hideAnim(d.el); setTimeout(() => d.el.remove(), 200);
+  const d = grpDlg; grpDlg = null; d.el.inert = true; hideAnim(d.el); setTimeout(() => d.el.remove(), 200); // 淡出时就不能再点（HB-033）
   d.back?.focus?.();
 }
 function groupOverlay(title, body, foot) {
@@ -1559,11 +1575,12 @@ function groupOverlay(title, body, foot) {
   return card;
 }
 /* 打开前确认：勾掉不想开的；可以选在新窗口里开 */
-function openGroup(g) {
-  const plan = HBLinks.groupPlan(g, null, HBSchema.MAX_GROUP_LINKS);
+function openGroup(g, max = HBSchema.MAX_GROUP_LINKS) {
+  const plan = HBLinks.groupPlan(g, null, max);
+  let webN = 0; // 超过上限时先只勾前 max 个（保存的会话可能有很多网页，HB-033）
   const rows = g.links.map((l, i) => {
     const ok = HBLinks.groupPlan({ links: [l] }).open.length > 0;
-    const cb = el('input', { type: 'checkbox', checked: ok, disabled: !ok, onchange: count });
+    const cb = el('input', { type: 'checkbox', checked: ok && webN++ < max, disabled: !ok, onchange: count });
     cb.dataset.i = i;
     return el('li', {}, el('label', { className: ok ? '' : 'off' }, cb, ok ? smartIcon(l.url, 32, () => letterBadge(l.title, l.url, 'lb')) : el('span', { className: 'lb' }),
       el('span', { className: 'gt', textContent: l.title || HBLinks.hostOf(l.url) || l.url }),
@@ -1571,15 +1588,15 @@ function openGroup(g) {
   });
   const win = el('input', { type: 'checkbox' });
   const go = el('button', { className: 'primary', onclick: () => run() });
-  const body = el('div', {}, el('p', { className: 'ghint', textContent: i18n('打开下面勾选的网页。不会关闭任何标签页。') }), el('ul', { className: 'glist' }, rows),
+  const body = el('div', {}, el('p', { className: 'ghint', textContent: i18n('打开下面勾选的网页。不会关闭任何标签页。') + (webN > max ? ' ' + i18nf('一次最多打开 {0} 个，先勾了前 {0} 个。', max) : '') }), el('ul', { className: 'glist' }, rows),
     el('label', { className: 'gwin' }, win, i18n('在新窗口里打开')));
   const foot = el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go);
   const card = groupOverlay(i18nf('打开「{0}」', g.title || i18n('入口组')), body, foot);
   function picked() { return [...card.querySelectorAll('.glist input:checked')].map(x => +x.dataset.i); }
-  function count() { const n = HBLinks.groupPlan(g, picked(), HBSchema.MAX_GROUP_LINKS).open.length; go.textContent = i18nf('打开 {0} 个', n); go.disabled = !n; }
+  function count() { const n = HBLinks.groupPlan(g, picked(), Infinity).open.length; go.textContent = n > max ? i18nf('一次最多打开 {0} 个', max) : i18nf('打开 {0} 个', n); go.disabled = !n || n > max; }
   async function run() {
-    const { open } = HBLinks.groupPlan(g, picked(), HBSchema.MAX_GROUP_LINKS);
-    if (!open.length) return;
+    const { open } = HBLinks.groupPlan(g, picked(), Infinity);
+    if (!open.length || open.length > max) return;
     closeGroupDlg();
     await openGroupTabs(open.map(x => x.url), win.checked);
     toast(i18nf('已打开 {0} 个网页', open.length));
@@ -1640,6 +1657,134 @@ function openGroupEdit(b, g = null) {
   draw();
   setTimeout(() => name.focus(), 30);
 }
+
+/* ================= 继续工作：保存的会话和稍后读（HB-033） =================
+   数据在 chrome.storage.local 的 shelf（见 core/shelf.js），只在这台电脑上。每次改动先重新读存储再写（工具栏弹窗、别的标签页可能刚改过）。
+   「保存这个窗口」要可选的 tabs 权限（读其他标签页的网址和标题），点的时候才请求；只存网址和标题，不读网页内容，不关闭任何标签页。
+   打开会话先列出网页、可以勾掉（和入口组同一个对话框），一次最多 SHELF_OPEN 个。 */
+let shelf = HBShelf.empty(), tabsPerm = false, shelfFocus = null;
+const SHELF_OPEN = 20;
+chrome.permissions?.contains({ permissions: ['tabs'] }).then(v => { tabsPerm = !!v; }).catch(() => {});
+async function putShelf(fn) {
+  const { shelf: raw } = await chrome.storage.local.get('shelf').catch(() => ({}));
+  const r = fn(HBShelf.clean(raw).shelf);
+  if (!r) return null;
+  const next = r.shelf || r;
+  await chrome.storage.local.set({ shelf: next });
+  shelf = next; renderSoon();
+  return r;
+}
+const shDate = (t) => t ? new Date(t).toLocaleDateString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric' }) : '';
+async function delShelf(kind, id, label) {
+  const r = await putShelf(s => HBShelf.remove(s, kind, id));
+  if (r) toast(i18nf('已删除「{0}」', label), { t: i18n('撤销'), run: () => putShelf(s => HBShelf.putBack(s, r.removed)) }, 6000);
+}
+/* 保存这个窗口：要权限 → 读这个窗口的标签页 → 列出来（可以勾掉、起名字）→ 存成会话。不关闭任何标签页 */
+async function saveWindowSession() {
+  if (!tabsPerm) {
+    const ok = await chrome.permissions?.request({ permissions: ['tabs'] }).catch(() => false);
+    if (!ok) return toast(i18n('没有获得读取标签页的权限，不能保存这个窗口。稍后读可以手动粘贴网址。'), null, 6000);
+    tabsPerm = true;
+  }
+  const tabs = await chrome.tabs.query({ currentWindow: true }).catch(() => []);
+  const r = HBShelf.fromTabs(tabs, location.origin + '/');
+  if (!r.links.length) return toast(r.noAccess ? i18n('读不到标签页的网址：权限可能被收回了') : i18n('这个窗口里没有可以保存的网页'), null, 5000);
+  const loc = window.HB_LANG === 'en' ? 'en' : 'zh-CN';
+  const name = el('input', { value: i18nf('{0} 的网页', new Date().toLocaleString(loc, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })), maxLength: HBShelf.MAX_NAME, ariaLabel: i18n('会话的名字') });
+  const rows = r.links.map((l, i) => {
+    const cb = el('input', { type: 'checkbox', checked: true, onchange: () => count() }); cb.dataset.i = i;
+    return el('li', {}, el('label', {}, cb, smartIcon(l.url, 32, () => letterBadge(l.title, l.url, 'lb')), el('span', { className: 'gt', textContent: l.title || HBLinks.hostOf(l.url) }), el('small', { textContent: HBLinks.hostOf(l.url) })));
+  });
+  const scheme = r.skipped.filter(x => x.why === 'scheme').length, limit = r.skipped.filter(x => x.why === 'limit').length;
+  const msg = el('p', { className: 'ghint', role: 'status' });
+  const go = el('button', { type: 'button', className: 'primary', onclick: () => run() });
+  const body = el('div', {}, el('p', { className: 'ghint', textContent: i18n('只保存网址和标题，不会关闭这些标签页。') }),
+    el('label', { className: 'glabel' }, i18n('名称'), name), el('ul', { className: 'glist' }, rows),
+    scheme ? el('p', { className: 'ghint', textContent: i18nf('{0} 个不是网页（比如设置页），不会保存。', scheme) }) : null,
+    limit ? el('p', { className: 'ghint', textContent: i18nf('一个会话最多 {0} 个网页，多出的 {1} 个没有列出。', HBShelf.MAX_SESSION_LINKS, limit) }) : null, msg);
+  const foot = el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go);
+  const card = groupOverlay(i18n('保存这个窗口的网页'), body, foot);
+  const picked = () => [...card.querySelectorAll('.glist input:checked')].map(x => r.links[+x.dataset.i]);
+  function count() { const n = picked().length; go.textContent = i18nf('保存 {0} 个', n); go.disabled = !n; }
+  async function run() {
+    const links = picked(); if (!links.length) return;
+    const res = await putShelf(s => HBShelf.addSession(s, { name: name.value, space: shown, links }));
+    if (!res) { msg.textContent = i18nf('最多保存 {0} 个会话，先删掉一些。', HBShelf.MAX_SESSIONS); return; }
+    closeGroupDlg();
+    toast(i18nf('已保存会话「{0}」（{1} 个网页）', res.shelf.sessions[0].name || i18n('未命名会话'), links.length));
+  }
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !imeBusy(e) && e.target === name) { e.preventDefault(); run(); } });
+  count(); setTimeout(() => { name.focus(); name.select(); }, 30);
+}
+/* 一个输入框的小对话框：会话改名、稍后读的备注 */
+function shelfAsk(title, value, { label, multi, max, onSave }) {
+  const inp = el(multi ? 'textarea' : 'input', { value, maxLength: max, ariaLabel: label, rows: multi ? 4 : undefined });
+  const save = () => { closeGroupDlg(); onSave(inp.value); };
+  const foot = el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), el('button', { type: 'button', className: 'primary', textContent: i18n('保存'), onclick: save }));
+  const card = groupOverlay(title, el('div', {}, el('label', { className: 'glabel' }, label, inp)), foot);
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !imeBusy(e) && (!multi || e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); } });
+  setTimeout(() => { inp.focus(); inp.select?.(); }, 30);
+}
+const openSession = (s) => openGroup({ title: s.name || i18n('未命名会话'), links: s.links }, SHELF_OPEN);
+function shelfSessions(b) {
+  const all = HBShelf.sessionsFor(shelf, shown, !!b.allSpaces), list = all.slice(0, b.max || 8);
+  const sec = el('section', { className: 'sh-sec' }, el('div', { className: 'sh-head' }, el('h5', { textContent: i18n('保存的会话') }),
+    el('button', { type: 'button', className: 'sh-btn', textContent: i18n('保存这个窗口'), title: i18n('把这个窗口里打开的网页存成一个会话，不会关闭它们'), onclick: (e) => { e.stopPropagation(); saveWindowSession(); } })));
+  if (!all.length) sec.append(el('p', { className: 'sh-empty', textContent: i18n('还没有保存的会话。点「保存这个窗口」把现在打开的网页存起来，以后一起打开。') }));
+  const ul = el('ul', { className: 'sh-list' });
+  for (const s of list) {
+    const nm = s.name || i18n('未命名会话');
+    const sp = s.space !== shown ? spaces.list.find(x => x.id === s.space) : null;
+    const meta = [i18nf('{0} 个网页', s.links.length), shDate(s.at), sp ? spaceName(sp) : ''].filter(Boolean).join(' · ');
+    ul.append(el('li', { className: 'sh-row' },
+      el('button', { type: 'button', className: 'sh-main', title: s.links.map(l => l.title || HBLinks.hostOf(l.url)).join('\n'), ariaLabel: i18nf('打开会话「{0}」', nm) + '，' + meta,
+        onclick: (e) => { e.stopPropagation(); openSession(s); } }, el('span', { className: 'sh-t', textContent: nm }), el('small', { textContent: meta })),
+      el('button', { type: 'button', className: 'mini', title: i18n('改名'), ariaLabel: i18nf('给「{0}」改名', nm), onclick: (e) => { e.stopPropagation();
+        shelfAsk(i18n('给会话改名'), s.name, { label: i18n('名称'), max: HBShelf.MAX_NAME, onSave: (v) => putShelf(x => HBShelf.renameSession(x, s.id, v)) }); } }, icoEl('pencil')),
+      el('button', { type: 'button', className: 'mini', title: i18n('删除'), ariaLabel: i18nf('删除「{0}」', nm), onclick: (e) => { e.stopPropagation(); delShelf('session', s.id, nm); } }, icoEl('x'))));
+  }
+  sec.append(ul);
+  if (all.length > list.length) sec.append(el('p', { className: 'sh-more', textContent: i18nf('还有 {0} 个，可以在命令面板里搜', all.length - list.length) }));
+  return sec;
+}
+function shelfLater(b) {
+  const all = HBShelf.laterView(shelf, { hideDone: !!b.hideDone }), list = all.slice(0, b.max || 8);
+  const left = shelf.later.filter(x => !x.done).length;
+  const add = el('input', { className: 'sh-add', placeholder: i18n('粘贴网址，回车加入稍后读'), ariaLabel: i18n('加入稍后读的网址'), onclick: (e) => e.stopPropagation(),
+    onkeydown: async (e) => {
+      if (e.key !== 'Enter' || imeBusy(e) || !add.value.trim()) return;
+      e.preventDefault();
+      let u = add.value.trim(); if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+      if (!HBShelf.isWeb(u)) return toast(i18n('只能加入 http / https 网址'));
+      shelfFocus = b.id;
+      const r = await putShelf(s => HBShelf.addLater(s, { url: u, title: HBLinks.hostOf(u) }));
+      if (!r) return toast(i18nf('稍后读最多 {0} 条，先删掉一些', HBShelf.MAX_LATER));
+      if (r.dup) toast(i18n('已经在稍后读里了'));
+    } });
+  if (shelfFocus === b.id) { shelfFocus = null; setTimeout(() => add.focus(), 0); }
+  const sec = el('section', { className: 'sh-sec' }, el('div', { className: 'sh-head' }, el('h5', { textContent: i18n('稍后读') }),
+    left ? el('small', { textContent: i18nf('{0} 条没读', left) }) : null), add);
+  if (!shelf.later.length) sec.append(el('p', { className: 'sh-empty', textContent: i18n('稍后读是空的。在上面粘贴网址，或者在工具栏弹窗里点「稍后读」。') }));
+  const ul = el('ul', { className: 'sh-list' });
+  for (const x of list) {
+    const nm = x.title || HBLinks.hostOf(x.url);
+    const btn = (icon, title, on, run) => el('button', { type: 'button', className: 'mini' + (on ? ' on' : ''), title, ariaLabel: title + ' ' + nm, ariaPressed: on == null ? null : String(!!on), onclick: (e) => { e.preventDefault(); e.stopPropagation(); run(); } }, icoEl(icon));
+    ul.append(el('li', { className: 'sh-row later' + (x.done ? ' done' : '') + (x.pinned ? ' pinned' : '') },
+      el('a', { className: 'sh-main', href: x.url, title: x.url + (x.note ? '\n' + x.note : '') },
+        smartIcon(x.url, 32, () => letterBadge(x.title, x.url, 'lb')),
+        el('span', { className: 'sh-txt' }, el('span', { className: 'sh-t', textContent: nm }),
+          el('small', { textContent: [HBLinks.hostOf(x.url), x.note].filter(Boolean).join(' · ') }))),
+      btn('star', x.pinned ? i18n('取消固定') : i18n('固定在最前面'), x.pinned, () => putShelf(s => HBShelf.updateLater(s, x.id, { pinned: !x.pinned }))),
+      btn('check', x.done ? i18n('标为没读') : i18n('标为已读'), x.done, () => putShelf(s => HBShelf.updateLater(s, x.id, { done: !x.done }))),
+      btn('note', i18n('备注'), null, () => shelfAsk(i18n('备注'), x.note, { label: i18nf('「{0}」的备注', nm), multi: true, max: HBShelf.MAX_NOTE, onSave: (v) => putShelf(s => HBShelf.updateLater(s, x.id, { note: v })) })),
+      btn('x', i18n('删除'), null, () => delShelf('later', x.id, nm))));
+  }
+  sec.append(ul);
+  if (all.length > list.length) sec.append(el('p', { className: 'sh-more', textContent: i18nf('还有 {0} 条', all.length - list.length) }));
+  return sec;
+}
+R.shelf = (b) => el('div', { className: 'shelf' }, b.title ? el('h4', { textContent: b.title }) : null,
+  b.show !== 'later' ? shelfSessions(b) : null, b.show !== 'sessions' ? shelfLater(b) : null);
 
 R.folders = async (b) => {
   const ex = b.exclude.split(/[,，、\s]+/).filter(Boolean);
@@ -4148,7 +4293,7 @@ function pickImage() {
 /* 完整备份（HB-005）：包含哪些、不包含哪些见 core/backup.js */
 const appVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return ''; } };
 function exportCfg() {
-  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces) }, { appVersion: appVersion() }));
+  download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces), shelf }, { appVersion: appVersion() }));
 }
 function importCfg() {
   pickFile('application/json,.json', async (file) => {
@@ -4175,10 +4320,11 @@ async function importData(d) {
   const themes = P.myThemes && HBTheme.cleanLibrary(P.myThemes, themeCtx());
   // 工作空间：备份里有就整个换成备份里的（文件里的 page / root 是它的当前空间）；旧备份没有，只换当前空间，其他空间不动
   const sc = P.spaces && HBSpaces.clean(P.spaces);
+  const shc = P.shelf !== undefined ? HBShelf.clean(P.shelf) : null; // 继续工作（HB-033）：备份里有才换，旧备份不动
   const spFix = P.spaces ? (sc ? sc.fixes.filter(f => f === 'bad-entry' || f === 'bad-data').length : 1) : 0;
-  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0) + spFix;
-  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces) };
-  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes, spaces: sc ? sc.spaces : spaces };
+  const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0) + spFix + (shc && shc.fixes.length ? 1 : 0);
+  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces), shelf: clone(shelf) };
+  const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes, spaces: sc ? sc.spaces : spaces, shelf: shc ? shc.shelf : undefined };
   takeSnapshot('import');
   await applyAll(next, { importBackup: { at: Date.now(), ...before } });
   toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
@@ -4187,7 +4333,7 @@ async function undoImport() {
   const { importBackup: B } = await chrome.storage.local.get('importBackup');
   if (!B?.layout?.root) return toast(i18n('没有可以撤销的导入'));
   try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [],
-    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes, spaces: HBSpaces.clean(B.spaces)?.spaces || spaces }); toast(i18n('已撤销导入')); }
+    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes, spaces: HBSpaces.clean(B.spaces)?.spaces || spaces, shelf: B.shelf !== undefined ? HBShelf.clean(B.shelf).shelf : undefined }); toast(i18n('已撤销导入')); }
   catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
 }
 /* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
@@ -4196,7 +4342,8 @@ async function applyAll(x, extra = {}) {
   endThemePreview();
   const at = Date.now();
   const sp = x.spaces || spaces;
-  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at, space: sp.active }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes, spaces: sp });
+  await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at, space: sp.active }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes, spaces: sp, ...(x.shelf ? { shelf: x.shelf } : {}) });
+  if (x.shelf) shelf = clone(x.shelf);
   spaces = clone(sp); spacesStored = true; shown = sp.active; selId = null; renderSpaceUI();
   if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
   redoStack = []; extLocal = extSync = null;
@@ -4307,6 +4454,9 @@ function palCommands() {
     { id: 'reset', t: i18n('恢复默认（当前空间）'), k: 'reset default factory 重置 默认', i: 'reset', danger: true, run: () => { resetPage(); toast(i18n('已恢复默认。原来的布局存在「以前的版本」里'), { t: i18n('查看'), run: openSnapshots }, 8000); } },
     { id: 'clear-recent', t: i18n('清除命令面板的最近使用'), k: 'clear recent history 清除 最近 记录', i: 'x', danger: true, when: palRecent.length > 0, run: () => { palRecent = []; chrome.storage.local.remove('palRecent'); toast(i18n('已清除命令面板的最近使用')); } },
   ];
+  // 继续工作（HB-033）：保存这个窗口；当前空间保存的会话
+  L.push({ id: 'save-session', t: i18n('把这个窗口存成会话'), k: 'save session window tabs 会话 保存 窗口 标签页', i: 'shelf', run: saveWindowSession });
+  for (const s of HBShelf.sessionsFor(shelf, shown)) L.push({ id: 'ses-' + s.id, t: i18nf('打开会话「{0}」', s.name || i18n('未命名会话')), k: 'session open 会话 ' + s.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'shelf', run: () => openSession(s) });
   // 入口组（HB-031）：当前空间里所有来源是「快捷方式」的网站图标里的组，选了先弹出打开前的确认
   walk(root, n => { if (n.type === 'shortcuts' && (n.source || 'list') === 'list' && Array.isArray(n.groups)) for (const g of n.groups) L.push({ id: 'grp-' + g.id, t: i18nf('打开入口组「{0}」', g.title || i18n('入口组')), k: 'group open tabs 入口组 批量 ' + g.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'grid', run: () => openGroup(g) }); });
   return L.filter(c => c.when !== false).map(c => ({ ...c, title: c.t, url: '', keys: c.k, rk: HBPalette.recentKey.cmd(c.id) }));
@@ -4730,8 +4880,9 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
+  shelf = HBShelf.clean(shRaw).shelf; // 继续工作（HB-033）
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
     const d = await fetch('import.local.json').then(r => r.ok ? r.json() : null).catch(() => null);

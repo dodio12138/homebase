@@ -10,7 +10,8 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 - **Background image and uploaded avatar** are saved on your computer only.
 - **Custom CSS** you write is stored with your layout and only styles your own page.
 - **Earlier versions of your layout** (up to 10, saved when you open the page, apply a template, theme or recipe, reset or import) and copies kept when two tabs or devices changed the layout at the same time are saved on your computer only, so you can roll back.
-- **Bookmarks** are read locally to show your bookmark bar and bookmark modules. **Browsing history and most-visited sites** are optional: Homebase asks for them only when you click "Allow" (in the search module settings, or in a "Most visited" shortcuts module), and then reads them locally to show recent searches, recently visited pages and shortcuts. You can use Homebase without them. Homebase never changes or deletes your bookmarks or history unless you edit a bookmark yourself from the page. Hiding a search entry only hides it in Homebase.
+- **Bookmarks** are read locally to show your bookmark bar and bookmark modules. **Browsing history and most-visited sites** are optional: Homebase asks for them only when you click "Allow" (in the search module settings, or in a "Most visited" shortcuts module), and then reads them locally to show recent searches, recently visited pages and shortcuts. You can use Homebase without them. Homebase never changes or deletes your bookmarks or history unless you edit a bookmark yourself from the page.
+- **Saved sessions and Read later** (the Continue module) keep the URLs and titles you choose, plus your own notes, on your computer only; they are not synced. Saving a window asks for permission to read your tabs, and only when you click "Save this window". Homebase reads the URLs and titles of the tabs in that window, never their content, and never closes or changes your tabs. Hiding a search entry only hides it in Homebase.
 
 ## What leaves your computer, and only when you use the feature
 
@@ -40,7 +41,8 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 - **背景图和上传的头像**只保存在你的电脑上。
 - **你写的自定义 CSS** 和布局存在一起，只用来改你自己的页面。
 - **以前的布局**（最多 10 份，在打开主页、套用模板、换主题或主页配方、恢复默认、导入时保存），以及两个标签页或两台设备同时改了布局时留下的副本，只保存在你的电脑上，用来改回以前的版本。
-- **书签**在本机读取，用来显示书签栏和书签模块。**浏览记录和最常访问的网站**是可选的：只有在你点「允许」时（在搜索框的设置里，或在「最常访问」网站图标模块里点「允许读取」）Homebase 才会申请，之后在本机读取，用来显示最近的搜索、最近访问的网页和网站图标。不允许也能正常使用。除非你自己在主页上编辑书签，Homebase 不会修改或删除你的书签和浏览记录；在搜索框里删除一条记录只是在 Homebase 里隐藏它。
+- **书签**在本机读取，用来显示书签栏和书签模块。**浏览记录和最常访问的网站**是可选的：只有在你点「允许」时（在搜索框的设置里，或在「最常访问」网站图标模块里点「允许读取」）Homebase 才会申请，之后在本机读取，用来显示最近的搜索、最近访问的网页和网站图标。不允许也能正常使用。
+- **保存的会话和稍后读**（「继续工作」模块）只保存你选的网址、标题和你自己写的备注，只在你的电脑上，不同步。保存窗口时要读取标签页的权限，只在你点「保存这个窗口」时才申请；只读那个窗口里各个标签页的网址和标题，不读网页内容，也不会关闭或改动你的标签页。除非你自己在主页上编辑书签，Homebase 不会修改或删除你的书签和浏览记录；在搜索框里删除一条记录只是在 Homebase 里隐藏它。
 
 ## 只有在你使用相应功能时才会发出的
 

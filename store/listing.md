@@ -94,6 +94,7 @@ Replaces the new tab page with a customizable start page.
 | `activeTab` | The toolbar popup reads the current tab's title and URL so the user can add it to the start page. |
 | Host permissions (Google, Bing, Baidu, DuckDuckGo suggest APIs) | Search suggestions while typing, from the engine the user picked. |
 | Optional `history` | Requested only when the user clicks "Allow" in the search module settings. Shows recently visited pages and recent searches from the user's browsing history in the search box, and finds site icons from other pages of the same site. Without it, the search box works with its own search history. |
+| Optional `tabs` | Requested only when the user clicks "Save this window" in the Continue module. Reads the URLs and titles of the tabs in the current window so they can be saved as a session on this computer. Page content is never read, and no tab is closed or changed. Without it, Read later and opening saved sessions still work. |
 | Optional `topSites` | Requested only when the user picks the "Most visited" source in a shortcuts module and clicks "Allow". |
 | Optional host permissions (`https://*/*`, `http://*/*`) | Requested at runtime, per site, only when the user adds an RSS feed and clicks "Allow". Used solely to download that feed. |
 

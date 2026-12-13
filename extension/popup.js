@@ -1,6 +1,7 @@
 /* Homebase 工具栏弹窗：把当前网页加到主页的「网站图标」模块（来源是「快捷方式」的），或打开 / 编辑主页。
  * HB-029：可以选加到哪个工作空间的哪个模块（HBQuick，core/quickadd.js），记住上一次的选择（popupTarget）；
- * 已经加过的网站会说出加在哪里。每次写入前重新读一遍存储，不会盖掉同时开着的主页刚存的改动。 */
+ * 已经加过的网站会说出加在哪里。每次写入前重新读一遍存储，不会盖掉同时开着的主页刚存的改动。
+ * HB-033：「稍后读」把当前网页加到主页「继续工作」的稍后读（HBShelf，core/shelf.js）；已经在里面时再点一下移除。 */
 const $ = (s) => document.querySelector(s);
 const i18n = (s) => (window.HB_I18N && window.HB_I18N[s]) || s;
 const i18nf = (s, ...a) => i18n(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
@@ -83,6 +84,7 @@ async function change(op) {
   $('#title').value = (parts.length > 1 && lastPart.length <= 16 && !lastPart.includes('@') ? lastPart : parts[0] || host).slice(0, 40);
   $('#host').textContent = host;
   fillSelect(); paint();
+  paintLater(await laterState());
   document.body.dataset.ready = '1';
 })();
 
@@ -104,6 +106,25 @@ $('#title').onchange = async () => {
   if (!cur || !tab || !HBQuick.hits(layout, spaces, list, tab.url).some(t => same(t, cur))) return;
   const title = $('#title').value.trim();
   if (title) await change((t) => HBQuick.rename(layout, spaces, t, tab.url, title));
+};
+/* 稍后读（HB-033）：只存网址和标题 */
+async function laterState() { const { shelf } = await chrome.storage.local.get('shelf'); return HBShelf.clean(shelf).shelf; }
+function paintLater(s) {
+  const has = HBShelf.hasLater(s, tab.url), b = $('#later');
+  b.classList.toggle('added', has);
+  b.querySelector('span').textContent = has ? i18n('已在稍后读 · 点击移除') : i18n('稍后读');
+}
+$('#later').onclick = async () => {
+  if (!tab) return;
+  const s = await laterState(), has = HBShelf.hasLater(s, tab.url);
+  let next;
+  if (has) { const x = s.later.find(y => HBShelf.norm(y.url) === HBShelf.norm(tab.url)); next = HBShelf.remove(s, 'later', x.id)?.shelf; }
+  else next = HBShelf.addLater(s, { url: tab.url, title: $('#title').value.trim() || tab.title || '' })?.shelf;
+  const n = $('#note');
+  if (!next) { n.hidden = false; n.textContent = i18nf('稍后读最多 {0} 条，先在主页上删掉一些。', HBShelf.MAX_LATER); return; }
+  await chrome.storage.local.set({ shelf: next });
+  paintLater(next);
+  n.hidden = false; n.textContent = has ? i18n('已从稍后读移除。') : i18n('已加入稍后读：在主页的「继续工作」模块里能看到。');
 };
 $('#open').onclick = () => { chrome.tabs.create({}); window.close(); };
 $('#edit').onclick = () => { chrome.tabs.create({ url: 'index.html#edit' }); window.close(); };

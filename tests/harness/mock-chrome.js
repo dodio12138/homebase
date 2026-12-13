@@ -157,11 +157,12 @@
       { url: 'https://github.com/', title: 'GitHub' }, { url: 'chrome://settings/', title: 'Settings' }]) },
     history: { search: () => later([]) },
     permissions: {
-      contains: (o) => later((o.origins || []).every(x => st.granted.includes(x)) && (o.permissions || []).every(p => !!window.chrome[p])),
+      // tabs（HB-033）：chrome.tabs 一直都在，权限只决定 tabs.query 返回的标签页有没有网址和标题，记在 granted 里（'perm:tabs'）
+      contains: (o) => later((o.origins || []).every(x => st.granted.includes(x)) && (o.permissions || []).every(p => p === 'tabs' ? st.granted.includes('perm:tabs') : !!window.chrome[p])),
       // SEED.deny：用户在权限对话框里点了「拒绝」。授予 history / topSites 后，对应的 API 出现（和真实的 Chrome 一样）
       request: (o) => {
         if (SEED.deny) return later(false);
-        st.granted.push(...(o.origins || [])); persist();
+        st.granted.push(...(o.origins || []), ...(o.permissions || []).filter(p => p === 'tabs').map(p => 'perm:' + p)); persist();
         for (const p of o.permissions || []) if (removed[p]) window.chrome[p] = removed[p];
         return later(true);
       },
@@ -170,7 +171,9 @@
     // tabs.query：工具栏弹窗问「当前标签页」，测试在页面开始前放进 window.__HB_TAB（HB-029）
     // windows.create：入口组「在新窗口里打开」（HB-031），记在 __hbWindows
     windows: { create: (o) => { window.__hbWindows = (window.__hbWindows || []).concat([o.url]); return later({}); } },
-    tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); }, query: () => later(window.__HB_TAB ? [window.__HB_TAB] : []) },
+    tabs: { create: (o) => { window.__hbOpened = (window.__hbOpened || []).concat(o.url); return later({}); }, query: (q = {}) => later(q.active ? (window.__HB_TAB ? [window.__HB_TAB] : [])
+      // 这个窗口的标签页：测试放进 window.__HB_TABS；没有 tabs 权限时没有 url / title（和真实的 Chrome 一样）
+      : (window.__HB_TABS || []).map(t => st.granted.includes('perm:tabs') ? { ...t } : { id: t.id, active: !!t.active })) },
   };
   // SEED.without：模拟没有这些权限（比如以后改成可选权限、用户没有授予），对应的 API 不存在
   const removed = {};
