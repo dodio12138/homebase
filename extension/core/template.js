@@ -83,6 +83,7 @@
       if (!isObj(n)) continue;
       for (const p of (NEEDS[n.type]?.(n) || [])) perms.add(p);
       if (n.type === 'rss') for (const h of feedHosts(n)) hosts.add(h);
+      if (n.type === 'data') for (const h of feedHosts({ feeds: typeof n.url === 'string' ? n.url : '' })) hosts.add(h); // 数据卡（HB-046）
       if (Array.isArray(n.kids)) stack.push(...n.kids);
     }
     return { permissions: [...perms].sort(), hosts: [...hosts].sort().slice(0, MAX_LIST) };

@@ -70,7 +70,7 @@
 
 - 数字、`'文字'` 或 `"文字"`、`true` / `false` / `null`；
 - 括号里也可以用格式：`(data.tasks | len) - 1`；
-- 名字：`now`（现在：`now.year month day weekday hour minute second`，`now` 本身可以直接给日期格式用）、`data.xxx`、`src.xxx`（留给数据卡，HB-046；现在是空）、列表项里的 `it`、`i`（从 0 开始）；数组用 `.序号`（`data.items.0`）；
+- 名字：`now`（现在：`now.year month day weekday hour minute second`，`now` 本身可以直接给日期格式用）、`data.xxx`、`src.xxx`（数据卡读到的内容，见 [DATA_CARDS.md](DATA_CARDS.md)；自定义卡片里是空）、列表项里的 `it`、`i`（从 0 开始）；数组用 `.序号`（`data.items.0`）；
 - `+ - * / %`（有文字时 `+` 是接起来）、`< <= > >= == !=`、`&& || !`、`条件 ? 甲 : 乙`、括号。
 
 算不出来（除以 0、文字乘数字、读不到的名字）就是空。
@@ -127,5 +127,5 @@
 
 ## 以后
 
-- HB-046 的数据卡会把读到的 JSON 放进 `src`，用同样的元素和格式显示。
+- 数据卡（HB-046，见 [DATA_CARDS.md](DATA_CARDS.md)）把读到的 JSON 或文字放进 `src`，用同样的元素和格式显示。
 - HB-051（AI 生成布局）只能生成通过这里检查的卡片。

@@ -23,6 +23,7 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 - **Search**: when you press Enter, your query is opened on the search engine you chose.
 - **Weather module**: the city name you enter is sent to [Open-Meteo](https://open-meteo.com/) to look up the forecast.
 - **News module**: Homebase downloads the RSS or Atom feeds whose addresses you enter. It asks for permission to access each feed's site first, and talks to no other site. Downloaded headlines are cached on your computer for 30 minutes.
+- **Data cards**: Homebase reads the address you enter in a data card. It asks for permission to access that site first, and the request carries no cookies and no referrer. The content (up to 256 KB) is cached on your computer and refreshed at the interval you choose.
 - **Missing site icons**: when Chrome has no cached icon for a site, Homebase may request that site's own `/favicon.ico`. If you choose "Then use Google" under "If icon is missing" (Edit → Page), the site's domain is sent to Google's favicon service. Choose "Use letter" to make no icon requests at all.
 - **Google apps menu**: product icons are loaded from Google's static image servers (`gstatic.com`).
 
@@ -57,6 +58,7 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 - **搜索**：按回车时，在你选的搜索引擎里打开搜索结果。
 - **天气模块**：你填的城市名会发给 [Open-Meteo](https://open-meteo.com/)，用来查询天气预报。
 - **新闻模块**：Homebase 下载你填写的 RSS 或 Atom 地址。下载前会先请你允许访问每个新闻源的网站，不会访问其他网站。下载的标题在你电脑上缓存 30 分钟。
+- **数据卡**：Homebase 读取你在数据卡里填写的网址。读取前会先请你允许访问那个网站；请求不带 Cookie 和来源网址。读到的内容（最多 256 KB）缓存在你电脑上，按你选的间隔更新。
 - **缺少的网站图标**：Chrome 没有缓存某个网站的图标时，Homebase 可能会向这个网站要它自己的 `/favicon.ico`。如果你在「编辑 → 页面」的「缺图标时」里选了「再用 Google」，网站的域名会发给 Google 的图标服务。选「用字母」就完全不请求图标。
 - **Google 应用菜单**：产品图标从 Google 的静态图片服务器（`gstatic.com`）加载。
 

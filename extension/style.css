@@ -1081,3 +1081,5 @@ html[data-mode=dark] .gcard .shot-err{color:#ff9e97}
 .wg-hr{border:0;border-top:1px solid var(--line);margin:2px 0;align-self:stretch}
 .wg-err{font-size:12.5px;color:var(--fg);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;line-height:1.5}
 .wg-err ul{margin:4px 0 0;padding-left:18px}.wg-err small{color:var(--muted)}
+.dcard{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dc-meta{color:var(--muted);font-size:11.5px}

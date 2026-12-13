@@ -48,3 +48,22 @@ test('errorKind', () => {
   assert.equal(N.errorKind(new Error('别的')), 'other');
   assert.equal(N.errorKind(undefined), 'other');
 });
+
+test('响应大小上限（HB-046）：看 Content-Length、边读边数、没有流时数文字', async () => {
+  const enc = new TextEncoder();
+  const stream = (chunks, len) => {
+    let i = 0, cancelled = false;
+    return { ok: true, status: 200, headers: { get: (h) => h.toLowerCase() === 'content-length' && len != null ? String(len) : null },
+      body: { getReader: () => ({ read: async () => (i < chunks.length ? { done: false, value: enc.encode(chunks[i++]) } : { done: true }), cancel: async () => { cancelled = true; } }) },
+      text: async () => { throw new Error('不该整个读'); }, get cancelled() { return cancelled; }, get read() { return i; } };
+  };
+  assert.deepEqual(await N.fetchChecked('u', { maxBytes: 100, fetch: async () => stream(['{"a":', '"汉字"}']) }), { a: '汉字' });
+  const e1 = await N.fetchChecked('u', { maxBytes: 100, fetch: async () => stream(['x'], 5000) }).catch(e => e);
+  assert.equal(e1.kind, 'too-big'); assert.equal(e1.limit, 100);
+  const big = stream(Array.from({ length: 50 }, () => 'y'.repeat(10)));
+  const e2 = await N.fetchChecked('u', { as: 'text', maxBytes: 100, fetch: async () => big }).catch(e => e);
+  assert.equal(e2.kind, 'too-big'); assert.ok(big.cancelled, '超过就停下'); assert.ok(big.read <= 12, '没有读完：' + big.read);
+  assert.equal(await kindOf(N.fetchChecked('u', { as: 'text', maxBytes: 4, fetch: async () => res(200, '汉字') })), 'too-big'); // 6 个字节
+  assert.equal(await N.fetchChecked('u', { as: 'text', maxBytes: 6, fetch: async () => res(200, '汉字') }), '汉字');
+  assert.equal(await N.fetchChecked('u', { as: 'text', fetch: async () => res(200, 'z'.repeat(1e6)) }).then(t => t.length), 1e6, '不给上限时照旧');
+});

@@ -24,6 +24,7 @@
   const NET = {
     weather: ['weather'],  // 天气（open-meteo）
     rss: ['rss'],          // 订阅
+    data: ['data'],        // 数据卡（HB-046）
     suggest: [],           // 搜索框的联网建议
     icons: [],             // 网站图标只用浏览器本机缓存，不向网站或 Google 要
   };

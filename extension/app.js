@@ -97,6 +97,7 @@ function resolveColor(name, scope) {
 }
 /* 线条图标 */
 const ICONS = {
+  datamod: '<ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-6"/>',
   widgetmod: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l-2.5 3 2.5 3M14 9l2.5 3-2.5 3"/>',
   grip: '<circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
   sliders: '<path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>',
@@ -163,7 +164,7 @@ const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICO_TPL = new Map();
 function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
 const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod', data: 'datamod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
@@ -221,7 +222,7 @@ const LAY_DEF = {
 /* 新建模块时的布局默认值 */
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
-  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true }, widget: { span: 4, card: true },
+  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true }, widget: { span: 4, card: true }, data: { span: 4, card: true },
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
@@ -373,6 +374,18 @@ const TYPES = {
       { k: 'spec', label: i18n('卡片内容（JSON）'), t: 'textarea', mono: true, ph: '{ "view": { "text": "…" } }' },
     ],
     render: (b) => widgetEl(b), update: widgetUpdate,
+  }),
+  data: defMod('data', {
+    name: i18n('数据卡'), desc: i18n('读一个网址的 JSON 或文字，用自定义卡片的写法显示；只读、不登录'),
+    def: { align: 'left', url: '', as: 'json', refresh: '30', meta: true, spec: dataDemo() },
+    fields: [
+      { k: 'url', label: i18n('数据地址'), t: 'text', ph: 'https://…' },
+      { k: 'as', label: i18n('内容格式'), t: 'seg', opts: [['json', 'JSON'], ['text', i18n('文字')]] },
+      { k: 'refresh', label: i18n('多久更新一次'), t: 'select', opts: [['5', i18n('5 分钟')], ['15', i18n('15 分钟')], ['30', i18n('30 分钟')], ['60', i18n('1 小时')], ['180', i18n('3 小时')], ['360', i18n('6 小时')], ['1440', i18n('1 天')]] },
+      { k: 'meta', label: i18n('显示更新时间'), t: 'toggle' },
+      { k: 'spec', label: i18n('怎么显示（JSON，用 src 读数据）'), t: 'textarea', mono: true, ph: '{ "view": { "text": "{{ src.title }}" } }' },
+    ],
+    render: (b, ctx) => dataEl(b, ctx), update: dataUpdate,
   }),
   calendar: {
     name: i18n('日历'), desc: i18n('月历，可以标出重要的日子'),
@@ -2315,6 +2328,90 @@ const rssEl = async (b, ctx) => {
   return box;
 };
 
+/* ---------- 数据卡（HB-046，core/datasrc.js） ----------
+   读一个网址（只要这一个网站的权限，用户点「允许读取」才申请），不带 Cookie 和来源网址，最多 256 KB、10 秒；
+   结果存在 storage.local 的 dataCache（按刷新间隔算新旧，拿不到新的就先显示旧的并说明），交给自定义卡片的 src 显示。
+   权限没给、地址不对、读不到，都只影响这张卡片 */
+function dataDemo() {
+  return JSON.stringify({ view: { col: [
+    { text: "{{ src.title || src.name || src.full_name | default:'" + i18n('数据') + "' }}", weight: 'bold' },
+    { text: '{{ src.description || src.summary || (src.lines | first) }}', tone: 'muted', size: 's', lines: 3 },
+  ], gap: 6 } }, null, 2);
+}
+let dataStore = null;
+const dataLoading = {};
+async function dataCache() { return dataStore = dataStore || (await chrome.storage.local.get('dataCache')).dataCache || {}; }
+async function dataLoad(url, as) {
+  const k = HBData.key(url, as);
+  if (!dataLoading[k]) dataLoading[k] = (async () => {
+    try {
+      const raw = await HBNet.fetchChecked(url, { ...HBData.FETCH, as: as === 'text' ? 'text' : 'json', maxBytes: HBData.MAX_BYTES, timeout: HBData.TIMEOUT });
+      const rec = { at: Date.now(), data: HBData.shape(raw, as) };
+      dataStore = HBData.put(await dataCache(), k, rec, Date.now());
+      chrome.storage.local.set({ dataCache: dataStore });
+      return rec;
+    } finally { delete dataLoading[k]; }
+  })();
+  return dataLoading[k];
+}
+function dataDraw(box, b, rec, note) {
+  const c = HBWidget.compile(typeof b.spec === 'string' ? b.spec : '');
+  const kids = [];
+  if (note) kids.push(note);
+  if (!c.ok) kids.push(widgetErr(c.errors));
+  else {
+    const r = HBWidget.render(c.spec, { now: Date.now(), src: rec ? rec.data : null }, { lang: LANG === 'en' ? 'en' : 'zh-CN' });
+    kids.push(r.ok ? (r.tree ? widgetDom(r.tree) : el('span')) : widgetErr(r.errors));
+  }
+  if (b.meta && rec) kids.push(el('small', { className: 'dc-meta', textContent: i18nf('更新于 {0}', ago(rec.at)) }));
+  const sig = JSON.stringify([rec && rec.at, note ? note.textContent : '', kids.map(k => k.outerHTML)]);
+  if (sig === box.__dsig) return;
+  box.__dsig = sig; box.__drec = rec; box.__dnow = c.ok && c.usesNow;
+  box.replaceChildren(...kids);
+}
+async function dataFetchInto(box, b, url, ctx, old) {
+  box.__dtry = Date.now();
+  try {
+    const rec = await dataLoad(url, b.as);
+    if (ctx && !ctx.alive()) return;
+    dataDraw(box, b, rec, null);
+  } catch (err) {
+    if (ctx && !ctx.alive()) return;
+    if (old) dataDraw(box, b, old, staleNote(i18nf('没有更新（{0}）', netMsg(err)), renderSoon));
+    else { box.__dsig = 'err'; box.replaceChildren(errBox(i18n('数据读取失败：') + netMsg(err), renderSoon)); }
+  }
+}
+const dataEl = async (b, ctx) => {
+  const box = el('div', { className: 'wg dcard' }); // wg：卡片的样式（大小、颜色、粗细）都挂在 .wg 下面
+  const url = HBData.cleanUrl(b.url);
+  if (!url) { box.append(el('div', { className: 'empty', textContent: String(b.url || '').trim() ? i18n('数据地址只能是 http:// 或 https:// 开头的网址') : i18n('在右侧填写数据地址（https://…）') })); return box; }
+  const origins = [HBData.originOf(url)];
+  const allowed = chrome.permissions ? await chrome.permissions.contains({ origins }).catch(() => false) : true;
+  if (!allowed) {
+    box.append(el('div', { className: 'empty' },
+      el('p', { textContent: i18n('读取数据需要你允许 Homebase 访问这个网站：') }),
+      el('p', { className: 'rss-origins', textContent: origins[0].replace('/*', '') }),
+      el('button', { className: 'hb-btn', textContent: i18n('允许读取'), onclick: async (e) => {
+        e.stopPropagation();
+        if (await chrome.permissions.request({ origins }).catch(() => false)) renderSoon();
+      } })));
+    return box;
+  }
+  box.__durl = url; box.__dctx = ctx;
+  const old = (await dataCache())[HBData.key(url, b.as)];
+  if (old) dataDraw(box, b, old, null);
+  else box.append(el('div', { className: 'wx-loading', textContent: i18n('正在读取数据…') }));
+  if (!HBData.isFresh(old, HBData.refreshMs(b.refresh), Date.now())) dataFetchInto(box, b, url, ctx, old);
+  return box;
+};
+/* 每秒：卡片用到时间的重算一遍（结果变了才换）；到了刷新时间就重新读（失败的话一分钟后再试） */
+function dataUpdate(box, n) {
+  if (!box.__durl) return;
+  const rec = box.__drec, now = Date.now();
+  if (!HBData.isFresh(rec, HBData.refreshMs(n.refresh), now) && !dataLoading[HBData.key(box.__durl, n.as)] && now - (box.__dtry || 0) > 60e3) dataFetchInto(box, n, box.__durl, box.__dctx, rec);
+  else if (box.__dnow && rec) dataDraw(box, n, rec, null);
+}
+
 /* ---------- 名言 ---------- */
 const QUOTES = {
   zh: [
@@ -2556,7 +2653,7 @@ function tplNotes(r, { own = false } = {}) {
   if (r.unknown.length) items.push(i18nf('这个版本不认识 {0} 种模块，导入时会去掉：{1}', r.unknown.length, r.unknown.map(t => r.counts[t] > 1 ? `${t} ×${r.counts[t]}` : t).join(listSep())));
   if (r.needsApp) items.push(i18nf('这个文件要求 Homebase {0} 或更新的版本（现在是 {1}），有些设置可能不生效。', r.needsApp, appVersion() || '?'));
   if (r.permissions.length) items.push(i18nf('有的模块要你允许才能完整显示：{0}。导入后在模块设置里点「允许」，不允许也能用。', r.permissions.map(p => PERM_NAME[p]?.() || p).join(listSep())));
-  if (r.hosts.length) items.push(i18nf('新闻模块要读取这些网站：{0}。导入后在新闻模块里点「允许读取」才会去读。', r.hosts.map(h => h.replace(/^https?:\/\/|\/\*$/g, '')).join(listSep())));
+  if (r.hosts.length) items.push(i18nf('新闻和数据卡要读取这些网站：{0}。导入后在模块里点「允许读取」才会去读。', r.hosts.map(h => h.replace(/^https?:\/\/|\/\*$/g, '')).join(listSep())));
   if (r.cssRemote.length) items.push(i18nf('自定义 CSS 会从这些网站加载内容：{0}', r.cssRemote.join(listSep())));
   if (r.widgetErrors) items.push(i18nf('{0} 张自定义卡片的内容有问题，导入后卡片上会显示哪里不对。', r.widgetErrors));
   return items.length ? items : null;
@@ -2715,7 +2812,7 @@ function applyLay(w, n, par) {
 /* ================= 隐私 / 演示模式（HB-039，判断在 core/privacy.js） =================
    只改显示：私人内容的模块整块换成占位、停掉联网的组件、标签页标题和背景图换成默认的；布局数据不动，退出后照旧 */
 const PRIV_CAT = { content: i18n('自己写的内容'), links: i18n('网站和书签'), history: i18n('搜索记录、最近访问和稍后读'), place: i18n('所在城市（天气）'), avatar: i18n('头像'), feeds: i18n('订阅'), title: i18n('标签页标题'), bg: i18n('自己的背景图片') };
-const PRIV_NET = { weather: i18n('天气'), rss: i18n('订阅'), suggest: i18n('搜索建议'), icons: i18n('联网取网站图标') };
+const PRIV_NET = { weather: i18n('天气'), rss: i18n('订阅'), data: i18n('数据卡'), suggest: i18n('搜索建议'), icons: i18n('联网取网站图标') };
 function privPh(n, why) {
   const net = why.startsWith('net:'), name = TYPES[n.type]?.name || n.type;
   if (why === 'skeleton') return el('div', { className: 'priv-ph sk', role: 'note', textContent: name }); // 只导出结构预览：只写名字
@@ -2785,6 +2882,7 @@ function netMsg(err) {
     case 'network': return i18n('连不上服务器');
     case 'http': return i18nf('服务器出错（{0}）', err.status);
     case 'format': return i18n('服务器返回的内容看不懂');
+    case 'too-big': return i18nf('内容太大（超过 {0} KB）', Math.round((err.limit || 0) / 1024));
     default: return (err && err.message) || String(err || '');
   }
 }

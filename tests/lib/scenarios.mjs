@@ -1340,6 +1340,104 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'data-card',
+    desc: '只读数据卡（HB-046）：没允许时只显示说明和「允许读取」、不发请求、别的模块照常；允许后读到 JSON 用卡片显示、更新时间；请求不带 Cookie 和来源网址、有大小上限；在刷新间隔内重开页面不再请求；到了刷新时间自动重读；服务器出错、内容太大、不是 JSON 时只这张卡片报错，有旧数据时先显示旧的并说明；文字格式按行；拒绝权限不影响主页；隐私模式停掉；导入时列出要读的网站；对比度和名称；没有报错',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      const base = a.fakes; let F = {};
+      const fake = (u) => { for (const [k, v] of Object.entries(F)) if (u.startsWith(k)) return typeof v === 'function' ? v() : v; return base(u); };
+      a.fakes = fake;
+      const JSONR = (o) => ({ type: 'application/json', body: JSON.stringify(o) });
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        const card = (id) => `document.querySelector('#page .node[data-id="${id}"] .dcard')`;
+        const txt = (id) => J(`return ${card(id)}?.textContent || ''`);
+        const hits = (host) => a.external.filter(u => u.includes(host)).length;
+        const URL1 = 'https://api.example.com/repo.json';
+        F[URL1] = JSONR({ name: 'homebase', description: 'A new tab page', items: [{ t: 'one', u: 'https://example.com/1' }, { t: 'two', u: 'https://example.com/2' }] });
+        await J(`window.__inits = []; const of = window.fetch; window.fetch = (u, o) => { window.__inits.push([String(u), o && { credentials: o.credentials, referrerPolicy: o.referrerPolicy }]); return of(u, o); }; return 1`);
+        // A. 没允许：只显示说明和按钮，不发请求，别的模块照常
+        await J(`const d = mk('data', { url: '${URL1}' }); d.id = 'DC1'; root.kids.splice(2, 0, d); save(); await render(); return 1`);
+        await wait(500);
+        const t0 = await txt('DC1');
+        want(/允许 Homebase 访问这个网站/.test(t0) && t0.includes('https://api.example.com') && hits('api.example.com') === 0, '没允许时只显示说明、不发请求：' + JSON.stringify([t0, hits('api.example.com')]));
+        want(await J(`return !!document.querySelector('#page .node[data-type=clock] .clock') && !!document.querySelector('#page .search input')`), '没允许时别的模块照常');
+        // B. 拒绝：还是说明，主页不受影响
+        await J(`const o = chrome.permissions.request; chrome.permissions.request = () => Promise.resolve(false); ${card('DC1')}.querySelector('button').click(); await new Promise(r => setTimeout(r, 500)); chrome.permissions.request = o; return 1`);
+        want(/允许 Homebase 访问/.test(await txt('DC1')) && hits('api.example.com') === 0 && !(await J(`return (window.__hbErrors || []).length`)), '拒绝后还是说明、不发请求、没有报错');
+        // C. 允许后读到 JSON
+        await J(`${card('DC1')}.querySelector('button').click(); return 1`);
+        await wait(1200);
+        const t1 = await txt('DC1');
+        want(/homebase/.test(t1) && /A new tab page/.test(t1) && /更新于 刚刚/.test(t1) && hits('api.example.com') === 1, '允许后读到 JSON 用卡片显示：' + JSON.stringify([t1, hits('api.example.com')]));
+        const init = await J(`return window.__inits.find(x => x[0].includes('api.example.com'))?.[1]`);
+        want(init && init.credentials === 'omit' && init.referrerPolicy === 'no-referrer', '请求不带 Cookie 和来源网址：' + JSON.stringify(init));
+        // D. 刷新间隔内重开页面：不再请求，直接显示
+        await J(`flushSave(); return 1`);
+        await openHomebase(b, origin, { page: a }); a.fakes = fake; // 重开页面会换回默认的假网络
+        await wait(800);
+        want(/A new tab page/.test(await txt('DC1')) && hits('api.example.com') === 1, '刷新间隔内重开页面不再请求：' + hits('api.example.com'));
+        // E. 自己写的显示方式：列表和链接
+        await J(`const n = locate('DC1').n; n.spec = JSON.stringify({ view: { col: [{ text: '{{ src.name | upper }}', weight: 'bold' }, { list: 'src.items', item: { link: '{{ it.u }}', label: '{{ i + 1 }}. {{ it.t }}' } }] } }); save(); await render(); return 1`);
+        await wait(500);
+        const e1 = await J(`const c = ${card('DC1')}; return { t: c.textContent, a: [...c.querySelectorAll('a')].map(x => x.getAttribute('href')) }`);
+        want(/HOMEBASE/.test(e1.t) && JSON.stringify(e1.a) === '["https://example.com/1","https://example.com/2"]', '自己写的显示方式：' + JSON.stringify(e1));
+        const fw = await J(`return +getComputedStyle(${card('DC1')}.querySelector('.wg-text.w-bold')).fontWeight`);
+        want(fw >= 600, '卡片的样式（粗细、大小、颜色）在数据卡里也起作用：' + fw);
+        // F. 到了刷新时间自动重读（服务器出错时先显示旧的并说明）
+        F[URL1] = { status: 500, body: 'oops' };
+        await J(`const k = HBData.key('${URL1}', 'json'); dataStore[k].at -= 31 * 60e3; ${card('DC1')}.__drec = dataStore[k]; return 1`);
+        await wait(2500);
+        const st = await txt('DC1');
+        want(/HOMEBASE/.test(st) && /没有更新（服务器出错（500））/.test(st) && hits('api.example.com') === 2, '到了刷新时间重读，出错时先显示旧的并说明：' + JSON.stringify([st, hits('api.example.com')]));
+        F[URL1] = JSONR({ name: 'renamed', items: [] });
+        await J(`${card('DC1')}.querySelector('.stale-note button').click(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(/RENAMED/.test(await txt('DC1')) && !/没有更新/.test(await txt('DC1')), '点「重试」读到新的');
+        // G. 没有旧数据时出错：只这张卡片报错
+        const bad = [['https://api.example.com/big.json', { type: 'application/json', body: '"' + 'x'.repeat(300 * 1024) + '"' }, /内容太大（超过 256 KB）/],
+          ['https://api.example.com/html.json', { type: 'text/html', body: '<html>nope</html>' }, /服务器返回的内容看不懂/],
+          ['https://api.example.com/404.json', { status: 404, body: '' }, /服务器出错（404）/]];
+        for (const [u, f, re] of bad) {
+          F[u] = f;
+          await J(`const n = locate('DC1').n; n.url = '${u}'; save(); await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+          const t = await txt('DC1');
+          want(re.test(t) && /数据读取失败/.test(t) && !!(await J(`return !!document.querySelector('#page .node[data-type=clock] .clock')`)), '出错只这张卡片报错：' + u + ' ' + t);
+        }
+        want(!(await J(`return JSON.stringify(dataStore).includes('xxxxxxxxxx')`)), '太大的内容没有存进缓存');
+        // H. 文字格式按行
+        const URL2 = 'https://api.example.com/notes.txt';
+        F[URL2] = { body: 'first line\nsecond line\nthird' };
+        await J(`const n = locate('DC1').n; n.url = '${URL2}'; n.as = 'text'; n.spec = JSON.stringify({ view: { list: 'src.lines', max: 2, item: { text: '- {{ it }}' } } }); save(); await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        const tx = await txt('DC1');
+        want(/- first line/.test(tx) && /- second line/.test(tx) && !/third/.test(tx), '文字格式按行：' + tx);
+        // I. 地址不对
+        await J(`const n = locate('DC1').n; n.url = 'javascript:alert(1)'; save(); await render(); return 1`);
+        want(/只能是 http/.test(await txt('DC1')), '地址不对时说明');
+        // J. 隐私模式停掉：不显示、不请求
+        await J(`const n = locate('DC1').n; n.url = '${URL1}'; n.as = 'json'; n.spec = '{"view": {"text": "{{ src.name }}"}}'; delete dataStore[HBData.key('${URL1}', 'json')]; privacy = HBPrivacy.clean({ on: true }); privApply(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        const before = hits('api.example.com');
+        want(!(await J(`return !!${card('DC1')}`)) && hits('api.example.com') === before, '隐私模式下数据卡停掉、不请求');
+        await J(`privacy = HBPrivacy.clean({ on: false }); privApply(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(/RENAMED|renamed/i.test(await txt('DC1')), '退出隐私模式后照常');
+        // K. 导入时列出要读的网站
+        const notes = await J(`return tplNotes(HBTpl.inspect({ app: 'Homebase', kind: 'component', tpl: 1, v: 1, node: { type: 'data', url: 'https://data.example.org/a.json' } }, tplCtx()))`);
+        want(Array.isArray(notes) && notes.some(t => t.includes('data.example.org') && /数据卡/.test(t)), '导入时列出数据卡要读的网站：' + JSON.stringify(notes));
+        // L. 对比度和名称
+        for (const mode of ['light', 'dark']) {
+          await J(`page.mode = '${mode}'; applyPage(); await new Promise(r => setTimeout(r, 500)); return 1`);
+          const q = await J(`const w = document.querySelector('#page .node[data-id=DC1]'); return { low: __hbA11y.lowContrast(w), un: __hbA11y.unnamed(w) }`);
+          want(!q.low.length && !q.un.length, mode + ' 对比度和名称：' + JSON.stringify(q));
+        }
+        await J(`page.mode = 'light'; applyPage(); return 1`);
+        want(!(await J(`return window.__hbErrors || []`)).length, '不该有报错：' + JSON.stringify(await J(`return window.__hbErrors || []`)));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
     name: 'custom-widget',
     desc: '受限声明式自定义卡片（HB-045）：新加的卡片画出示例（天数、进度条），只有白名单里的标签和样式；写进去的 HTML、事件、javascript: 链接、__proto__ 都不起作用；编辑面板里 JSON 写错时卡片指出哪一行、改对后只重画这张卡片并存下；用到时间的每秒更新、不用的不重画；隐私模式藏起来；导入有问题的卡片先提示；浅色深色对比度和名称；没有报错',
     async run(b, origin) {
@@ -1549,7 +1647,7 @@ export const SCENARIOS = [
         // A. 注册了哪些、和 TYPES 一致、所有模块的说明都合格
         const reg = await J(`return { types: HBModules.types(), same: HBModules.types().every(t => TYPES[t] === HBModules.get(t) && typeof R[t] === 'function'),
           bad: Object.entries(TYPES).filter(([t, T]) => !T.container).map(([t, T]) => [t, HBModules.check(t, { render: () => 0, ...T })]).filter(([, e]) => e.length) }`);
-        want(JSON.stringify(reg.types) === '["clock","text","widget","rss"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
+        want(JSON.stringify(reg.types) === '["clock","text","widget","data","rss"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、数据卡、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
         want(!reg.bad.length, '所有模块的说明都要合格（字段有默认值、类型认识）：' + JSON.stringify(reg.bad));
         // B. 实例数和页面上的一样；时钟每秒更新
         let c = await J(`return ${counts}`);
