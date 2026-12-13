@@ -1,0 +1,150 @@
+{
+  "app": "Homebase",
+  "kind": "layout",
+  "tpl": 1,
+  "v": 4,
+  "meta": {
+    "name": "研究",
+    "desc": "纸张主题：文献网站、阅读清单、研究笔记、稍后读和截稿倒计时",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "page": {
+    "mode": "tint",
+    "tint": "#a67c52",
+    "accent": "#9c4a1f",
+    "font": "serif",
+    "radius": 4,
+    "glass": false,
+    "bgType": "theme"
+  },
+  "root": {
+    "type": "box",
+    "role": "root",
+    "kids": [
+      {
+        "type": "box",
+        "role": "main",
+        "kids": [
+          {
+            "type": "text",
+            "text": "今天读什么？",
+            "size": 28,
+            "weight": 600,
+            "align": "left",
+            "width": 8
+          },
+          {
+            "type": "clock",
+            "width": 4,
+            "align": "right",
+            "size": 32,
+            "greeting": false
+          },
+          {
+            "type": "search",
+            "maxWidth": 1000
+          },
+          {
+            "type": "shortcuts",
+            "width": 8,
+            "boxed": true,
+            "align": "left",
+            "title": "文献和资料",
+            "iconSize": 40,
+            "tileW": 84,
+            "links": [
+              {
+                "title": "Google Scholar",
+                "url": "https://scholar.google.com/"
+              },
+              {
+                "title": "arXiv",
+                "url": "https://arxiv.org/"
+              },
+              {
+                "title": "PubMed",
+                "url": "https://pubmed.ncbi.nlm.nih.gov/"
+              },
+              {
+                "title": "Semantic Scholar",
+                "url": "https://www.semanticscholar.org/"
+              },
+              {
+                "title": "Wikipedia",
+                "url": "https://www.wikipedia.org/"
+              },
+              {
+                "title": "Zotero",
+                "url": "https://www.zotero.org/"
+              }
+            ]
+          },
+          {
+            "type": "countdown",
+            "width": 4,
+            "boxed": true,
+            "title": "投稿截止",
+            "size": 40,
+            "date": "2027-01-12"
+          },
+          {
+            "type": "todo",
+            "width": 4,
+            "boxed": true,
+            "title": "阅读清单",
+            "items": [
+              {
+                "id": "rc-research-5-0",
+                "text": "读完第 3 章",
+                "done": false
+              },
+              {
+                "id": "rc-research-5-1",
+                "text": "整理参考文献",
+                "done": false
+              },
+              {
+                "id": "rc-research-5-2",
+                "text": "给导师发进度",
+                "done": false
+              }
+            ]
+          },
+          {
+            "type": "note",
+            "width": 8,
+            "boxed": true,
+            "title": "研究笔记",
+            "rows": 8,
+            "text": "问题：\n假设：\n证据：\n下一步："
+          },
+          {
+            "type": "shelf",
+            "width": 4,
+            "boxed": true,
+            "title": "稍后读",
+            "show": "later"
+          }
+        ]
+      }
+    ]
+  },
+  "requires": {
+    "app": "2.2.9",
+    "modules": [
+      "box",
+      "clock",
+      "countdown",
+      "note",
+      "search",
+      "shelf",
+      "shortcuts",
+      "text",
+      "todo"
+    ],
+    "permissions": [],
+    "hosts": []
+  }
+}

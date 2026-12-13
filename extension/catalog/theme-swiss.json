@@ -1,0 +1,36 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "瑞士网格",
+    "desc": "黑白排版、细黑边框、直角，只用一种红色强调",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "light",
+    "accent": "#d52b1e",
+    "font": "system",
+    "radius": 0,
+    "glass": false,
+    "bgType": "color",
+    "bgColor": "#ffffff",
+    "colors": {
+      "--fg": "#111111",
+      "--muted": "#595959",
+      "--card": "#ffffff",
+      "--line": "#111111",
+      "--tile": "#f2f2f2",
+      "--hover": "rgba(0,0,0,.06)"
+    }
+  },
+  "id": "swiss",
+  "name": "瑞士网格",
+  "desc": "黑白排版、细黑边框、直角，只用一种红色强调",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "默认",
+    "desc": "青色调，Homebase 的默认样子",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "tint",
+    "tint": "#199da9",
+    "accent": "#199da9",
+    "font": "system",
+    "radius": 14,
+    "glass": false,
+    "bgType": "theme"
+  },
+  "id": "default",
+  "name": "默认",
+  "desc": "青色调，Homebase 的默认样子",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

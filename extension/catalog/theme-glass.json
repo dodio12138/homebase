@@ -1,0 +1,33 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "毛玻璃",
+    "desc": "渐变背景上的半透明卡片",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "dark",
+    "accent": "#6b9cf0",
+    "font": "system",
+    "radius": 18,
+    "glass": true,
+    "bgType": "gradient",
+    "bgColor": "#1e3c72",
+    "bgColor2": "#6a3093",
+    "bgAngle": 135,
+    "colors": {
+      "--muted": "#cfcfe0"
+    }
+  },
+  "id": "glass",
+  "name": "毛玻璃",
+  "desc": "渐变背景上的半透明卡片",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

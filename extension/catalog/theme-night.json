@@ -1,0 +1,27 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "夜间",
+    "desc": "深灰底，晚上不刺眼",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "dark",
+    "accent": "#2fa8b5",
+    "font": "system",
+    "radius": 14,
+    "glass": false,
+    "bgType": "theme"
+  },
+  "id": "night",
+  "name": "夜间",
+  "desc": "深灰底，晚上不刺眼",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

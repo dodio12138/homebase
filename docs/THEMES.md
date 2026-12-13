@@ -74,6 +74,48 @@
 
 按「套用」时按当时的样子重新算一遍；替换「主体」里的模块，顶栏不变；先存一份「以前的版本」（原因：套用主页配方之前），一次撤销全部回来。卡片上的预览图画的是配方自己的模块，数量和套用后一样（`recipe-apply-undo` 检查）。套用后页面的对比度也检查。
 
+## 官方模板目录（HB-038）
+
+「编辑 › 页面」主题和配方下面的「模板目录…」（命令面板里也有）列出扩展自带的官方主题和主页配方。每条有和实际一致的预览图、名字、说明、作者、版本、许可和「适用于 Homebase x 及以后」；可以只看主题或只看配方。
+
+- **套用**：主题直接换（一次撤销）；配方打开上面的配方预览，先看会变什么。
+- **下载文件**：主题下载成主题文件，配方下载成布局模板（[TEMPLATES.md](TEMPLATES.md)）。下载前核对文件的 SHA-256，和目录里记的不一样就不下载。
+- **不兼容的条目**：要求的版本比现在新、文件格式更新、引用了这个版本没有的主题 / 配方 / 模块时，写明原因，不给「套用」按钮。
+- **离线**：目录和文件都在扩展包里（`extension/catalog/`），只读 `chrome-extension://…/catalog/` 下的文件，不联网。以后要放到网上，也只放这种纯数据的 JSON。
+
+### 索引格式（v1）
+
+`extension/catalog/index.json`：
+
+```json
+{ "app": "Homebase", "kind": "catalog", "v": 1, "updated": "2026-12-13", "items": [
+  { "id": "recipe-research", "kind": "recipe",
+    "name": { "zh": "研究", "en": "Research" }, "desc": { "zh": "…", "en": "…" },
+    "author": "Homebase", "version": "1.0.0", "license": "MIT", "tags": ["recipe", "research"],
+    "compat": { "minApp": "2.2.9", "tpl": 1, "data": 4 },
+    "preview": { "theme": "paper", "modules": ["text", "clock", "search", "shortcuts", "countdown", "todo", "note", "shelf"] },
+    "ref": { "recipe": "research" },
+    "file": "catalog/recipe-research.json", "bytes": 3337, "sha256": "…" } ] }
+```
+
+- `compat`：最低 Homebase 版本、模板格式版本（`tpl`）、数据格式版本（`data`）。
+- `preview`：预览图用哪个内置主题的配色、画哪些模块。预览图在本地画，不放图片。
+- `ref`：套用时用扩展自带的哪个主题 / 配方。条目本身不带可以执行的东西。
+- `file`：只能是 `catalog/` 下的 `.json`（不能是网址，不能有 `..`）；`bytes`、`sha256` 是文件的大小和摘要。
+
+`HBCatalog.clean`（`extension/core/catalog.js`）读索引时：格式不对的条目（缺字段、id 不合规、文件路径不对、重复）直接去掉；最多 200 条；索引版本比 1 新整个不认。
+
+### 怎么更新
+
+目录是**生成**的，不要手改：
+
+```bash
+node scripts/build-catalog.mjs          # 从 core/theme.js 的内置主题和 core/recipes.js 的配方重新生成
+node scripts/build-catalog.mjs --check  # 只比较
+```
+
+英文名字和说明取自 `i18n-en.js`。改了主题或配方要重新生成；内容改了把脚本里的 `UPDATED` 改成当天。发布检查（`scripts/check.mjs`）和单元测试 `catalog.test.mjs` 都会发现目录过期、`catalog/` 里有多余或不是 JSON 的文件。
+
 ## 主题库：我的主题、导入导出（HB-016）
 
 编辑 › 页面 › 主题，在内置主题下面：

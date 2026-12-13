@@ -1,0 +1,36 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "经典",
+    "desc": "白底蓝色，接近 Chrome 自带的新标签页",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "light",
+    "accent": "#1a73e8",
+    "font": "system",
+    "radius": 12,
+    "glass": false,
+    "bgType": "color",
+    "bgColor": "#ffffff",
+    "colors": {
+      "--fg": "#202124",
+      "--muted": "#5f6368",
+      "--card": "#ffffff",
+      "--line": "#dadce0",
+      "--tile": "#f1f3f4",
+      "--hover": "rgba(60,64,67,.08)"
+    }
+  },
+  "id": "classic",
+  "name": "经典",
+  "desc": "白底蓝色，接近 Chrome 自带的新标签页",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

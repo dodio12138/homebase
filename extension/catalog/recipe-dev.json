@@ -1,0 +1,139 @@
+{
+  "app": "Homebase",
+  "kind": "layout",
+  "tpl": 1,
+  "v": 4,
+  "meta": {
+    "name": "开发",
+    "desc": "终端主题：开发文档、今天的任务、命令草稿和几个时区",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "page": {
+    "mode": "dark",
+    "accent": "#37a35f",
+    "font": "mono",
+    "radius": 2,
+    "glass": false,
+    "bgType": "color",
+    "bgColor": "#0b0d0b",
+    "colors": {
+      "--fg": "#c9f2c9",
+      "--muted": "#8fbf8f",
+      "--card": "#121812",
+      "--line": "#2a3d2a",
+      "--tile": "#172117",
+      "--hover": "rgba(55,163,95,.14)"
+    }
+  },
+  "root": {
+    "type": "box",
+    "role": "root",
+    "kids": [
+      {
+        "type": "box",
+        "role": "main",
+        "kids": [
+          {
+            "type": "clock",
+            "width": 6,
+            "align": "left",
+            "size": 52,
+            "greeting": false
+          },
+          {
+            "type": "worldclock",
+            "width": 6,
+            "align": "right",
+            "zones": "UTC = UTC\n旧金山 = America/Los_Angeles\n柏林 = Europe/Berlin"
+          },
+          {
+            "type": "search",
+            "maxWidth": 1000
+          },
+          {
+            "type": "shortcuts",
+            "width": 8,
+            "boxed": true,
+            "align": "left",
+            "title": "开发",
+            "iconSize": 40,
+            "tileW": 84,
+            "links": [
+              {
+                "title": "GitHub",
+                "url": "https://github.com/"
+              },
+              {
+                "title": "MDN",
+                "url": "https://developer.mozilla.org/"
+              },
+              {
+                "title": "Stack Overflow",
+                "url": "https://stackoverflow.com/"
+              },
+              {
+                "title": "DevDocs",
+                "url": "https://devdocs.io/"
+              },
+              {
+                "title": "Can I use",
+                "url": "https://caniuse.com/"
+              },
+              {
+                "title": "regex101",
+                "url": "https://regex101.com/"
+              }
+            ]
+          },
+          {
+            "type": "todo",
+            "width": 4,
+            "boxed": true,
+            "title": "今天",
+            "items": [
+              {
+                "id": "rc-dev-4-0",
+                "text": "修好登录页的报错",
+                "done": false
+              },
+              {
+                "id": "rc-dev-4-1",
+                "text": "给拉取请求写说明",
+                "done": false
+              },
+              {
+                "id": "rc-dev-4-2",
+                "text": "更新依赖",
+                "done": false
+              }
+            ]
+          },
+          {
+            "type": "note",
+            "width": 12,
+            "boxed": true,
+            "title": "草稿",
+            "rows": 6,
+            "text": "git log --oneline -10\nnpm test\n"
+          }
+        ]
+      }
+    ]
+  },
+  "requires": {
+    "app": "2.2.9",
+    "modules": [
+      "box",
+      "clock",
+      "note",
+      "search",
+      "shortcuts",
+      "todo",
+      "worldclock"
+    ],
+    "permissions": [],
+    "hosts": []
+  }
+}

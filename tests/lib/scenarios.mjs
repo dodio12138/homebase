@@ -1339,6 +1339,92 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'catalog',
+    desc: '官方模板目录（HB-038）：「页面」里的「模板目录…」打开对话框（焦点在筛选上、没有无名控件、对比度够），列出 7 个主题和 4 个配方，每条有预览图、作者、版本、许可和适用版本；可以只看主题或配方；套用主题直接换（一次撤销），套用配方先弹配方预览；下载文件内容对得上；文件被改过不下载；版本太新的条目说明原因、不能套用；目录读不了时提示；只读扩展自己的文件、不联网；命令面板里有；英文界面是英文',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await a.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`;
+      const openCat = async () => { await J(`document.querySelectorAll('.toast').forEach(t => t.remove()); setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === i18n('模板目录…')).click(); return 1`); await until(`${card}?.querySelector('.cat-item')`); };
+      const dlg = () => J(`const c = ${card}; if (!c) return null; return { title: c.querySelector('h3').textContent, focus: document.activeElement?.textContent, items: [...c.querySelectorAll('.cat-item')].map(x => ({ n: x.querySelector('.cat-n strong').textContent, k: x.querySelector('.cat-kind').textContent, m: x.querySelector('.cat-m').textContent, why: x.querySelector('.cat-why')?.textContent || '', thumb: x.querySelectorAll('.tp-m').length, off: !x.querySelector('button[aria-label^="套用"], button[aria-label^="Apply"]') })), unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const btn = (name, label) => a.eval(`[...${card}.querySelectorAll('.cat-item')].find(x => x.querySelector('.cat-n strong').textContent === ${JSON.stringify(name)}).querySelector('button[aria-label^=${JSON.stringify(label)}]').click()`);
+      const seg = (label) => a.eval(`[...${card}.querySelectorAll('.cat-seg button')].find(x => x.textContent === ${JSON.stringify(label)}).click()`);
+      try {
+        await a.front();
+        // 记下页面发出的请求：只能读扩展自己的文件
+        await a.eval(`(() => { window.__req = []; const of = window.fetch; window.__of = of; window.fetch = (u, ...x) => { window.__req.push(String(u)); return (window.__fakeFetch?.(String(u)) || of(u, ...x)); }; return 1; })()`);
+        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); return 1; })()`);
+        // A. 打开
+        await openCat();
+        let d = await dlg();
+        want(d?.title === '模板目录' && d.focus === '全部' && d.items.length === 11, '目录对话框：' + JSON.stringify(d && [d.title, d.focus, d.items.length]));
+        want(d && !d.unnamed.length && !d.low.length, '目录没有无名控件、对比度够：' + JSON.stringify(d && [d.unnamed, d.low]));
+        want(d?.items.every(i => /^Homebase · 版本 1\.0\.0 · MIT 许可 · 适用于 Homebase 2\.2\.9 及以后$/.test(i.m) && i.thumb > 0 && !i.off && !i.why), '每条都有作者、版本、许可、适用版本和预览图：' + JSON.stringify(d?.items.slice(0, 2)));
+        want(d?.items.filter(i => i.k === '主题').length === 7 && d.items.filter(i => i.k === '主页配方').map(i => i.n).join() === '研究,开发,工作,极简', '7 个主题、4 个配方：' + JSON.stringify(d?.items.map(i => i.n)));
+        // B. 筛选
+        await seg('主页配方'); d = await dlg(); want(d.items.length === 4 && d.items.every(i => i.k === '主页配方'), '只看配方：' + d.items.length);
+        await seg('主题'); d = await dlg(); want(d.items.length === 7 && d.items.every(i => i.k === '主题'), '只看主题：' + d.items.length);
+        await seg('全部');
+        // C. 套用主题
+        const before = await a.eval(`JSON.stringify({ page, root })`);
+        await btn('夜间', '套用'); await sleep2(500);
+        want(!(await a.eval(`!!${card}`)) && await a.eval(`HBTheme.matches(page, HBTheme.BUILTIN.find(t => t.id === 'night'), DEFAULT_PAGE)`), '套用主题后关掉目录、换上夜间主题');
+        await a.eval(`undo()`); await sleep2(400);
+        want(await a.eval(`JSON.stringify({ page, root })`) === before, '一次撤销回来');
+        // D. 套用配方：先弹配方预览
+        await openCat(); await btn('研究', '套用'); await sleep2(400);
+        want(await a.eval(`${card}?.querySelector('h3')?.textContent`) === '套用主页配方「研究」', '套用配方要先弹配方预览');
+        await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '取消').click()`); await sleep2(300);
+        want(await a.eval(`JSON.stringify({ page, root })`) === before, '取消配方预览不改');
+        // E. 下载：内容对得上
+        await openCat();
+        const got = await J(`let blob = null, name = ''; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); };
+          const ac = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { name = this.download; };
+          try { [...${card}.querySelectorAll('.cat-item')].find(x => x.querySelector('.cat-n strong').textContent === '工作').querySelector('button[aria-label^="下载"]').click(); await new Promise(r => setTimeout(r, 600)); }
+          finally { URL.createObjectURL = oc; HTMLAnchorElement.prototype.click = ac; }
+          return { name, f: blob ? JSON.parse(await blob.text()) : null }`);
+        want(got.f?.kind === 'layout' && got.f.meta?.author === 'Homebase' && got.f.meta?.license === 'MIT' && /recipe-work\.json$/.test(got.name), '下载的文件：' + JSON.stringify([got.name, got.f?.kind, got.f?.meta]));
+        // F. 文件被改过：不下载
+        await a.eval(`(() => { window.__fakeFetch = (u) => u.endsWith('recipe-dev.json') ? Promise.resolve(new Response('{"app":"Homebase","kind":"layout","x":1}')) : null; return 1; })()`);
+        const tamper = await J(`let blob = null; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); };
+          try { [...${card}.querySelectorAll('.cat-item')].find(x => x.querySelector('.cat-n strong').textContent === '开发').querySelector('button[aria-label^="下载"]').click(); await new Promise(r => setTimeout(r, 600)); } finally { URL.createObjectURL = oc; }
+          return !!blob`);
+        want(!tamper && /和目录对不上/.test(await a.eval(toasts)), '文件被改过不该下载：' + await a.eval(toasts));
+        await a.eval(`window.__fakeFetch = null; closeGroupDlg(); 1`); await sleep2(300);
+        // G. 版本太新的条目：说明原因、不能套用
+        await a.eval(`(() => { window.__fakeFetch = (u) => u.endsWith('catalog/index.json') ? window.__of(u).then(r => r.json()).then(x => { x.items.unshift({ ...x.items[0], id: 'future', name: { zh: '未来', en: 'Future' }, compat: { ...x.items[0].compat, minApp: '9.0' } }, { id: 'bad', kind: 'theme' }); return new Response(JSON.stringify(x)); }) : null; return 1; })()`);
+        await openCat(); d = await dlg();
+        const fu = d?.items.find(i => i.n === '未来');
+        want(d?.items.length === 12 && fu?.off && /不能套用：需要 Homebase 9\.0 或更新的版本/.test(fu.why), '版本太新的条目要说明、不能套用、坏条目去掉：' + JSON.stringify([d?.items.length, fu]));
+        await a.eval(`closeGroupDlg(); 1`); await sleep2(300);
+        // H. 目录读不了
+        await a.eval(`(() => { window.__fakeFetch = (u) => u.endsWith('catalog/index.json') ? Promise.resolve(new Response('nope', { status: 404 })) : null; return 1; })()`);
+        await J(`document.querySelectorAll('.toast').forEach(t => t.remove()); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === i18n('模板目录…')).click(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        want(!(await a.eval(`!!${card}`)) && /模板目录读不了/.test(await a.eval(toasts)), '目录读不了要提示：' + await a.eval(toasts));
+        await a.eval(`window.__fakeFetch = null; 1`);
+        // I. 只读扩展自己的文件
+        const reqs = await a.eval(`JSON.stringify(window.__req)`);
+        want(JSON.parse(reqs).every(u => u.startsWith('/ext/catalog/') || u.startsWith(location.origin + '/ext/catalog/')), '只读扩展自带的目录文件：' + reqs.slice(0, 300));
+        // J. 命令面板
+        const pal = await J(`setEditing(false); openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = '模板目录'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); closePalette(); return rows`);
+        want(pal.some(r => r.includes('模板目录…')), '命令面板里应该有「模板目录…」命令：' + JSON.stringify(pal));
+        // K. 英文
+        await J(`page.lang = 'en'; save(); flushSave(); return 1`); await a.eval(`location.reload()`).catch(() => {}); await sleep2(2500);
+        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); return 1; })()`);
+        await J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === 'Template catalog…').click(); return 1`);
+        await until(`${card}?.querySelector('.cat-item')`);
+        d = await dlg();
+        want(d?.title === 'Template catalog' && d.items.some(i => i.n === 'Research') && /^Homebase · version 1\.0\.0 · MIT license/.test(d.items[0].m) && !d.unnamed.length && !d.low.length, '英文目录：' + JSON.stringify(d && [d.title, d.items.map(i => i.n), d.items[0]?.m]));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'recipes-official',
     desc: '官方主页配方（HB-037）：点卡片先看预览（名字、焦点在「套用」、没有无名控件），列出会变什么；默认换主题并把自己的便签、待办、网站搬进配方的同类模块，放不下的用红字说；可以只换模块不换主题；取消不改；套用后示例内容不含个人数据、离线可用（没有网络请求）、英文界面显示英文示例；一次撤销全部回来',
     async run(b, origin) {

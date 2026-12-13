@@ -1,0 +1,142 @@
+{
+  "app": "Homebase",
+  "kind": "layout",
+  "tpl": 1,
+  "v": 4,
+  "meta": {
+    "name": "工作",
+    "desc": "经典主题：今日专注、待办、日历、常用办公网站和会议记录",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "page": {
+    "mode": "light",
+    "accent": "#1a73e8",
+    "font": "system",
+    "radius": 12,
+    "glass": false,
+    "bgType": "color",
+    "bgColor": "#ffffff",
+    "colors": {
+      "--fg": "#202124",
+      "--muted": "#5f6368",
+      "--card": "#ffffff",
+      "--line": "#dadce0",
+      "--tile": "#f1f3f4",
+      "--hover": "rgba(60,64,67,.08)"
+    }
+  },
+  "root": {
+    "type": "box",
+    "role": "root",
+    "kids": [
+      {
+        "type": "box",
+        "role": "main",
+        "kids": [
+          {
+            "type": "clock",
+            "size": 56,
+            "mt": 10
+          },
+          {
+            "type": "search",
+            "maxWidth": 680
+          },
+          {
+            "type": "focus",
+            "size": 20
+          },
+          {
+            "type": "shortcuts",
+            "width": 8,
+            "boxed": true,
+            "align": "left",
+            "title": "办公",
+            "iconSize": 40,
+            "tileW": 84,
+            "links": [
+              {
+                "title": "Gmail",
+                "url": "https://mail.google.com/"
+              },
+              {
+                "title": "Calendar",
+                "url": "https://calendar.google.com/"
+              },
+              {
+                "title": "Drive",
+                "url": "https://drive.google.com/"
+              },
+              {
+                "title": "Docs",
+                "url": "https://docs.google.com/"
+              },
+              {
+                "title": "Meet",
+                "url": "https://meet.google.com/"
+              },
+              {
+                "title": "LinkedIn",
+                "url": "https://www.linkedin.com/"
+              }
+            ]
+          },
+          {
+            "type": "calendar",
+            "width": 4,
+            "boxed": true,
+            "upcoming": 2
+          },
+          {
+            "type": "todo",
+            "width": 6,
+            "boxed": true,
+            "title": "待办",
+            "items": [
+              {
+                "id": "rc-work-5-0",
+                "text": "回复邮件",
+                "done": false
+              },
+              {
+                "id": "rc-work-5-1",
+                "text": "准备周会",
+                "done": false
+              },
+              {
+                "id": "rc-work-5-2",
+                "text": "更新项目进度",
+                "done": false
+              }
+            ]
+          },
+          {
+            "type": "note",
+            "width": 6,
+            "boxed": true,
+            "title": "会议记录",
+            "rows": 6,
+            "text": "日期：\n参加：\n决定：\n待办："
+          }
+        ]
+      }
+    ]
+  },
+  "requires": {
+    "app": "2.2.9",
+    "modules": [
+      "box",
+      "calendar",
+      "clock",
+      "focus",
+      "note",
+      "search",
+      "shortcuts",
+      "todo"
+    ],
+    "permissions": [],
+    "hosts": []
+  }
+}

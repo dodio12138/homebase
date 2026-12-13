@@ -138,6 +138,14 @@ if (manifest && existsSync(join(ROOT, 'store/listing.md'))) {
   else { const b = readFileSync(ic); if (b.readUInt32BE(16) !== 128 || b.readUInt32BE(20) !== 128) fail('store/icon-128.png', '商店图标要求 128×128'); }
 }
 
+/* ---------- 1c. 官方模板目录和生成结果一致、只有 JSON（HB-038） ---------- */
+if (existsSync(join(ROOT, 'scripts/build-catalog.mjs'))) {
+  try { execFileSync(process.execPath, [join(ROOT, 'scripts/build-catalog.mjs'), '--check'], { stdio: 'pipe' }); }
+  catch (e) { fail('extension/catalog', (String(e.stderr || e.message).trim().split('\n')[0] || '和生成结果不一致').replace(/^✗ /, '')); }
+  const cd = join(EXT, 'catalog');
+  if (existsSync(cd)) for (const n of readdirSync(cd)) if (!/\.json$/.test(n)) fail('extension/catalog/' + n, '模板目录里只能放 JSON 数据文件');
+}
+
 /* ---------- 2. 页面引用的脚本和样式、远程代码 ---------- */
 const extFiles = git('ls-files', '-z', 'extension').split('\0').filter(Boolean).map(f => f.slice('extension/'.length));
 for (const html of extFiles.filter(f => f.endsWith('.html'))) {

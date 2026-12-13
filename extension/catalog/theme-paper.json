@@ -1,0 +1,28 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "纸张",
+    "desc": "暖色纸面、衬线字体",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "tint",
+    "tint": "#a67c52",
+    "accent": "#9c4a1f",
+    "font": "serif",
+    "radius": 4,
+    "glass": false,
+    "bgType": "theme"
+  },
+  "id": "paper",
+  "name": "纸张",
+  "desc": "暖色纸面、衬线字体",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

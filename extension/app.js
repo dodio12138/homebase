@@ -3441,6 +3441,61 @@ function recipeDlg(r) {
     el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
   paint(); go.focus();
 }
+/* 官方模板目录（HB-038）：读扩展自带的 catalog/index.json（纯数据，离线），列出官方主题和主页配方，
+   每条有预览图、作者、版本、许可和兼容信息；套用走扩展自带的主题 / 配方（配方先看预览），也可以下载模板文件（摘要对得上才下载） */
+let catalogFilter = 'all';
+const CAT_WHY = { app: (v) => i18nf('需要 Homebase {0} 或更新的版本', v), format: () => i18n('文件格式比这个版本新'),
+  theme: (v) => i18nf('这个版本没有主题 {0}', v), recipe: (v) => i18nf('这个版本没有主页配方 {0}', v), modules: (v) => i18nf('这个版本没有这些模块：{0}', v.join(listSep())) };
+async function loadCatalog() {
+  let idx = null;
+  try { const r = await fetch(chrome.runtime.getURL('catalog/index.json')); if (r.ok) idx = await r.json(); } catch (_) {}
+  return HBCatalog.clean(idx, { appVersion: appVersion(), themes: HBTheme.BUILTIN.map(t => t.id), recipes: RECIPES.map(r => r.id), types: Object.keys(TYPES) });
+}
+async function catalogDlg() {
+  const C = await loadCatalog();
+  if (!C.ok) return toast(i18n('模板目录读不了'));
+  const lang = window.HB_LANG === 'en' ? 'en' : 'zh';
+  const list = el('div', { className: 'cat-list', role: 'list', ariaLabel: i18n('模板目录') });
+  const KIND = { theme: i18n('主题'), recipe: i18n('主页配方') };
+  const segs = [['all', i18n('全部')], ['recipe', i18n('主页配方')], ['theme', i18n('主题')]].map(([k, t]) =>
+    el('button', { type: 'button', className: 'b', textContent: t, onclick: () => { catalogFilter = k; paint(); } }));
+  const row = (e) => {
+    const th = HBTheme.BUILTIN.find(t => t.id === e.preview.theme), name = HBCatalog.text(e.name, lang);
+    const thumb = th ? themeThumb(HBTheme.apply(page, th, DEFAULT_PAGE, themeApplyOpts()), e.preview.modules.filter(t => TYPES[t]).map(t => P(t))) : el('span', { className: 'tp' });
+    return el('div', { className: 'cat-item' + (e.compatible ? '' : ' off'), role: 'listitem' }, thumb,
+      el('div', { className: 'cat-body' },
+        el('div', { className: 'cat-n' }, el('strong', { textContent: name }), el('span', { className: 'cat-kind', textContent: KIND[e.kind] })),
+        el('p', { className: 'cat-d', textContent: HBCatalog.text(e.desc, lang) }),
+        el('p', { className: 'cat-m', textContent: i18nf('{0} · 版本 {1} · {2} 许可 · 适用于 Homebase {3} 及以后', e.author, e.version, e.license, e.compat.minApp) }),
+        e.why.length ? el('p', { className: 'cat-why', textContent: i18n('不能套用：') + e.why.map(w => CAT_WHY[w.k](w.v)).join(listSep()) }) : null,
+        el('div', { className: 'btns' },
+          e.compatible ? el('button', { type: 'button', className: 'b', textContent: i18n('套用'), ariaLabel: i18nf('套用「{0}」', name), onclick: () => catalogApply(e) }) : null, // 不能套用的不给按钮，上面写原因
+          el('button', { type: 'button', className: 'b', textContent: i18n('下载文件'), ariaLabel: i18nf('下载「{0}」的文件', name), onclick: () => catalogDownload(e) }))));
+  };
+  const paint = () => {
+    segs.forEach((b, i) => b.setAttribute('aria-pressed', String(['all', 'recipe', 'theme'][i] === catalogFilter)));
+    list.replaceChildren(...C.items.filter(e => catalogFilter === 'all' || e.kind === catalogFilter).map(row));
+  };
+  groupOverlay(i18n('模板目录'), el('div', {},
+    el('p', { className: 'ghint', textContent: i18nf('官方主题和主页配方，随扩展一起提供，不用联网。目录更新于 {0}。', C.updated) }),
+    el('div', { className: 'cat-seg', role: 'group', ariaLabel: i18n('只看') }, segs), list),
+    el('div', { className: 'row' }, el('button', { type: 'button', className: 'primary', textContent: i18n('关闭'), onclick: closeGroupDlg })));
+  paint();
+  segs.find((b, i) => ['all', 'recipe', 'theme'][i] === catalogFilter)?.focus();
+}
+function catalogApply(e) {
+  closeGroupDlg();
+  if (e.kind === 'theme') { const t = HBTheme.BUILTIN.find(x => x.id === e.ref.theme); if (t) applyTheme(t); }
+  else { const r = RECIPES.find(x => x.id === e.ref.recipe); if (r) recipeDlg(r); }
+}
+async function catalogDownload(e) {
+  try {
+    const s = await (await fetch(chrome.runtime.getURL(e.file))).text();
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (h !== e.sha256) throw new Error('sha256');
+    download('homebase-' + e.file.split('/').pop(), JSON.parse(s));
+  } catch (_) { toast(i18n('文件读不了或和目录对不上，没有下载')); }
+}
 function themeSection(put) {
   const opts = themeApplyOpts(), mods = HBTheme.moduleColorCount(root);
   const card = (thumb, name, desc, on, onclick, showDesc) => {
@@ -3479,7 +3534,8 @@ function themeSection(put) {
     el('h5', { textContent: i18n('主页配方') }),
     el('div', { className: 'tcards recipes', role: 'group', ariaLabel: i18n('主页配方') }, RECIPES.map(r =>
       card(themeThumb(HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, opts), recipeKids(r)), i18n(r.name), i18n(r.desc), null, () => recipeDlg(r), true))),
-    el('p', { className: 'hint', textContent: i18n('主页配方 = 主题 + 一组模块：会替换「主体」容器里的模块，顶栏不变；可以保留自己的内容。套用前先看会变什么，可以撤销。') }));
+    el('p', { className: 'hint', textContent: i18n('主页配方 = 主题 + 一组模块：会替换「主体」容器里的模块，顶栏不变；可以保留自己的内容。套用前先看会变什么，可以撤销。') }),
+    el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('模板目录…'), onclick: catalogDlg })));
 }
 const PAGE_FIELDS = [
   [i18n('外观'), [
@@ -4646,6 +4702,7 @@ function palCommands() {
     { id: 'sync', t: i18n('同步设置'), k: 'sync account chrome 账号', i: 'spaces', run: openSyncPanel },
     { id: 'snapshots', t: i18n('以前的版本'), k: 'history versions snapshot restore backup 恢复 历史 版本', i: 'clock', run: openSnapshots },
     { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
+    { id: 'catalog', t: i18n('模板目录…'), k: 'catalog gallery templates themes recipes 模板 目录 主题 配方', i: 'grid', run: catalogDlg },
     { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
     // 语言名称用那种语言自己写，不翻译

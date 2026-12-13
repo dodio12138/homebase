@@ -1,0 +1,36 @@
+{
+  "app": "Homebase",
+  "kind": "theme",
+  "tpl": 1,
+  "v": 1,
+  "meta": {
+    "name": "终端",
+    "desc": "黑底绿字、等宽字体，像命令行",
+    "author": "Homebase",
+    "license": "MIT",
+    "appVersion": "2.2.9"
+  },
+  "tokens": {
+    "mode": "dark",
+    "accent": "#37a35f",
+    "font": "mono",
+    "radius": 2,
+    "glass": false,
+    "bgType": "color",
+    "bgColor": "#0b0d0b",
+    "colors": {
+      "--fg": "#c9f2c9",
+      "--muted": "#8fbf8f",
+      "--card": "#121812",
+      "--line": "#2a3d2a",
+      "--tile": "#172117",
+      "--hover": "rgba(55,163,95,.14)"
+    }
+  },
+  "id": "terminal",
+  "name": "终端",
+  "desc": "黑底绿字、等宽字体，像命令行",
+  "requires": {
+    "app": "2.2.9"
+  }
+}

@@ -43,6 +43,9 @@
 - `PRIVACY.md` 有英文和中文两版。
 - 截图是 1280×800 或 640×400，中英文都有，每种语言不超过 5 张；商店图标 `store/icon-128.png` 是 128×128。
 
+**官方模板目录**（HB-038）
+- `extension/catalog/` 和 `node scripts/build-catalog.mjs` 生成的结果完全一致，没有多余的文件，只有 JSON。
+
 **打好的包**（`--zip`）
 - 根目录有 `manifest.json`，版本号和源码一致。
 - 只包含仓库里跟踪的 `extension/` 文件，一个不少。

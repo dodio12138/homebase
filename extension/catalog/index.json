@@ -1,0 +1,438 @@
+{
+  "app": "Homebase",
+  "kind": "catalog",
+  "v": 1,
+  "updated": "2026-12-13",
+  "items": [
+    {
+      "id": "theme-default",
+      "kind": "theme",
+      "name": {
+        "zh": "默认",
+        "en": "Default"
+      },
+      "desc": {
+        "zh": "青色调，Homebase 的默认样子",
+        "en": "Teal tones, the way Homebase looks out of the box"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "default",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "default"
+      },
+      "file": "catalog/theme-default.json",
+      "bytes": 528,
+      "sha256": "c5f9ad487424f0f49934e32f3a32f771fabb27f7e4680515a56a0883c78421a0"
+    },
+    {
+      "id": "theme-classic",
+      "kind": "theme",
+      "name": {
+        "zh": "经典",
+        "en": "Classic"
+      },
+      "desc": {
+        "zh": "白底蓝色，接近 Chrome 自带的新标签页",
+        "en": "White and blue, close to Chrome's own new tab page"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "classic",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "classic"
+      },
+      "file": "catalog/theme-classic.json",
+      "bytes": 755,
+      "sha256": "086e658b785fa30122c196adaa658950f5ac0b7d62f2686faeb135d105796de4"
+    },
+    {
+      "id": "theme-night",
+      "kind": "theme",
+      "name": {
+        "zh": "夜间",
+        "en": "Night"
+      },
+      "desc": {
+        "zh": "深灰底，晚上不刺眼",
+        "en": "Dark gray, easy on the eyes at night"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "night",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "night"
+      },
+      "file": "catalog/theme-night.json",
+      "bytes": 485,
+      "sha256": "f1719a4c1a4a17b4a39ced2582776705a68cff1a509f341a43dba6fa859e6bd5"
+    },
+    {
+      "id": "theme-paper",
+      "kind": "theme",
+      "name": {
+        "zh": "纸张",
+        "en": "Paper"
+      },
+      "desc": {
+        "zh": "暖色纸面、衬线字体",
+        "en": "Warm paper tones with a serif font"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "paper",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "paper"
+      },
+      "file": "catalog/theme-paper.json",
+      "bytes": 506,
+      "sha256": "5cdab6e6f13e02a0be36ec6f7c7552b5f41a50ffc297d354b887ecc4bb76fbe9"
+    },
+    {
+      "id": "theme-glass",
+      "kind": "theme",
+      "name": {
+        "zh": "毛玻璃",
+        "en": "Frosted glass"
+      },
+      "desc": {
+        "zh": "渐变背景上的半透明卡片",
+        "en": "See-through cards on a gradient background"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "glass",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "glass"
+      },
+      "file": "catalog/theme-glass.json",
+      "bytes": 628,
+      "sha256": "f80dca0de6f888a0a6aaa1930bf0d29012cb8434cb3d59f46a9c9d94cca2d9b5"
+    },
+    {
+      "id": "theme-swiss",
+      "kind": "theme",
+      "name": {
+        "zh": "瑞士网格",
+        "en": "Swiss grid"
+      },
+      "desc": {
+        "zh": "黑白排版、细黑边框、直角，只用一种红色强调",
+        "en": "Black and white type, thin black borders, square corners, a single red accent"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "swiss",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "swiss"
+      },
+      "file": "catalog/theme-swiss.json",
+      "bytes": 787,
+      "sha256": "4b0825874773a65019839155e0b45799c9c7f99ae14a80c68b920cba30c3deb2"
+    },
+    {
+      "id": "theme-terminal",
+      "kind": "theme",
+      "name": {
+        "zh": "终端",
+        "en": "Terminal"
+      },
+      "desc": {
+        "zh": "黑底绿字、等宽字体，像命令行",
+        "en": "Green on black in a monospace font, like a command line"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "theme"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 1
+      },
+      "preview": {
+        "theme": "terminal",
+        "modules": [
+          "clock",
+          "search",
+          "shortcuts",
+          "note"
+        ]
+      },
+      "ref": {
+        "theme": "terminal"
+      },
+      "file": "catalog/theme-terminal.json",
+      "bytes": 737,
+      "sha256": "de44669f2fee8301fd5788170c3ab67878f115d09fe05856a19bc46cec3961c2"
+    },
+    {
+      "id": "recipe-research",
+      "kind": "recipe",
+      "name": {
+        "zh": "研究",
+        "en": "Research"
+      },
+      "desc": {
+        "zh": "纸张主题：文献网站、阅读清单、研究笔记、稍后读和截稿倒计时",
+        "en": "Paper theme: research sites, a reading list, research notes, read later and a deadline countdown"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "recipe",
+        "research"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 4
+      },
+      "preview": {
+        "theme": "paper",
+        "modules": [
+          "text",
+          "clock",
+          "search",
+          "shortcuts",
+          "countdown",
+          "todo",
+          "note",
+          "shelf"
+        ]
+      },
+      "ref": {
+        "recipe": "research"
+      },
+      "file": "catalog/recipe-research.json",
+      "bytes": 3534,
+      "sha256": "55d9abf17c3412b411bd021ab6ba66388d6ae4e6a775de0204c974735b6af553"
+    },
+    {
+      "id": "recipe-dev",
+      "kind": "recipe",
+      "name": {
+        "zh": "开发",
+        "en": "Developer"
+      },
+      "desc": {
+        "zh": "终端主题：开发文档、今天的任务、命令草稿和几个时区",
+        "en": "Terminal theme: developer docs, today’s tasks, a command scratchpad and a few time zones"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "recipe",
+        "dev"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 4
+      },
+      "preview": {
+        "theme": "terminal",
+        "modules": [
+          "clock",
+          "worldclock",
+          "search",
+          "shortcuts",
+          "todo",
+          "note"
+        ]
+      },
+      "ref": {
+        "recipe": "dev"
+      },
+      "file": "catalog/recipe-dev.json",
+      "bytes": 3256,
+      "sha256": "12a5ea045c79e04fa59024ef922e2b03ea1e7e000c954de24cd26068a71e41f8"
+    },
+    {
+      "id": "recipe-work",
+      "kind": "recipe",
+      "name": {
+        "zh": "工作",
+        "en": "Work"
+      },
+      "desc": {
+        "zh": "经典主题：今日专注、待办、日历、常用办公网站和会议记录",
+        "en": "Classic theme: today’s focus, to-dos, a calendar, work sites and meeting notes"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "recipe",
+        "work"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 4
+      },
+      "preview": {
+        "theme": "classic",
+        "modules": [
+          "clock",
+          "search",
+          "focus",
+          "shortcuts",
+          "calendar",
+          "todo",
+          "note"
+        ]
+      },
+      "ref": {
+        "recipe": "work"
+      },
+      "file": "catalog/recipe-work.json",
+      "bytes": 3224,
+      "sha256": "8f3422c3e6ba78880da579f5efb6766685fddbd6225622ce38fa9beda7dea778"
+    },
+    {
+      "id": "recipe-minimal",
+      "kind": "recipe",
+      "name": {
+        "zh": "极简",
+        "en": "Minimal"
+      },
+      "desc": {
+        "zh": "瑞士网格主题：只有时间、搜索和一句话",
+        "en": "Swiss grid theme: just the time, search and a quote"
+      },
+      "author": "Homebase",
+      "version": "1.0.0",
+      "license": "MIT",
+      "tags": [
+        "recipe",
+        "minimal"
+      ],
+      "compat": {
+        "minApp": "2.2.9",
+        "tpl": 1,
+        "data": 4
+      },
+      "preview": {
+        "theme": "swiss",
+        "modules": [
+          "clock",
+          "search",
+          "quote"
+        ]
+      },
+      "ref": {
+        "recipe": "minimal"
+      },
+      "file": "catalog/recipe-minimal.json",
+      "bytes": 1220,
+      "sha256": "646bcaaea129f1a67d7c158419bb067987b75d4418be757370ab2a813192cb1a"
+    }
+  ]
+}
