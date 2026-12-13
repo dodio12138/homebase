@@ -164,6 +164,74 @@
     removed.secrets = count.n;
     return { page: p, root: r, removed, kept: { modules, links: !!keepLinks, css: typeof p.css === 'string' ? p.css.trim().length : 0 } };
   }
+  /* ---------- 导入前的改动预览（HB-036） ----------
+   * cur、next：{ page, root, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }；next 里没换的项可以和 cur 是同一个值或 undefined。
+   * 返回：
+   *   modules  { before, after, added: { 类型: 个数 }, removed: { 类型: 个数 } }（当前空间，不算容器 box / tabs / 页面）
+   *   lost     { content, links, place, avatar, feeds }：当前布局里有、导入后不再有的个人内容（按 SHARE_CATS 的类别，每个字段值算一个）
+   *   look     改了的外观字段（mode、accent、tint、font、radius、glass、bgType、colors、css）；title 标签页标题改没改
+   *   spaces   null 或 { before, after, removed: [{ id, name }], added: [{ id, name }] }（只算没归档的）
+   *   images   { bg, avatar }：'same' | 'add' | 'replace' | 'remove'
+   *   myTpl / myThemes：null 或 { before, after }；shelf：null 或 { sessions: [前, 后], later: [前, 后] }
+   *   same     什么都不变 */
+  const LOOK_KEYS = ['mode', 'accent', 'tint', 'font', 'radius', 'glass', 'bgType', 'bgColor', 'bgColor2', 'colors', 'css'];
+  const CONTAINER = new Set(['box', 'tabs']);
+  function typeCounts(root) {
+    const out = {}; const stack = isObj(root) ? [root] : []; let first = true;
+    while (stack.length) {
+      const n = stack.pop(); if (!isObj(n)) continue;
+      if (!first && typeof n.type === 'string' && !CONTAINER.has(n.type)) out[n.type] = (out[n.type] || 0) + 1;
+      first = false;
+      if (Array.isArray(n.kids)) stack.push(...n.kids);
+    }
+    return out;
+  }
+  function personal(root) {
+    const out = {}; for (const c of Object.keys(SHARE_CATS)) out[c] = new Set();
+    const stack = isObj(root) ? [root] : [];
+    while (stack.length) {
+      const n = stack.pop(); if (!isObj(n)) continue;
+      for (const [cat, types] of Object.entries(SHARE_CATS)) for (const k of types[n.type] || []) {
+        const v = n[k];
+        if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
+        out[cat].add(n.type + '.' + k + '=' + JSON.stringify(v));
+      }
+      if (Array.isArray(n.kids)) stack.push(...n.kids);
+    }
+    return out;
+  }
+  const imgChange = (a, b) => b === undefined || (a || '') === (b || '') ? 'same' : !a ? 'add' : !b ? 'remove' : 'replace';
+  const liveSpaces = (sp) => (isObj(sp) && Array.isArray(sp.list) ? sp.list : []).filter(x => isObj(x) && !x.archived).map(x => ({ id: x.id, name: x.name || '' }));
+  function importDiff(cur, next) {
+    const a = typeCounts(cur.root), b = typeCounts(next.root);
+    const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+    const added = {}, removed = {};
+    for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = (b[t] || 0) - (a[t] || 0); if (d > 0) added[t] = d; if (d < 0) removed[t] = -d; }
+    const pa = personal(cur.root), pb = personal(next.root), lost = {};
+    for (const c of Object.keys(pa)) lost[c] = [...pa[c]].filter(x => !pb[c].has(x)).length;
+    const P = cur.page || {}, Q = next.page || {};
+    const look = LOOK_KEYS.filter(k => JSON.stringify(P[k] ?? null) !== JSON.stringify(Q[k] ?? null));
+    let spaces = null;
+    if (next.spaces !== undefined && next.spaces !== cur.spaces) {
+      const sa = liveSpaces(cur.spaces), sb = liveSpaces(next.spaces), ia = new Set(sa.map(x => x.id)), ib = new Set(sb.map(x => x.id));
+      const sr = sa.filter(x => !ib.has(x.id)), sd = sb.filter(x => !ia.has(x.id));
+      if (sr.length || sd.length) spaces = { before: sa.length, after: sb.length, removed: sr, added: sd };
+    }
+    const count = (x) => Array.isArray(x) ? x.length : 0;
+    const listChange = (k) => next[k] === undefined || next[k] === cur[k] || JSON.stringify(next[k]) === JSON.stringify(cur[k]) ? null : { before: count(cur[k]), after: count(next[k]) };
+    let shelf = null;
+    if (next.shelf !== undefined && JSON.stringify(next.shelf) !== JSON.stringify(cur.shelf)) {
+      const n = (s, k) => isObj(s) && Array.isArray(s[k]) ? s[k].length : 0;
+      shelf = { sessions: [n(cur.shelf, 'sessions'), n(next.shelf, 'sessions')], later: [n(cur.shelf, 'later'), n(next.shelf, 'later')] };
+    }
+    const out = { modules: { before: sum(a), after: sum(b), added, removed }, lost, look, title: (P.title ?? '') !== (Q.title ?? ''), spaces,
+      images: { bg: imgChange(cur.bgImage, next.bgImage), avatar: imgChange(cur.avatarImage, next.avatarImage) },
+      myTpl: listChange('myTpl'), myThemes: listChange('myThemes'), shelf };
+    out.same = JSON.stringify(cur.root) === JSON.stringify(next.root) && !look.length && !out.title && !spaces && out.images.bg === 'same' && out.images.avatar === 'same' && !out.myTpl && !out.myThemes && !shelf
+      && JSON.stringify(P) === JSON.stringify(Q);
+    return out;
+  }
+
   /* 旧的接口（HB-005 起）：默认去掉所有个人内容 */
   function shareable(state, opts = {}) {
     const { page: p, root: r } = shareLayout(state, opts);
@@ -195,7 +263,7 @@
     return out.slice(-max);
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, importDiff, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

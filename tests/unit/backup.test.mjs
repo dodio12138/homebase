@@ -246,3 +246,60 @@ test('stripSecrets：只动 http(s) 网址，不认识的参数留着', () => {
   assert.deepEqual(B.stripSecrets('javascript:alert(1)'), ['javascript:alert(1)', 0]);
   assert.deepEqual(B.stripSecrets(5), [5, 0]);
 });
+
+/* ---------- 导入前的改动预览（HB-036） ---------- */
+const cur36 = () => ({
+  page: { mode: 'light', accent: '#111111', title: '我的', css: '' },
+  root: { id: 'root', type: 'box', kids: [{ id: 'n1', type: 'note', text: '买菜' }, { id: 'n2', type: 'note', text: '' }, { id: 'c', type: 'clock' },
+    { id: 'sc', type: 'shortcuts', links: [{ title: 'A', url: 'https://a.example/' }] }, { id: 'b', type: 'box', kids: [{ id: 'w', type: 'weather', city: '杭州' }] }] },
+  bgImage: 'data:image/png;base64,AA', avatarImage: '', myTpl: [{ id: 't' }], myThemes: [],
+  spaces: { v: 1, active: 'default', list: [{ id: 'default', name: '' }, { id: 'w', name: '工作' }, { id: 'old', name: '旧', archived: true }], data: {} },
+  shelf: { v: 1, sessions: [{ id: 's' }], later: [] },
+});
+test('importDiff：什么都不变时 same', () => {
+  const c = cur36();
+  const d = B.importDiff(c, { ...c });
+  assert.equal(d.same, true);
+  assert.deepEqual(d.modules.added, {}); assert.deepEqual(d.modules.removed, {});
+  assert.deepEqual(d.lost, { content: 0, links: 0, place: 0, avatar: 0, feeds: 0 });
+  assert.deepEqual([d.look, d.title, d.spaces, d.myTpl, d.myThemes, d.shelf, d.images], [[], false, null, null, null, null, { bg: 'same', avatar: 'same' }]);
+  assert.equal(B.importDiff(c, { page: c.page, root: c.root }).same, true, '没写的项（undefined）算不变');
+});
+test('importDiff：模块增减、会丢的个人内容、外观、标题、空间、图片、模板、主题、继续工作', () => {
+  const c = cur36();
+  const next = {
+    page: { mode: 'dark', accent: '#111111', title: '别人的', css: '.x{}' },
+    root: { id: 'root', type: 'box', kids: [{ id: 'x', type: 'note', text: '买菜' }, { id: 'y', type: 'rss', feeds: 'https://f.example/' }, { id: 'z', type: 'rss' }] },
+    bgImage: '', avatarImage: 'data:image/png;base64,BB', myTpl: [], myThemes: [{ id: 'u-1' }, { id: 'u-2' }],
+    spaces: { v: 1, active: 'default', list: [{ id: 'default', name: '' }, { id: 'r', name: '研究' }], data: {} },
+    shelf: { v: 1, sessions: [], later: [{ id: 'l' }, { id: 'l2' }] },
+  };
+  const d = B.importDiff(c, next);
+  assert.equal(d.same, false);
+  assert.deepEqual(d.modules, { before: 5, after: 3, added: { rss: 2 }, removed: { note: 1, clock: 1, shortcuts: 1, weather: 1 } });
+  assert.deepEqual(d.lost, { content: 0, links: 1, place: 1, avatar: 0, feeds: 0 }, '同样的便签内容不算丢');
+  assert.deepEqual(d.look.sort(), ['css', 'mode']);
+  assert.equal(d.title, true);
+  assert.deepEqual(d.spaces, { before: 2, after: 2, removed: [{ id: 'w', name: '工作' }], added: [{ id: 'r', name: '研究' }] }, '归档的空间不算');
+  assert.deepEqual(d.images, { bg: 'remove', avatar: 'add' });
+  assert.deepEqual(d.myTpl, { before: 1, after: 0 }); assert.deepEqual(d.myThemes, { before: 0, after: 2 });
+  assert.deepEqual(d.shelf, { sessions: [1, 0], later: [0, 2] });
+});
+test('importDiff：便签内容被换掉算丢；图片换成别的是 replace；空间一样时 null', () => {
+  const c = cur36();
+  const root = JSON.parse(JSON.stringify(c.root)); root.kids[0].text = '别的';
+  const d = B.importDiff(c, { ...c, root, bgImage: 'data:image/png;base64,CC', spaces: JSON.parse(JSON.stringify(c.spaces)) });
+  assert.equal(d.lost.content, 1);
+  assert.equal(d.images.bg, 'replace');
+  assert.equal(d.spaces, null);
+  assert.equal(d.same, false);
+});
+test('importDiff：只改了模块设置、或模板内容一样但不是同一个数组', () => {
+  const c = cur36();
+  const root = JSON.parse(JSON.stringify(c.root)); root.kids[2].format = '24h';
+  const d = B.importDiff(c, { ...c, root });
+  assert.equal(d.same, false, '模块设置改了也不算一样');
+  assert.deepEqual(d.modules.added, {}); assert.deepEqual(d.modules.removed, {});
+  const e = B.importDiff(c, { ...c, myTpl: JSON.parse(JSON.stringify(c.myTpl)), myThemes: [], shelf: JSON.parse(JSON.stringify(c.shelf)) });
+  assert.deepEqual([e.myTpl, e.myThemes, e.shelf, e.same], [null, null, null, true], '内容一样就不算改');
+});

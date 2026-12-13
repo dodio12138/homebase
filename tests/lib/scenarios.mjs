@@ -34,6 +34,13 @@ const H = `
       const fp = document.querySelector('#filePick'), dt = new DataTransfer();
       dt.items.add(new File([text], 'backup.json', { type: 'application/json' }));
       fp.files = dt.files; fp.onchange();
+      // 导入前先显示会改变什么（HB-036）：和用户一样按「导入」
+      for (let i = 0; i < 20; i++) {
+        const go = [...document.querySelectorAll('.overlay:not([inert]) .gcard .row button')].find(x => x.textContent === '导入');
+        if (go) { go.click(); break; }
+        if (document.querySelector('.toast')?.textContent.includes('导入失败')) break;
+        await new Promise(r => setTimeout(r, 50));
+      }
       await new Promise(r => setTimeout(r, 600));
     },
     /* 本地存储里会被导入改动的部分 */
@@ -2980,6 +2987,83 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'import-preview',
+    desc: '导入前预览和撤销（HB-036）：「导入配置」先显示导入后会变什么（模块增减、会被换掉的便签和城市、外观、新加的空间、背景图），焦点在「导入」、没有无名控件；取消、坏文件、写入失败都不改存储和页面；和现在一样的文件说不会变；导入后「更多」里有「撤销上次导入」，刷新后还在；撤销换回导入前（含预览打开后才做的改动），再点是恢复导入',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      let { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await a.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`;
+      const feed = (obj) => a.eval(`(() => { document.querySelectorAll('.toast').forEach(t => t.remove()); importCfg(); const fp = document.querySelector('#filePick'), dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(typeof obj === 'string' ? obj : JSON.stringify(obj))}], 'x.json')); fp.files = dt.files; fp.onchange(); return 1; })()`);
+      const dlg = () => J(`const c = ${card}; if (!c) return null; return { title: c.querySelector('h3').textContent, changes: [...c.querySelectorAll('.imp-changes li')].map(x => (x.classList.contains('warn') ? '!' : '') + x.textContent), focus: document.activeElement?.textContent, unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const press = (label) => a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === ${JSON.stringify(label)}).click()`);
+      const stored = () => a.eval(`JSON.stringify((({ layout, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }) => ({ layout: layout && { page: layout.page, root: layout.root }, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }))(__hbMock.local))`);
+      const noteText = () => a.eval(`(() => { const t = []; walk(root, n => { if (n.type === 'note') t.push(n.text || ''); }); return t.join('|'); })()`);
+      const undoBtn = () => J(`setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 200)); return [...document.querySelectorAll('#sideBody button')].map(x => x.textContent).find(t => /上次导入|撤销的导入/.test(t)) || null`);
+      try {
+        await a.front();
+        await J(`let n0; walk(root, n => { if (n.type === 'note' && !n0) n0 = n; }); if (!n0) { n0 = mk('note'); (findRole('main') || root).kids.push(n0); } n0.text = '买菜';
+          (findRole('main') || root).kids.push(mk('weather', { city: '杭州' })); page.mode = 'light'; bgImage = ''; save(); flushSave(); render(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const mine = await J(`let blob = null; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); }; try { exportCfg(); } finally { URL.createObjectURL = oc; } return JSON.parse(await blob.text())`);
+        // 别人的备份：没有便签内容和天气，深色，多一个空间，有背景图
+        const other = JSON.parse(JSON.stringify(mine));
+        const strip = (n) => { if (n.type === 'note') n.text = '别人的'; if (Array.isArray(n.kids)) n.kids = n.kids.filter(k => k.type !== 'weather').map(k => (strip(k), k)); };
+        strip(other.root); other.page.mode = 'dark'; other.bgImage = 'data:image/png;base64,iVBORw0KGgo=';
+        if (other.spaces) other.spaces.list.push({ id: 'sp-r', name: '研究', at: 1 });
+        const s0 = await stored(), t0 = await noteText();
+        // A. 预览
+        await feed(other); await until(card);
+        let d = await dlg();
+        want(d?.title === '导入配置' && d.focus === '导入', '预览对话框的标题和焦点：' + JSON.stringify(d && [d.title, d.focus]));
+        const ch = (d?.changes || []).join(' / ');
+        for (const re of [/模块：\d+ 个 → \d+ 个.*去掉 天气/, /!现在的这些内容会被换掉：.*自己写的内容 \d+ 处.*天气的城市/, /外观会变：明暗模式/, /会加上这些工作空间：研究/, /背景图片会加上/]) want(re.test(ch), '预览应该写出：' + re + ' 在 ' + ch);
+        want(d && !d.unnamed.length && !d.low.length, '预览没有无名控件、对比度够：' + JSON.stringify(d && [d.unnamed, d.low]));
+        // B. 取消不改
+        await press('取消'); await sleep2(400);
+        want(await stored() === s0 && await noteText() === t0, '取消后存储和页面都不该变');
+        // C. 坏文件：不弹预览，不改
+        await feed({ app: 'Homebase', v: 4, root: 5 }); await sleep2(500);
+        want(!(await a.eval(`!!${card}`)) && /导入失败/.test(await a.eval(toasts)) && await stored() === s0, '坏文件直接说失败、不改：' + await a.eval(toasts));
+        await feed('{not json'); await sleep2(500);
+        want(!(await a.eval(`!!${card}`)) && await stored() === s0, '不是 JSON 也不改');
+        // D. 和现在一样
+        await feed(mine); await until(card); d = await dlg();
+        want(d?.changes.length === 1 && /不会改变什么/.test(d.changes[0]), '一样的文件要说不会变：' + JSON.stringify(d?.changes));
+        await press('取消'); await sleep2(300);
+        // E. 写入失败：存储和页面都不变，没有撤销按钮
+        want(await undoBtn() === null, '还没导入过时不该有撤销按钮');
+        await feed(other); await until(card);
+        await a.eval(`(() => { const os = chrome.storage.local.set; chrome.storage.local.set = function () { chrome.storage.local.set = os; return Promise.reject(new Error('QUOTA_BYTES quota exceeded')); }; return 1; })()`);
+        await press('导入'); await sleep2(600);
+        want(/导入失败/.test(await a.eval(toasts)) && await stored() === s0 && await noteText() === t0 && await a.eval(`page.mode`) === 'light', '写入失败时什么都不该变：' + await a.eval(toasts));
+        want(await undoBtn() === null, '写入失败后不该有撤销按钮');
+        // F. 预览开着时又改了：撤销要换回改过的
+        await feed(other); await until(card);
+        await a.eval(`(() => { walk(root, n => { if (n.text === '买菜') n.text = '买菜和水果'; }); save(); flushSave(); return 1; })()`);
+        await press('导入');
+        want(await until(`/已导入/.test(${toasts})`) && await a.eval(`page.mode`) === 'dark' && !(await noteText()).includes('买菜'), '确认后应该导入');
+        let u = await undoBtn();
+        want(/^撤销上次导入 · /.test(u || ''), '导入后「更多」里要有撤销：' + u);
+        // G. 刷新后还在
+        await a.eval(`location.reload()`).catch(() => {}); await sleep2(2500);
+        u = await undoBtn();
+        want(/^撤销上次导入/.test(u || ''), '刷新后撤销按钮还在：' + u);
+        await J(`[...document.querySelectorAll('#sideBody button')].find(x => /撤销上次导入/.test(x.textContent)).click(); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(await noteText() === t0.replace('买菜', '买菜和水果') && await a.eval(`page.mode`) === 'light' && /已撤销导入/.test(await a.eval(toasts)), '撤销要换回导入前（包括预览开着时的改动）：' + await noteText());
+        want(await a.eval(`!spaces.list.some(x => x.name === '研究') && !bgImage`), '撤销后空间和背景图也换回');
+        u = await undoBtn();
+        want(/^恢复刚才撤销的导入/.test(u || ''), '撤销后按钮变成恢复：' + u);
+        await J(`[...document.querySelectorAll('#sideBody button')].find(x => /恢复刚才撤销的导入/.test(x.textContent)).click(); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(await a.eval(`page.mode`) === 'dark' && /已恢复刚才撤销的导入/.test(await a.eval(toasts)) && /^撤销上次导入/.test(await undoBtn() || ''), '再点是恢复导入');
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'share-export',
     desc: '分享布局（HB-035）：「更多」里的「分享布局…」先预览（对话框有名字、焦点在名称框、没有无名控件），列出会去掉和会留下的；默认不含便签、待办、文字、网站、城市、头像、订阅地址、标签页标题、背景图，网址里的 token 不会出现；勾「保留网站」后带上网站但去掉密钥参数；可以不带 CSS；文件是布局模板；完整备份照样什么都带；别人导入分享的布局后自己的内容不在，撤销导入能换回；命令面板里有',
     async run(b, origin) {
@@ -3069,7 +3153,7 @@ export const SCENARIOS = [
       // 和用户在文件选择框里选了文件一样
       const feed = (fn, obj) => a.eval(`(() => { ${fn}(); const fp = document.querySelector('#filePick'), dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(obj))}], 'x.json', { type: 'application/json' })); fp.files = dt.files; fp.onchange(); return 1; })()`);
       const count = (type) => a.eval(`(() => { let c = 0; walk(root, n => { if (n.type === ${JSON.stringify(type)}) c++; }); return c; })()`);
-      const dlg = () => J(`const c = document.querySelector('.overlay:not([inert]) .gcard'); if (!c) return null; return { title: c.querySelector('h3').textContent, who: c.querySelector('.ghint')?.textContent || '', items: [...c.querySelectorAll('.tpl-notes li')].map(x => x.textContent), focus: document.activeElement?.textContent, role: c.closest('[role=dialog]') ? 1 : c.getAttribute('role'), unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const dlg = () => J(`const c = document.querySelector('.overlay:not([inert]) .gcard'); if (!c) return null; return { title: c.querySelector('h3').textContent, who: c.querySelector('.ghint')?.textContent || '', items: [...c.querySelectorAll('.tpl-notes:not(.imp-changes) li')].map(x => x.textContent), changes: [...c.querySelectorAll('.imp-changes li')].map(x => x.textContent), focus: document.activeElement?.textContent, role: c.closest('[role=dialog]') ? 1 : c.getAttribute('role'), unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
       const press = (label) => a.eval(`[...document.querySelector('.overlay:not([inert]) .gcard').querySelectorAll('.row button')].find(x => x.textContent === ${JSON.stringify(label)}).click()`);
       try {
         await a.front();
@@ -3135,8 +3219,12 @@ export const SCENARIOS = [
         await clearT();
         const own = await grab(`exportCfg()`);
         own.root.kids.push({ type: 'rss', feeds: 'https://own.example/rss' }, { type: 'search', history: true });
-        await feed('importCfg', own); await sleep2(600);
-        want(!(await dlg()) && await until(`/已导入/.test(${toasts})`), '导入自己的备份不该因为权限或网站先问');
+        await feed('importCfg', own); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);
+        d = await dlg();
+        // 导入前都会先显示改动（HB-036），但自己的备份不因为权限或网站多说
+        want(d && d.items.length === 0 && d.changes.some(x => /新增.*新闻/.test(x)), '导入自己的备份只显示改动，不因为权限或网站多说：' + JSON.stringify(d));
+        await press('导入');
+        want(await until(`/已导入/.test(${toasts})`), '导入自己的备份应该成功');
         await a.eval(`undoImport()`); await sleep2(500); await clearT();
         own.root.kids.push({ type: 'pet' });
         await feed('importCfg', own); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);

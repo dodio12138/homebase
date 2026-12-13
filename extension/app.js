@@ -1663,6 +1663,7 @@ function openGroupEdit(b, g = null) {
    「保存这个窗口」要可选的 tabs 权限（读其他标签页的网址和标题），点的时候才请求；只存网址和标题，不读网页内容，不关闭任何标签页。
    打开会话先列出网页、可以勾掉（和入口组同一个对话框），一次最多 SHELF_OPEN 个。 */
 let shelf = HBShelf.empty(), tabsPerm = false, shelfFocus = null;
+let importUndo = null; // { at, redo }：「更多」里显示撤销 / 恢复上次导入（HB-036）
 const SHELF_OPEN = 20;
 chrome.permissions?.contains({ permissions: ['tabs'] }).then(v => { tabsPerm = !!v; }).catch(() => {});
 async function putShelf(fn) {
@@ -3856,6 +3857,8 @@ function renderSideBody() {
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg }),
         el('button', { className: 'b', textContent: i18n('分享布局…'), onclick: shareDlg })),
+      importUndo ? el('div', { className: 'btns' }, el('button', { className: 'b', onclick: undoImport,
+        textContent: (importUndo.redo ? i18n('恢复刚才撤销的导入') : i18n('撤销上次导入')) + ' · ' + new Date(importUndo.at).toLocaleString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })) : null,
       el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像、我的模板和我的主题，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
       ...(shown === HBSpaces.DEFAULT_ID ? [
@@ -4386,14 +4389,18 @@ function importCfg() {
   pickFile('application/json,.json', async (file) => {
     let d;
     try { d = JSON.parse(await file.text()); } catch (_) { return importFailed(i18n('文件不是有效的 JSON')); }
-    const run = async () => { try { await importData(d); } catch (err) { importFailed(err.message || String(err)); } };
-    // 布局模板和备份（HB-034）：有这个版本不认识的模块、要求更新的版本、要权限、CSS 从网上加载时，先列出来
+    // 先校验、算出导入后的样子（HB-036）；不行就直接说原因，什么都不改
+    let prep;
+    try { prep = prepareImport(d); } catch (err) { return importFailed(err.message || String(err)); }
+    const run = async () => { try { await commitImport(prep); } catch (err) { importFailed(err.message || String(err)); } };
+    // 布局模板和备份（HB-034）：不认识的模块、要求更新的版本、要权限、CSS 从网上加载的网站，和改动一起列出来
     const k = HBTpl.kindOf(d).kind;
+    let r = null;
     if (k === 'layout' || (k === 'backup' && d.root && typeof d.root === 'object')) {
-      const r = HBTpl.inspect(k === 'layout' ? d : { kind: 'layout', page: d.page, root: d.root }, tplCtx());
-      if (r.ok) { const items = tplNotes(r, { own: k === 'backup' }); if (items) return tplConfirm(r, i18n('导入配置'), items, run); }
+      r = HBTpl.inspect(k === 'layout' ? d : { kind: 'layout', page: d.page, root: d.root }, tplCtx());
+      if (r.ok) r.own = k === 'backup';
     }
-    run();
+    importPreview(prep, r, run);
   });
 }
 function importFailed(msg) {
@@ -4402,7 +4409,10 @@ function importFailed(msg) {
 }
 /* 导入：先完整校验，再用一次存储写入换掉所有数据（要么全部成功，要么什么都不变），成功后才换掉页面上的。
    导入前的布局、图片、模板存在 importBackup 里，可以一键撤销整个导入 */
-async function importData(d) {
+/* 导入分两步（HB-036）：prepareImport 只校验、算出导入后的样子（不改任何东西，失败就抛出原因）；commitImport 一次写入。
+   importData 两步连着做（测试和旧的调用用）；「导入配置」在两步之间先显示会改变什么 */
+async function importData(d) { return commitImport(prepareImport(d)); }
+function prepareImport(d) {
   const P = HBBackup.parseBackup(d);
   if (!P.ok) throw new Error({
     'is-module': i18n('这是单个模块的文件，请在「添加模块」里用「从文件导入模块」'),
@@ -4418,17 +4428,70 @@ async function importData(d) {
   const shc = P.shelf !== undefined ? HBShelf.clean(P.shelf) : null; // 继续工作（HB-033）：备份里有才换，旧备份不动
   const spFix = P.spaces ? (sc ? sc.fixes.filter(f => f === 'bad-entry' || f === 'bad-data').length : 1) : 0;
   const fixed = lastFixes.filter(f => f.lv === 'lossy').length + P.warnings.length + (themes ? P.myThemes.length - themes.length : 0) + spFix + (shc && shc.fixes.length ? 1 : 0);
-  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces), shelf: clone(shelf) };
   const next = { page: v.page, root: v.root, bgImage: P.bgImage ?? bgImage, avatarImage: P.avatarImage ?? avatarImage, myTpl: P.myTpl ?? myTpl, myThemes: themes ?? myThemes, spaces: sc ? sc.spaces : spaces, shelf: shc ? shc.shelf : undefined };
+  return { next, fixed };
+}
+async function commitImport({ next, fixed }) {
+  // 写入前重新取一次当前的样子：预览对话框开着的时候，页面上可能又改了
+  const before = { layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces), shelf: clone(shelf) };
   takeSnapshot('import');
-  await applyAll(next, { importBackup: { at: Date.now(), ...before } });
+  const at = Date.now();
+  await applyAll(next, { importBackup: { at, ...before }, importUndoMeta: { at, redo: false } });
+  importUndo = { at, redo: false }; renderSide();
   toast(fixed ? i18nf('已导入；有 {0} 处数据读不懂，已改成默认值或跳过', fixed) : i18n('已导入'), { t: i18n('撤销导入'), run: undoImport }, 10000);
 }
+/* 导入前显示会改变什么（HB-036），加上模板检查要说的（HB-034），按「导入」才写入 */
+const LOOK_NAME = { mode: () => i18n('明暗模式'), accent: () => i18n('强调色'), tint: () => i18n('主题色'), font: () => i18n('字体'), radius: () => i18n('圆角'), glass: () => i18n('毛玻璃'),
+  bgType: () => i18n('背景'), bgColor: () => i18n('背景'), bgColor2: () => i18n('背景'), colors: () => i18n('自定义颜色'), css: () => i18n('自定义 CSS') };
+function importChanges(D) {
+  const tn = (o) => Object.entries(o).map(([t, c]) => (TYPES[t]?.name || t) + (c > 1 ? ' ×' + c : '')).join(listSep());
+  const items = [];
+  const img = { add: i18n('会加上'), replace: i18n('会换成文件里的'), remove: i18n('会被去掉') }, en = window.HB_LANG === 'en', sp = en ? ' ' : '', semi = en ? '; ' : '；';
+  if (D.same) return [{ t: i18n('文件和现在的一样，导入不会改变什么。') }];
+  const M = D.modules;
+  items.push({ t: i18nf('这个空间的模块：{0} 个 → {1} 个', M.before, M.after) + (Object.keys(M.added).length ? semi + i18nf('新增 {0}', tn(M.added)) : '') + (Object.keys(M.removed).length ? semi + i18nf('去掉 {0}', tn(M.removed)) : '') });
+  const L = D.lost, lost = [L.content && i18nf('自己写的内容 {0} 处', L.content), L.links && i18nf('网站和书签 {0} 处', L.links), L.place && i18n('天气的城市'), L.avatar && i18n('头像'), L.feeds && i18nf('订阅地址 {0} 处', L.feeds)].filter(Boolean);
+  if (lost.length) items.push({ t: i18nf('现在的这些内容会被换掉：{0}', lost.join(listSep())), warn: true });
+  const look = [...new Set(D.look.map(k => LOOK_NAME[k]?.() || k))];
+  if (look.length) items.push({ t: i18nf('外观会变：{0}', look.join(listSep())) });
+  if (D.title) items.push({ t: i18n('标签页标题会变') });
+  if (D.spaces) {
+    const nm = (x) => spaceName(x);
+    if (D.spaces.removed.length) items.push({ t: i18nf('这些工作空间会被换掉：{0}', D.spaces.removed.map(nm).join(listSep())), warn: true });
+    if (D.spaces.added.length) items.push({ t: i18nf('会加上这些工作空间：{0}', D.spaces.added.map(nm).join(listSep())) });
+  }
+  if (D.images.bg !== 'same') items.push({ t: i18n('背景图片') + sp + img[D.images.bg], warn: D.images.bg === 'remove' });
+  if (D.images.avatar !== 'same') items.push({ t: i18n('头像图片') + sp + img[D.images.avatar], warn: D.images.avatar === 'remove' });
+  if (D.myTpl) items.push({ t: i18nf('我的模板：{0} 个 → {1} 个', D.myTpl.before, D.myTpl.after), warn: D.myTpl.after < D.myTpl.before });
+  if (D.myThemes) items.push({ t: i18nf('我的主题：{0} 个 → {1} 个', D.myThemes.before, D.myThemes.after), warn: D.myThemes.after < D.myThemes.before });
+  if (D.shelf) items.push({ t: i18nf('继续工作：会话 {0} → {1} 个，稍后读 {2} → {3} 条', D.shelf.sessions[0], D.shelf.sessions[1], D.shelf.later[0], D.shelf.later[1]) });
+  return items;
+}
+function importPreview(prep, r, run) {
+  const D = HBBackup.importDiff({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }, prep.next);
+  const notes = r && r.ok ? tplNotes(r, { own: r.own }) : null;
+  const who = r?.meta ? [r.meta.name ? i18nf('「{0}」', r.meta.name) : '', r.meta.author ? i18nf('作者 {0}', r.meta.author) : ''].filter(Boolean).join(' · ') : '';
+  const ok = el('button', { type: 'button', className: 'primary', textContent: i18n('导入'), onclick: () => { closeGroupDlg(); run(); } });
+  const body = el('div', {}, who ? el('p', { className: 'ghint', textContent: who }) : null,
+    el('h4', { className: 'imp-h', textContent: i18n('导入后') }),
+    el('ul', { className: 'tpl-notes imp-changes' }, importChanges(D).map(x => el('li', { className: x.warn ? 'warn' : '', textContent: x.t }))),
+    notes ? el('h4', { className: 'imp-h', textContent: i18n('还要注意') }) : null,
+    notes ? el('ul', { className: 'tpl-notes' }, notes.map(t => el('li', { textContent: t }))) : null,
+    el('p', { className: 'ghint', textContent: i18n('导入前的样子会保留：导入后可以在「更多 › 备份与迁移」里撤销，也能在「以前的版本」里找回。') }));
+  groupOverlay(i18n('导入配置'), body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), ok));
+  ok.focus();
+}
+/* 撤销上次导入：换回导入前的样子，同时把现在的样子存起来，再点一次就是「恢复刚才撤销的导入」（HB-036） */
 async function undoImport() {
-  const { importBackup: B } = await chrome.storage.local.get('importBackup');
+  const { importBackup: B, importUndoMeta: meta } = await chrome.storage.local.get(['importBackup', 'importUndoMeta']);
   if (!B?.layout?.root) return toast(i18n('没有可以撤销的导入'));
+  const redo = !!meta?.redo;
+  const now = { at: Date.now(), layout: copyOf(), bgImage, avatarImage, myTpl: clone(myTpl), myThemes: clone(myThemes), spaces: clone(spaces), shelf: clone(shelf) };
   try { await applyAll({ page: B.layout.page, root: B.layout.root, bgImage: B.bgImage || '', avatarImage: B.avatarImage || '', myTpl: Array.isArray(B.myTpl) ? B.myTpl : [],
-    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes, spaces: HBSpaces.clean(B.spaces)?.spaces || spaces, shelf: B.shelf !== undefined ? HBShelf.clean(B.shelf).shelf : undefined }); toast(i18n('已撤销导入')); }
+    myThemes: Array.isArray(B.myThemes) ? HBTheme.cleanLibrary(B.myThemes, themeCtx()) : myThemes, spaces: HBSpaces.clean(B.spaces)?.spaces || spaces, shelf: B.shelf !== undefined ? HBShelf.clean(B.shelf).shelf : undefined },
+    { importBackup: now, importUndoMeta: { at: now.at, redo: !redo } });
+    importUndo = { at: now.at, redo: !redo }; renderSide();
+    toast(redo ? i18n('已恢复刚才撤销的导入') : i18n('已撤销导入'), { t: redo ? i18n('撤销导入') : i18n('恢复导入'), run: undoImport }, 8000); }
   catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
 }
 /* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
@@ -4976,9 +5039,10 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   shelf = HBShelf.clean(shRaw).shelf; // 继续工作（HB-033）
+  importUndo = ium && Number.isFinite(ium.at) ? { at: ium.at, redo: ium.redo === true } : null; // 撤销上次导入（HB-036）
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
     const d = await fetch('import.local.json').then(r => r.ok ? r.json() : null).catch(() => null);
