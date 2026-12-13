@@ -989,3 +989,9 @@ html[data-mode=dark] .overlay .row .gdel{color:#ff9e97}
 
 /* 导入模板前的确认（HB-034） */
 .gcard .tpl-notes{margin:4px 0 0;padding-left:20px;display:grid;gap:6px;font-size:13px;line-height:1.5}
+
+/* 分享布局的预览（HB-035） */
+.overlay .gcard .gopt{display:flex;align-items:flex-start;gap:8px;margin:8px 0;font-size:13px;line-height:1.45;color:var(--ui-fg);cursor:pointer}
+.overlay .gcard .gopt input{margin-top:2px;flex:none}
+.gcard .share-pv h4{margin:12px 0 4px;font-size:12.5px;font-weight:600;opacity:.8}
+.gcard .share-pv ul{margin:0;padding-left:20px;display:grid;gap:3px;font-size:13px;line-height:1.45}

@@ -3854,7 +3854,8 @@ function renderSideBody() {
       el('h5', { textContent: i18n('备份与迁移') }),
       el('div', { className: 'btns' },
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
-        el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg })),
+        el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg }),
+        el('button', { className: 'b', textContent: i18n('分享布局…'), onclick: shareDlg })),
       el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像、我的模板和我的主题，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
       el('h5', { textContent: i18n('同步') }),
       ...(shown === HBSpaces.DEFAULT_ID ? [
@@ -4331,6 +4332,53 @@ function pickImage() {
 }
 /* 完整备份（HB-005）：包含哪些、不包含哪些见 core/backup.js */
 const appVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return ''; } };
+/* 分享布局（HB-035）：只导出当前空间的布局和样式，默认去掉所有个人内容（见 core/backup.js 的 shareLayout）。
+   先预览：列出会去掉什么、会留下什么；可以选择保留网站（去掉网址里的密钥参数）、不带自定义 CSS。文件是布局模板（core/template.js） */
+function shareDlg() {
+  const defaults = Object.fromEntries(Object.entries(TYPES).map(([k, T]) => [k, T.def || {}]));
+  const pageDefaults = { ...DEFAULT_PAGE };
+  const sp = spaces.list.find(x => x.id === shown);
+  const name = el('input', { value: sp && shown !== HBSpaces.DEFAULT_ID ? spaceName(sp) : i18n('我的布局'), maxLength: HBTpl.META_MAX.name, ariaLabel: i18n('布局的名字') });
+  const author = el('input', { value: '', maxLength: HBTpl.META_MAX.author, placeholder: i18n('可以不填'), ariaLabel: i18n('作者') });
+  const links = el('input', { type: 'checkbox', onchange: () => paint() });
+  const css = el('input', { type: 'checkbox', checked: true, onchange: () => paint() });
+  const hasCss = typeof page.css === 'string' && !!page.css.trim();
+  const out = el('div', { className: 'share-pv', role: 'status' });
+  const go = el('button', { type: 'button', className: 'primary', textContent: i18n('下载'), onclick: () => run() });
+  const opts = () => ({ defaults, pageDefaults, keepLinks: links.checked, keepCss: !hasCss || css.checked });
+  function paint() {
+    const r = HBBackup.shareLayout({ page, root }, opts()), R = r.removed;
+    const gone = [
+      R.content && i18nf('便签、待办、文字、日程等自己写的内容（{0} 个模块）', R.content),
+      R.links && i18nf('自己的网站、书签和自定义搜索（{0} 个模块）', R.links),
+      R.place && i18n('天气的城市'), R.avatar && i18n('头像和名字首字母'), R.feeds && i18nf('新闻的订阅地址（{0} 个模块）', R.feeds),
+      R.title && i18n('标签页标题'), R.bgImage && i18n('背景图片（换成主题背景）'), R.css && i18n('自定义 CSS'),
+      R.secrets && i18nf('网址里像密钥的参数（{0} 个）', R.secrets),
+    ].filter(Boolean);
+    const types = HBTpl.modulesIn(r.root).types.filter(t => t !== 'box' && t !== 'tabs' && TYPES[t]).map(t => TYPES[t].name);
+    const keep = [i18nf('布局和 {0} 个模块的设置：{1}', r.kept.modules, types.join(listSep()) || '—'), i18n('配色、字体、圆角等外观'),
+      r.kept.links && i18n('网站和书签链接'), r.kept.css && i18nf('自定义 CSS（{0} 个字）', r.kept.css)].filter(Boolean);
+    out.replaceChildren(
+      el('h4', { textContent: i18n('会去掉') }), el('ul', {}, (gone.length ? gone : [i18n('没有要去掉的个人内容')]).map(t => el('li', { textContent: t }))),
+      el('h4', { textContent: i18n('会留下') }), el('ul', {}, keep.map(t => el('li', { textContent: t }))));
+    return r;
+  }
+  function run() {
+    const r = HBBackup.shareLayout({ page, root }, opts());
+    const file = HBTpl.build('layout', { page: r.page, root: r.root }, { name: name.value, author: author.value, appVersion: appVersion() });
+    const slug = String(name.value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+    download(`homebase-layout-${slug || 'shared'}.json`, file);
+    closeGroupDlg();
+    toast(i18n('已导出分享用的布局；别人可以在「更多 › 导入配置」里套用'));
+  }
+  const body = el('div', {},
+    el('p', { className: 'ghint', textContent: i18n('导出这个空间的布局和外观，不含个人内容，可以发给别人。要在自己的电脑之间搬家，请用「导出配置」（完整备份）。') }),
+    el('label', { className: 'glabel' }, i18n('名称'), name), el('label', { className: 'glabel' }, i18n('作者'), author),
+    el('label', { className: 'gopt' }, links, i18n('保留网站和书签链接（网址里的 token、key 这类参数会去掉）')),
+    hasCss ? el('label', { className: 'gopt' }, css, i18n('带上自定义 CSS')) : null, out);
+  groupOverlay(i18n('分享这个布局'), body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
+  paint(); name.focus(); name.select();
+}
 function exportCfg() {
   download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces), shelf }, { appVersion: appVersion() }));
 }
@@ -4495,6 +4543,7 @@ function palCommands() {
     { id: 'sync', t: i18n('同步设置'), k: 'sync account chrome 账号', i: 'spaces', run: openSyncPanel },
     { id: 'snapshots', t: i18n('以前的版本'), k: 'history versions snapshot restore backup 恢复 历史 版本', i: 'clock', run: openSnapshots },
     { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
+    { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
     // 语言名称用那种语言自己写，不翻译
     { id: 'lang', t: en ? '界面语言：中文' : 'Interface language: English', k: 'language lang english chinese 语言 英文 中文', i: 'globe', run: () => { page.lang = en ? 'zh' : 'en'; save(); switchLang(page.lang); } },

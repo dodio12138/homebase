@@ -40,27 +40,33 @@
 
 扩展文件夹里的 `import.local.json`（第一次打开时自动导入）走同样的图片和模板校验。
 
-## 分享时去掉的内容
+## 完整备份和分享布局（HB-035）
 
-以后分享布局、模板时（v2.6 的模板 / Recipe 分享），用 `HBBackup.shareable()` 生成，只留结构、样式和不含隐私的设置：
+两种导出，都在「编辑 › 更多 › 备份与迁移」里（命令面板也有）：
 
-| 模块 | 去掉的字段 |
+| | 导出配置（完整备份） | 分享布局… |
+|---|---|---|
+| 给谁 | 自己：换电脑、留底 | 别人：发出去让人套用 |
+| 内容 | 上面表里的全部，含个人内容、图片、我的模板、我的主题、所有空间、继续工作 | 当前空间的布局和外观，**默认去掉所有个人内容** |
+| 文件 | `homebase-backup-日期.json`（`kind: "backup"`） | `homebase-layout-名字.json`，布局模板（`kind: "layout"`，见 [TEMPLATES.md](TEMPLATES.md)） |
+| 导出前 | 直接下载 | 先预览：列出会去掉的（按类别、带模块个数）和会留下的，可以起名字、写作者 |
+
+分享布局用 `HBBackup.shareLayout()` 生成，按类别去掉字段，换成模块的默认值（没有默认值就删掉），并数出每类去掉了几个模块的内容（和默认值一样的不算）：
+
+| 类别 | 模块和字段 |
 |---|---|
-| 便签 `note` | `text` |
-| 待办 `todo` | `items` |
-| 今日焦点 `focus` | `focus` |
-| 日程 `calendar` | `events` |
-| 倒数 `countdown` | `title`、`date` |
-| 天气 `weather` | `city` |
-| 头像 `avatar` | `avatarUrl`、`letter`、`href` |
-| 网站 `shortcuts` | `links`、`folder`、`groups`（入口组） |
-| 书签卡片 `bmcards` | `folders` |
-| 书签文件夹 `folders` | `exclude` |
-| 搜索 `search` | `custom`（自定义搜索引擎地址） |
-| 语录 `quote` | `custom` |
-| 新闻 `rss` | `feeds` |
-| 页面 | `title`（标签页标题，可能是名字） |
+| 自己写的内容 | 便签 `note.text`、待办 `todo.items`、今日焦点 `focus.focus`、日程 `calendar.events`、倒数 `countdown.title / date`、文字 `text.text`、语录 `quote.custom` |
+| 网站和书签 | 网站 `shortcuts.links / folder / groups`、书签卡片 `bmcards.folders`、书签文件夹 `folders.exclude`、链接 `link.url / text`、头像链接 `avatar.href`、自定义搜索 `search.custom` |
+| 城市 | 天气 `weather.city` |
+| 头像 | `avatar.avatarUrl / letter` |
+| 订阅地址 | 新闻 `rss.feeds`（可能带私人 token） |
+| 页面 | 标签页标题 `title`；用着图片背景时换成主题背景（图片不在文件里） |
 
-去掉的字段换成模块的默认值（调用方传入），没有默认值就删掉。分享的内容也不包含背景图、头像和模板。
+预览里的两个选项：
+
+- **保留网站和书签链接**（默认不勾）：留下「网站和书签」这一类，但网址里像密钥的参数（`token`、`key`、`api_key`、`auth`、`sig`、`password`、`session`、`code` 等）和 `user:pass@` 会去掉，预览里写出去掉了几个。订阅地址不算网站，照样去掉。
+- **带上自定义 CSS**（有 CSS 时才显示，默认勾）：CSS 是样式，一般要带；不想带就取消。
+
+分享文件不包含背景图、头像图片、我的模板、我的主题、其他空间、继续工作、搜索记录。别人用「导入配置」套用时会先检查（不认识的模块、要的权限、要读的网站，见 TEMPLATES.md），导入后可以撤销。旧的 `HBBackup.shareable()` 还在，等于默认选项的 `shareLayout()` 加上旧的 `kind: "share"` 外壳。
 
 另见 [RECOVERY.md](RECOVERY.md)：安全模式，以及自动保存的「以前的版本」（打开时、套用模板 / 恢复默认 / 导入之前）。

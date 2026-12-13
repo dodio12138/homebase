@@ -197,3 +197,52 @@ test('继续工作（HB-033）：buildBackup 带上 shelf（复制，不共用�
   const bad = B.parseBackup({ root: root(), shelf: 'x' });
   assert.equal(bad.shelf, undefined); assert.ok(bad.warnings.includes('shelf'));
 });
+
+/* ---------- 分享（HB-035） ---------- */
+const shareState = () => ({
+  page: { mode: 'dark', title: '小明的主页', bgType: 'image', css: '.a{color:red}' },
+  root: { id: 'root', type: 'box', kids: [
+    { id: 'n', type: 'note', text: '我的便签' }, { id: 'n2', type: 'note', text: '' },
+    { id: 't', type: 'text', text: '小明加油' },
+    { id: 'q', type: 'quote', custom: '我自己的话' },
+    { id: 'sc', type: 'shortcuts', cols: 4, links: [{ title: 'Mail', url: 'https://mail.example/inbox?token=abc&tab=1' }], groups: [] },
+    { id: 'l', type: 'link', text: '内网', url: 'https://' + ['u', 'p'].join(':') + '@intranet.example/?key=1' /* 拼出来，免得发布检查当成真的密码 */ },
+    { id: 's', type: 'search', engine: 'custom', custom: 'https://s.example/?q=%s&apikey=zzz' },
+    { id: 'w', type: 'weather', city: '杭州' },
+    { id: 'a', type: 'avatar', avatarType: 'url', avatarUrl: 'https://img.example/me.png', letter: '明', href: 'https://me.example/' },
+    { id: 'r', type: 'rss', feeds: 'https://feeds.example/private?auth=xyz' },
+    { id: 'c', type: 'clock', size: 64 },
+  ] },
+});
+const shareDefaults = { note: { text: '' }, text: { text: '今天也要加油' }, link: { text: '链接', url: 'https://' }, search: { custom: '' }, avatar: { avatarUrl: '', letter: '', href: 'https://myaccount.google.com/' }, rss: { feeds: 'https://hnrss.org/frontpage' }, quote: { custom: '' } };
+test('shareLayout：默认按类别去掉所有个人内容并计数，保留结构、样式和 CSS；不修改输入', () => {
+  const s = shareState();
+  const out = B.shareLayout(s, { defaults: shareDefaults, pageDefaults: { title: '新标签页', bgType: 'theme' } });
+  const json = JSON.stringify(out);
+  for (const t of ['我的便签', '小明', '我自己的话', 'mail.example', 'intranet', 's.example', '杭州', 'img.example', 'me.example', 'feeds.example', 'abc', 'xyz']) assert.ok(!json.includes(t), t);
+  assert.deepEqual(out.removed, { content: 3, links: 4, place: 1, avatar: 1, feeds: 1, title: true, bgImage: true, css: false, secrets: 0 });
+  assert.deepEqual(out.kept, { modules: 12, links: false, css: 13 });
+  assert.deepEqual([out.page.mode, out.page.title, out.page.bgType, out.page.css], ['dark', '新标签页', 'theme', '.a{color:red}']);
+  const k = Object.fromEntries(out.root.kids.map(n => [n.id, n]));
+  assert.deepEqual([k.n.text, k.t.text, k.l.url, k.a.href, k.r.feeds, k.c.size, k.sc.cols], ['', '今天也要加油', 'https://', 'https://myaccount.google.com/', 'https://hnrss.org/frontpage', 64, 4]);
+  assert.equal('links' in k.sc, false);
+  assert.equal(JSON.stringify(s).includes('我的便签'), true);
+});
+test('shareLayout：保留网站时去掉网址里的密钥参数和账号密码；可以不带 CSS', () => {
+  const out = B.shareLayout(shareState(), { defaults: shareDefaults, keepLinks: true, keepCss: false });
+  const k = Object.fromEntries(out.root.kids.map(n => [n.id, n]));
+  assert.equal(k.sc.links[0].url, 'https://mail.example/inbox?tab=1');
+  assert.equal(k.l.url, 'https://intranet.example/');
+  assert.equal(k.s.custom, 'https://s.example/?q=%s');
+  assert.equal(k.a.href, 'https://me.example/');
+  assert.equal(out.removed.links, 0); assert.equal(out.removed.secrets, 4);
+  assert.equal(out.removed.css, true); assert.equal(out.page.css, '');
+  assert.equal(out.kept.links, true); assert.equal(out.kept.css, 0);
+  assert.equal(k.r.feeds, 'https://hnrss.org/frontpage', '订阅地址不算网站，照样去掉');
+});
+test('stripSecrets：只动 http(s) 网址，不认识的参数留着', () => {
+  assert.deepEqual(B.stripSecrets('https://a.example/?q=1&Token=2&sig=3'), ['https://a.example/?q=1', 2]);
+  assert.deepEqual(B.stripSecrets('https://a.example/x'), ['https://a.example/x', 0]);
+  assert.deepEqual(B.stripSecrets('javascript:alert(1)'), ['javascript:alert(1)', 0]);
+  assert.deepEqual(B.stripSecrets(5), [5, 0]);
+});

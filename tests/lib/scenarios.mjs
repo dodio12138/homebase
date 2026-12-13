@@ -2980,6 +2980,81 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'share-export',
+    desc: '分享布局（HB-035）：「更多」里的「分享布局…」先预览（对话框有名字、焦点在名称框、没有无名控件），列出会去掉和会留下的；默认不含便签、待办、文字、网站、城市、头像、订阅地址、标签页标题、背景图，网址里的 token 不会出现；勾「保留网站」后带上网站但去掉密钥参数；可以不带 CSS；文件是布局模板；完整备份照样什么都带；别人导入分享的布局后自己的内容不在，撤销导入能换回；命令面板里有',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await a.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const grab = (call) => J(`let blob = null; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); }; try { ${call}; } finally { URL.createObjectURL = oc; } return blob ? JSON.parse(await blob.text()) : null`);
+      const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+      const pv = () => J(`const c = ${card}; if (!c) return null; const [g, k] = [...c.querySelectorAll('.share-pv ul')].map(u => [...u.querySelectorAll('li')].map(x => x.textContent)); return { title: c.querySelector('h3').textContent, gone: g, keep: k, focus: document.activeElement === c.querySelector('.glabel input'), boxes: [...c.querySelectorAll('.gopt input')].map(x => x.checked), unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const SECRETS = ['我的秘密', '小明的主页', 'secret-token-123', 'private-feed.example', 'me-avatar.example', '火星城', '加油小明', 'intranet-tok'];
+      try {
+        await a.front();
+        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); }`);
+        // 放进一些个人内容
+        await J(`page.title = '小明的主页'; page.css = '.x{background:url(https://cdn.example.net/a.png)}';
+          let sc; walk(root, n => { if (n.type === 'note') n.text = '我的秘密'; if (n.type === 'shortcuts' && !sc) sc = n; });
+          sc.links = [...(sc.links || []), { title: 'Inbox', url: 'https://mail.example/inbox?token=secret-token-123&tab=2' }, { title: 'Wiki', url: 'https://wiki.example/?key=intranet-tok' }];
+          const main = findRole('main') || root;
+          main.kids.push(mk('weather', { city: '火星城' }), mk('avatar', { avatarType: 'url', avatarUrl: 'https://me-avatar.example/p.png' }), mk('rss', { feeds: 'https://private-feed.example/rss?auth=x' }), mk('text', { text: '加油小明' }));
+          save(); flushSave(); render(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        // A. 从「更多」打开
+        await J(`setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === '分享布局…').click(); return 1`);
+        await until(card);
+        let d = await pv();
+        want(d?.title === '分享这个布局' && d.focus && JSON.stringify(d.boxes) === '[false,true]', '对话框：标题、焦点在名称框、默认不保留网站、带 CSS：' + JSON.stringify(d && [d.title, d.focus, d.boxes]));
+        want(d && !d.unnamed.length && !d.low.length, '对话框里没有无名控件、对比度够：' + JSON.stringify(d && [d.unnamed, d.low]));
+        const goneTxt = (d?.gone || []).join('|');
+        for (const re of [/自己写的内容（\d+ 个模块）/, /网站、书签/, /天气的城市/, /头像/, /订阅地址/, /标签页标题/]) want(re.test(goneTxt), '预览里应该列出会去掉：' + re + ' 在 ' + goneTxt);
+        want((d?.keep || []).some(x => /模块的设置/.test(x)) && (d?.keep || []).some(x => /自定义 CSS（\d+ 个字）/.test(x)), '预览里应该列出会留下的：' + JSON.stringify(d?.keep));
+        // B. 默认导出
+        await J(`const c = ${card}; const [n, au] = c.querySelectorAll('.glabel input'); n.value = 'Study desk'; au.value = 'Ada'; return 1`);
+        let f = await grab(`[...${card}.querySelectorAll('.row button')].pop().click()`);
+        const fj = JSON.stringify(f || {});
+        want(f?.kind === 'layout' && f.tpl === 1 && f.v === 4 && f.meta?.name === 'Study desk' && f.meta?.author === 'Ada' && f.meta?.appVersion === '2.2.9' && Array.isArray(f.requires?.modules), '分享文件应该是布局模板：' + fj.slice(0, 200));
+        for (const t of SECRETS) want(!fj.includes(t), '分享文件里不该有：' + t);
+        want(f?.page?.css?.includes('cdn.example.net') && f.page.title === '新标签页', '默认带 CSS、标题换成默认：' + JSON.stringify(f?.page && [f.page.css, f.page.title]));
+        want(!(await a.eval(`!!${card}`)) && await until(`/已导出分享用的布局/.test(document.querySelector('.toast')?.textContent || '')`), '下载后对话框关掉、有提示');
+        // C. 保留网站：带上网站，去掉密钥参数；不带 CSS
+        await J(`shareDlg(); await new Promise(r => setTimeout(r, 200)); ${card}.querySelectorAll('.gopt input')[0].click(); await new Promise(r => setTimeout(r, 100)); return 1`);
+        d = await pv();
+        want(d.keep.some(x => /网站和书签链接/.test(x)) && !d.gone.some(x => /自定义 CSS/.test(x)), '只勾「保留网站」后预览就要变：' + JSON.stringify(d));
+        await J(`${card}.querySelectorAll('.gopt input')[1].click(); await new Promise(r => setTimeout(r, 100)); return 1`);
+        d = await pv();
+        want(d.keep.some(x => /网站和书签链接/.test(x)) && d.gone.some(x => /像密钥的参数（2 个）/.test(x)) && d.gone.some(x => /自定义 CSS/.test(x)) && !d.gone.some(x => /网站、书签/.test(x)), '勾选后预览要跟着变：' + JSON.stringify(d));
+        f = await grab(`[...${card}.querySelectorAll('.row button')].pop().click()`);
+        const fj2 = JSON.stringify(f || {});
+        want(fj2.includes('mail.example/inbox?tab=2') && fj2.includes('wiki.example') && !fj2.includes('secret-token-123') && !fj2.includes('intranet-tok') && f.page.css === '', '保留网站时去掉密钥参数、不带 CSS：' + fj2.slice(0, 300));
+        for (const t of SECRETS.filter(t => !/tok/.test(t))) want(!fj2.includes(t), '保留网站时也不该有：' + t);
+        // D. 取消什么都不下载
+        const none = await grab(`shareDlg(); [...${card}.querySelectorAll('.row button')].find(x => x.textContent === '取消').click()`);
+        want(none === null, '取消不该下载');
+        // E. 完整备份照样什么都带
+        const full = JSON.stringify(await grab(`exportCfg()`));
+        want(full.includes('我的秘密') && full.includes('secret-token-123') && full.includes('小明的主页'), '完整备份应该照样带上个人内容');
+        // F. 导入分享的布局：自己的内容不在了；撤销导入能换回
+        const shared = JSON.parse(fj);
+        await a.eval(`(() => { importCfg(); const fp = document.querySelector('#filePick'), dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(shared))}], 's.json')); fp.files = dt.files; fp.onchange(); return 1; })()`);
+        await sleep2(500);
+        if (await a.eval(`!!${card}`)) await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '导入').click()`);
+        want(await until(`/已导入/.test(document.querySelector('.toast')?.textContent || '')`), '分享的布局应该能导入');
+        const imp = await J(`let s = 0, notes = 0; walk(root, n => { if (n.type === 'note') { notes++; if (n.text === '我的秘密') s++; } }); return { s, notes, title: page.title }`);
+        want(imp.s === 0 && imp.notes > 0 && imp.title === '新标签页', '导入分享的布局后自己的便签内容不在、结构在：' + JSON.stringify(imp));
+        await a.eval(`undoImport()`); await sleep2(500);
+        want(await a.eval(`(() => { let s = 0; walk(root, n => { if (n.text === '我的秘密') s++; }); return s > 0 && page.title === '小明的主页'; })()`), '撤销导入应该换回自己的内容');
+        // G. 命令面板
+        const pal = await J(`openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = '分享'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); closePalette(); return rows`);
+        want(pal.some(r => r.includes('分享布局')), '命令面板里应该有「分享布局」：' + JSON.stringify(pal));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'templates',
     desc: '模板文件格式（HB-034）：导出的组件和主题带上 tpl、名字、版本、用到的模块和需要的权限；导入自己导出的、旧格式的模块直接加；有不认识的模块、要求更新的版本、要权限、要读网站时先列出来（对话框有名字、焦点在「导入」），取消什么都不变、导入后去掉不认识的并提示；更新版本的、主题文件放错地方、组件放进导入配置都说清楚；布局模板导入配置前列出不认识的模块和 CSS 加载的网站，取消不变、确认后换上；主题导入认得组件文件和更新版本的主题',
     async run(b, origin) {

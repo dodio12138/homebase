@@ -93,39 +93,80 @@
     return { ok: true, layout, bgImage, avatarImage, myTpl, myThemes, spaces, shelf, warnings };
   }
 
-  /* ---------- 分享 ----------
-   * 分享一个布局（以后的模板 / Recipe 分享用）时去掉个人内容，只留结构、样式和不含隐私的设置。
-   * 去掉的字段：{ 模块类型: [字段] }；值换成这个字段的默认值（由调用方传入 defaults，没有就删掉） */
-  const PRIVATE_FIELDS = {
-    note: ['text'],                         // 便签内容
-    todo: ['items'],                        // 待办事项
-    focus: ['focus'],                       // 今日焦点
-    calendar: ['events'],                   // 日程
-    countdown: ['title', 'date'],           // 倒数的事情和日期
-    weather: ['city'],                      // 所在城市
-    avatar: ['avatarUrl', 'letter', 'href'],// 头像地址、名字首字母、账号链接
-    shortcuts: ['links', 'folder', 'groups'], // 自己的网站列表、书签文件夹名、入口组（HB-031）
-    bmcards: ['folders'],                   // 书签文件夹
-    folders: ['exclude'],
-    search: ['custom'],                     // 自定义搜索引擎地址
-    quote: ['custom'],                      // 自己写的语录
-    rss: ['feeds'],                         // 订阅的源
+  /* ---------- 分享（HB-035） ----------
+   * 分享一个布局时去掉个人内容，只留结构、样式和不含隐私的设置。完整备份（buildBackup）不受影响，什么都带。
+   * 按类别列出会去掉的字段：{ 类别: { 模块类型: [字段] } }；值换成这个字段的默认值（由调用方传入 defaults，没有就删掉）。
+   * links 类别可以选择保留（keepLinks），保留时网址里像 token、key、密码这类参数会去掉。 */
+  const SHARE_CATS = {
+    content: {                              // 自己写的内容
+      note: ['text'], todo: ['items'], focus: ['focus'], calendar: ['events'], countdown: ['title', 'date'], text: ['text'], quote: ['custom'],
+    },
+    links: {                                // 自己的网站、书签、入口组（HB-031）、自定义搜索地址
+      shortcuts: ['links', 'folder', 'groups'], bmcards: ['folders'], folders: ['exclude'], link: ['url', 'text'], avatar: ['href'], search: ['custom'],
+    },
+    place: { weather: ['city'] },           // 所在城市
+    avatar: { avatar: ['avatarUrl', 'letter'] }, // 头像地址、名字首字母
+    feeds: { rss: ['feeds'] },              // 订阅地址（可能带私人 token）
   };
+  const PRIVATE_FIELDS = {};
+  for (const cat of Object.values(SHARE_CATS)) for (const [t, ks] of Object.entries(cat)) PRIVATE_FIELDS[t] = [...(PRIVATE_FIELDS[t] || []), ...ks];
   const PRIVATE_PAGE = ['title'];           // 标签页标题可能是名字
-  function shareable({ page, root }, { defaults = {}, pageDefaults = {} } = {}) {
+  const SECRET_PARAM = /^(token|access_token|auth|authkey|key|api_?key|apikey|secret|sig|signature|password|pass|pwd|session|sid|code|ticket|jwt|private|private_?token|x-amz-[a-z-]+)$/i;
+  /* 去掉网址里像密钥的参数和 user:pass@；返回 [新网址, 去掉了几个] */
+  function stripSecrets(u) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return [u, 0];
+    let n = 0;
+    try {
+      const x = new URL(u.replace(/%s/g, '__HB_Q__'));
+      if (x.username || x.password) { x.username = ''; x.password = ''; n++; }
+      for (const k of [...x.searchParams.keys()]) if (SECRET_PARAM.test(k)) { x.searchParams.delete(k); n++; }
+      return n ? [x.href.replace(/__HB_Q__/g, '%s'), n] : [u, 0];
+    } catch (_) { return [u, 0]; }
+  }
+  function scrubUrls(v, count) {
+    if (typeof v === 'string') { const [u, n] = stripSecrets(v); count.n += n; return u; }
+    if (Array.isArray(v)) return v.map(x => scrubUrls(x, count));
+    if (isObj(v)) { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = scrubUrls(x, count); return o; }
+    return v;
+  }
+  /* 生成分享用的布局：返回 { page, root, removed, kept }。
+     removed：每个类别去掉了几个模块里的内容（只算和默认值不一样的），title / bgImage / css 是 true / false，secrets 是去掉的网址参数个数；
+     kept：modules（模块个数）、css（保留的自定义 CSS 字数）、links（是否保留了网站） */
+  function shareLayout({ page, root }, { defaults = {}, pageDefaults = {}, keepLinks = false, keepCss = true } = {}) {
     const p = clone(page || {}), r = clone(root || {});
-    for (const k of PRIVATE_PAGE) { if (k in pageDefaults) p[k] = clone(pageDefaults[k]); else delete p[k]; }
+    const removed = { content: 0, links: 0, place: 0, avatar: 0, feeds: 0, title: false, bgImage: false, css: false, secrets: 0 };
+    for (const k of PRIVATE_PAGE) {
+      if (k in p && p[k] !== pageDefaults[k]) removed.title = true;
+      if (k in pageDefaults) p[k] = clone(pageDefaults[k]); else delete p[k];
+    }
+    if (p.bgType === 'image') { p.bgType = pageDefaults.bgType || 'theme'; removed.bgImage = true; } // 图片不在分享文件里
+    if (typeof p.css === 'string' && p.css.trim() && !keepCss) { p.css = ''; removed.css = true; }
+    const count = { n: 0 }; let modules = 0;
     const stack = [r];
     while (stack.length) {
       const n = stack.pop();
       if (!isObj(n)) continue;
-      for (const k of PRIVATE_FIELDS[n.type] || []) {
-        if (!(k in n)) continue;
-        const d = defaults[n.type];
-        if (d && k in d) n[k] = clone(d[k]); else delete n[k];
+      modules++;
+      for (const [cat, types] of Object.entries(SHARE_CATS)) {
+        const ks = types[n.type]; if (!ks) continue;
+        if (cat === 'links' && keepLinks) { for (const k of ks) if (k in n) n[k] = scrubUrls(n[k], count); continue; }
+        const d = defaults[n.type] || {};
+        let changed = false;
+        for (const k of ks) {
+          if (!(k in n)) continue;
+          if (JSON.stringify(n[k]) !== JSON.stringify(d[k])) changed = true;
+          if (k in d) n[k] = clone(d[k]); else delete n[k];
+        }
+        if (changed) removed[cat]++;
       }
       if (Array.isArray(n.kids)) stack.push(...n.kids);
     }
+    removed.secrets = count.n;
+    return { page: p, root: r, removed, kept: { modules, links: !!keepLinks, css: typeof p.css === 'string' ? p.css.trim().length : 0 } };
+  }
+  /* 旧的接口（HB-005 起）：默认去掉所有个人内容 */
+  function shareable(state, opts = {}) {
+    const { page: p, root: r } = shareLayout(state, opts);
     return { app: 'Homebase', kind: 'share', v: 4, page: p, root: r };
   }
 
@@ -154,7 +195,7 @@
     return out.slice(-max);
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, SNAP_MAX, SNAP_GAP, isSnapshot, addSnapshot };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
