@@ -940,3 +940,18 @@ body.editing .tile.ro .name{outline:0;cursor:inherit;padding:0}
 .overlay .row .gdel{margin-right:auto;background:transparent;color:#b3261e}
 html[data-mode=dark] .overlay .row .gdel{color:#ff9e97}
 .overlay .row button:disabled{opacity:.5;cursor:default}
+
+/* 按时间切换空间（HB-032） */
+.auto-box{margin-top:12px;padding-top:4px;border-top:1px solid var(--ui-line)}
+.auto-rules{list-style:none;margin:6px 0 8px;padding:0;display:grid;gap:8px}
+.auto-rule{display:grid;gap:6px;padding:8px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-bg2)}
+.auto-top{display:flex;gap:6px;align-items:center}
+.auto-top select{flex:1;min-width:0}
+.auto-days{display:flex;gap:3px}
+.auto-day{flex:1;min-width:0;height:26px;border:1px solid var(--ui-line);border-radius:6px;background:transparent;color:var(--ui-fg);font:inherit;font-size:11.5px;cursor:pointer;padding:0}
+.auto-day.on{background:var(--ui-accent-strong);border-color:var(--ui-accent-strong);color:#fff}
+.auto-day:focus-visible{outline:2px solid var(--ui-accent-strong);outline-offset:1px}
+.auto-time{display:flex;gap:6px;align-items:center}
+.auto-time input{flex:1;min-width:0}
+.auto-time span{color:var(--ui-muted)}
+.auto-rest select{max-width:60%}

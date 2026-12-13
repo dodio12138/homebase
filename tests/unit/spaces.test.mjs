@@ -191,3 +191,89 @@ test('syncDirty', () => {
   assert.equal(S.syncDirty({ sync: false }, l(9)), false);
   assert.equal(S.syncDirty(undefined, l(9)), false);
 });
+
+// ---------- 按时间切换（HB-032） ----------
+const L4 = { v: 4, page: {}, root: { id: 'root', kids: [] } };
+const idx = (auto, extra = {}) => ({ v: 1, active: 'default', list: [{ id: 'default', name: '', at: 0, archived: false }, { id: 'work', name: '工作', at: 0, archived: false }, { id: 'old', name: '旧', at: 0, archived: true }], data: { work: L4, old: L4 }, auto, ...extra });
+// 2027-06-07 是星期一
+const at = (day, h, m = 0) => new Date(2027, 5, day, h, m);
+const WORK = { id: 'w', space: 'work', days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00' };
+
+test('cleanAuto：默认关闭；坏的规则去掉，时间换成默认，重复 id 换掉，最多 12 条，last 只认存在的规则', () => {
+  assert.deepEqual(S.cleanAuto(undefined), { on: false, rules: [], rest: '', last: '' });
+  assert.deepEqual(S.cleanAuto('x'), S.AUTO_DEF);
+  const a = S.cleanAuto({ on: 'yes', rules: [WORK, { id: 'w', space: 'work', days: [6, 0, 0, 9], from: '25:00', to: 'x' }, { space: 'BAD SPACE', days: [1] }, { space: 'work', days: [] }, 'x'], rest: 'nope!', last: 'gone' });
+  assert.equal(a.on, false);
+  assert.equal(a.rules.length, 2);
+  assert.notEqual(a.rules[1].id, 'w');
+  assert.deepEqual(a.rules[1].days, [0, 6]);
+  assert.deepEqual([a.rules[1].from, a.rules[1].to], ['09:00', '18:00']);
+  assert.equal(a.rest, ''); assert.equal(a.last, '');
+  assert.equal(S.cleanAuto({ rules: Array.from({ length: 20 }, () => ({ ...WORK, id: undefined })) }).rules.length, S.MAX_RULES);
+  assert.equal(S.cleanAuto({ rules: [WORK], last: 'w@2027-06-07' }).last, 'w@2027-06-07');
+  assert.equal(S.cleanAuto({ rules: [WORK], last: 'w' }).last, '', '旧格式 / 坏的时段丢掉');
+  assert.equal(S.cleanAuto({ rules: [WORK], last: 'x@2027-06-07' }).last, '', '不存在的规则');
+  assert.equal(S.cleanAuto({ rules: [{ ...WORK, id: 'rest' }] }).rules[0].id === 'rest', false, '规则 id 不能和「其余时间」一样');
+});
+
+test('clean / forBackup：auto 留着并校验；没设过的不加', () => {
+  const c = S.clean(idx({ on: true, rules: [WORK], rest: 'default', last: 'w@2027-06-07' }));
+  assert.deepEqual(c.fixes, []);
+  assert.deepEqual(c.spaces.auto.rules, [WORK]);
+  assert.deepEqual(S.forBackup(c.spaces).auto, c.spaces.auto);
+  assert.equal('auto' in S.clean(idx(undefined)).spaces, false);
+  assert.equal('auto' in S.forBackup(S.clean(idx(undefined)).spaces), false);
+  const bad = S.clean(idx({ on: true, rules: 'x' }));
+  assert.deepEqual(bad.fixes, ['auto']); assert.deepEqual(bad.spaces.auto.rules, []);
+});
+
+test('ruleOn / autoSlot：星期、开始包含结束不包含、跨午夜算开始那天、全天、第一条符合的优先', () => {
+  assert.equal(S.ruleOn(WORK, at(7, 9, 0)), true);
+  assert.equal(S.ruleOn(WORK, at(7, 8, 59)), false);
+  assert.equal(S.ruleOn(WORK, at(7, 18, 0)), false);
+  assert.equal(S.ruleOn(WORK, at(12, 10)), false, '星期六');
+  const night = { id: 'n', space: 'default', days: [5], from: '22:00', to: '02:00' }; // 星期五晚上
+  assert.equal(S.ruleOn(night, at(11, 23)), true);
+  assert.equal(S.ruleOn(night, at(12, 1, 30)), true, '星期六凌晨算星期五的');
+  assert.equal(S.ruleOn(night, at(12, 2)), false);
+  assert.equal(S.ruleOn(night, at(11, 1)), false, '星期五凌晨是星期四的');
+  assert.equal(S.ruleOn({ ...WORK, from: '00:00', to: '00:00', days: [0] }, at(13, 23, 59)), true, '全天');
+  assert.equal(S.ruleOn({ ...WORK, from: '00:00', to: '00:00', days: [0] }, at(14, 10)), false, '全天也只在选的那几天');
+  const a = { rules: [{ ...WORK, id: 'lunch', space: 'default', from: '12:00', to: '13:00' }, WORK], rest: 'default' };
+  assert.deepEqual(S.autoSlot(a, at(7, 12, 30)), { key: 'lunch@2027-06-07', space: 'default' });
+  assert.deepEqual(S.autoSlot(a, at(7, 14)), { key: 'w@2027-06-07', space: 'work' });
+  assert.equal(S.autoSlot({ rules: [night] }, at(12, 1)).key, 'n@2027-06-11', '跨午夜的时段算开始那天');
+  assert.equal(S.autoSlot({ rules: [night] }, at(11, 23)).key, 'n@2027-06-11');
+  assert.deepEqual(S.autoSlot(a, at(12, 14)), { key: 'rest', space: 'default' });
+  assert.deepEqual(S.autoSlot({ rules: [] }, at(7, 9)), { key: 'rest', space: '' });
+});
+
+test('autoDue / autoMark：关闭时不换；时段没变不换（手动换的保留）；已经在那里、空间归档或不在时只记时段', () => {
+  const on = (x) => idx({ on: true, rules: [WORK], rest: 'default', last: '', ...x });
+  assert.equal(S.autoDue(idx({ on: false, rules: [WORK] }), at(7, 10)), null);
+  assert.equal(S.autoDue(idx(undefined), at(7, 10)), null);
+  assert.deepEqual(S.autoDue(on(), at(7, 10)), { key: 'w@2027-06-07', space: 'work', go: 'work' });
+  assert.equal(S.autoDue(on({ last: 'w@2027-06-07' }), at(7, 10)), null, '这个时段已经换过：手动换回来的保留');
+  assert.deepEqual(S.autoDue(on({ last: 'w@2027-06-07' }), at(8, 10)).go, 'work', '第二天是新的时段（中间没看到「其余时间」也一样）');
+  assert.deepEqual(S.autoDue(on({ last: 'w@2027-06-07' }), at(7, 19)), { key: 'rest', space: 'default', go: null }, '已经在默认空间');
+  assert.deepEqual(S.autoDue(on({ rules: [{ ...WORK, space: 'old' }] }), at(7, 10)), { key: 'w@2027-06-07', space: 'old', go: null }, '归档的空间不换过去');
+  assert.deepEqual(S.autoDue(on({ rules: [{ ...WORK, space: 'gone' }] }), at(7, 10)).go, null);
+  assert.deepEqual(S.autoDue(on({ rest: '' }), at(12, 10)), { key: 'rest', space: '', go: null });
+  const sp = on(), m = S.autoMark(sp, 'w@2027-06-07');
+  assert.equal(m.auto.last, 'w@2027-06-07'); assert.equal(sp.auto.last, '', '不修改输入');
+  assert.equal(S.autoDue(m, at(7, 17)), null);
+});
+
+test('autoNext：到下一次真的换时段的毫秒（看星期，跳过不变的时间点）；关闭或没有规则时 null；至少 1 秒', () => {
+  const a = { on: true, rules: [WORK] }, H = 60 * 60e3;
+  assert.equal(S.autoNext(a, at(7, 8, 0)), H);
+  assert.equal(S.autoNext(a, at(7, 10, 0)), 8 * H);
+  assert.equal(S.autoNext(a, at(7, 20, 0)), 13 * H, '星期一晚上 → 星期二 9 点（午夜时段不变）');
+  assert.equal(S.autoNext(a, at(11, 20, 0)), (4 + 24 * 2 + 9) * H, '星期五晚上 → 下星期一 9 点');
+  const full = { on: true, rules: [{ ...WORK, from: '00:00', to: '00:00', days: [1, 2] }] };
+  assert.equal(S.autoNext(full, at(7, 20, 0)), 4 * H, '全天规则：第二天是新的时段');
+  assert.equal(S.autoNext({ ...a, on: false }, at(7, 8)), null);
+  assert.equal(S.autoNext({ on: true, rules: [] }, at(7, 8)), null);
+  const t = at(7, 8, 59); t.setSeconds(59, 900);
+  assert.equal(S.autoNext(a, t), 1000);
+});

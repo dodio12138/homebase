@@ -64,10 +64,85 @@
     }
     const out = { v: SPACES_V, active, list, data };
     if (raw.chip === false) out.chip = false; // 不在主页上显示切换按钮（HB-025）
+    if (raw.auto !== undefined) { // 按时间切换的规则（HB-032）；没设过的不加
+      const a = cleanAuto(raw.auto);
+      if (JSON.stringify(a) !== JSON.stringify(raw.auto)) fixes.push('auto');
+      out.auto = a;
+    }
     return { spaces: out, fixes };
   }
   /* 丢了信息的修正（需要先把原样的索引备份起来） */
   const LOSSY = new Set(['bad-entry', 'bad-data']);
+
+  /* ---------- 按时间切换（HB-032） ----------
+   * spaces.auto = { on, rules: [{ id, space, days: [0..6]（0 是星期日）, from: 'HH:MM', to: 'HH:MM' }], rest, last }
+   *   rules 按顺序找第一条符合现在的；都不符合时是「其余时间」，用 rest（空：不换）。
+   *   from 晚于 to 时跨午夜（算开始那天的）；from 等于 to 时是那几天全天。
+   *   last：上一次按规则切到的时段（'规则 id@开始那天的日期' 或 'rest'）。只有时段变了才换，所以中间手动换的空间保留到下一个时段。
+   *   时段带日期：同一条规则每天是新的时段（星期三手动换走了，星期四照样换；中间没打开过新标签页也一样）。
+   * 默认关闭；规则只在这台电脑上（不跟着同步），跟着完整备份走。 */
+  const MAX_RULES = 12, HHMM = /^([01]\d|2[0-3]):[0-5]\d$/, ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  const AUTO_DEF = { on: false, rules: [], rest: '', last: '' };
+  function cleanAuto(a) {
+    const o = clone(AUTO_DEF);
+    if (!isObj(a)) return o;
+    if (typeof a.on === 'boolean') o.on = a.on;
+    const ids = new Set();
+    for (const r of Array.isArray(a.rules) ? a.rules : []) {
+      if (o.rules.length >= MAX_RULES || !isObj(r) || !isId(r.space)) continue;
+      const days = Array.isArray(r.days) ? [...new Set(r.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
+      if (!days.length) continue;
+      let id = typeof r.id === 'string' && /^[\w-]{1,40}$/.test(r.id) && r.id !== 'rest' && !ids.has(r.id) ? r.id : null;
+      if (!id) { id = 'r' + o.rules.length; while (ids.has(id)) id += 'x'; }
+      ids.add(id);
+      o.rules.push({ id, space: r.space, days, from: HHMM.test(r.from) ? r.from : '09:00', to: HHMM.test(r.to) ? r.to : '18:00' });
+    }
+    if (isId(a.rest)) o.rest = a.rest;
+    if (typeof a.last === 'string' && (a.last === 'rest' || (/^[\w-]{1,40}@\d{4}-\d\d-\d\d$/.test(a.last) && ids.has(a.last.split('@')[0])))) o.last = a.last;
+    return o;
+  }
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3);
+  /* 规则 r 在 now 时符不符合 */
+  function ruleOn(r, now) {
+    const m = now.getHours() * 60 + now.getMinutes(), d = now.getDay(), f = mins(r.from), t = mins(r.to);
+    if (f === t) return r.days.includes(d);
+    if (f < t) return r.days.includes(d) && m >= f && m < t;
+    return (r.days.includes(d) && m >= f) || (r.days.includes((d + 6) % 7) && m < t); // 跨午夜：算开始那天的
+  }
+  const ymd = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  /* 现在的时段：{ key: '规则 id@开始那天' 或 'rest', space: 要用的空间（'' 表示不换） }。跨午夜的规则过了午夜还算开始那天的 */
+  function autoSlot(auto, now = new Date()) {
+    const r = (auto?.rules || []).find(x => ruleOn(x, now));
+    if (!r) return { key: 'rest', space: auto?.rest || '' };
+    const f = mins(r.from), m = now.getHours() * 60 + now.getMinutes();
+    const start = new Date(now); if (f > mins(r.to) && m < f) start.setDate(start.getDate() - 1);
+    return { key: r.id + '@' + ymd(start), space: r.space };
+  }
+  /* 现在要不要按规则换：时段变了时返回 { key, space, go }；go 是要换过去的空间 id（已经在那里、空间不在或已归档时为 null，只记下时段）。不用管时返回 null */
+  function autoDue(spaces, now = new Date()) {
+    const a = spaces?.auto;
+    if (!a || !a.on) return null;
+    const s = autoSlot(a, now);
+    if (s.key === a.last) return null;
+    const e = s.space && find(spaces, s.space);
+    return { ...s, go: e && !e.archived && s.space !== spaces.active ? s.space : null };
+  }
+  /* 记下这次的时段（不修改输入） */
+  function autoMark(spaces, key) { const s = copy(spaces); s.auto = { ...cleanAuto(s.auto), last: key }; return s; }
+  /* 到下一次真的换时段还有多少毫秒（至少 1 秒）；关闭或没有规则时返回 null。
+   * 时段只会在某条规则的开始 / 结束或午夜变，往后看 8 天里的这些时间点，找第一个时段和现在不一样的 */
+  function autoNext(auto, now = new Date()) {
+    if (!auto?.on || !auto.rules?.length) return null;
+    const cur = autoSlot(auto, now).key, times = [...new Set(['00:00', ...auto.rules.flatMap(r => [r.from, r.to])])];
+    const pts = [];
+    for (let day = 0; day <= 8; day++) for (const t of times) {
+      const at = new Date(now); at.setDate(at.getDate() + day); at.setHours(+t.slice(0, 2), +t.slice(3), 0, 0);
+      if (at > now) pts.push(at);
+    }
+    pts.sort((x, y) => x - y);
+    const hit = pts.find(t => autoSlot(auto, t).key !== cur);
+    return hit ? Math.max(1000, hit - now) : null;
+  }
 
   /* 启动时调用：从存储里读到的 { layout, spaces, layoutV4Backup } 算出这次用的索引，以及要写回存储的键。幂等：第二次调用不再写东西。
    *   - 还没有索引（以前的版本）：当前布局变成默认空间；存储里有布局时，写入索引，并把原样的布局存进 layoutV4Backup（已有就不覆盖）；
@@ -199,9 +274,10 @@
   /* 当前空间在索引里的条目 */
   const activeEntry = (spaces) => spaces.list.find(x => x.id === spaces.active);
   /* 完整备份里的空间部分：索引 + 其他空间的布局（当前空间的布局就是备份里的 page / root） */
-  const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data, ...(spaces.chip === false ? { chip: false } : {}) });
+  const forBackup = (spaces) => clone({ v: spaces.v, active: spaces.active, list: spaces.list, data: spaces.data, ...(spaces.chip === false ? { chip: false } : {}), ...(spaces.auto ? { auto: spaces.auto } : {}) });
 
-  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup, live, add, rename, switchTo, archive, unarchive, remove, putBack, move, syncPull, syncDirty };
+  const HBSpaces = { SPACES_V, DEFAULT_ID, MAX_SPACES, MAX_NAME, isId, isLayout, entry, fresh, newId, clean, migrate, activeEntry, forBackup, live, add, rename, switchTo, archive, unarchive, remove, putBack, move, syncPull, syncDirty,
+    MAX_RULES, ALL_DAYS, AUTO_DEF, cleanAuto, ruleOn, autoSlot, autoDue, autoMark, autoNext };
   g.HBSpaces = HBSpaces;
   if (typeof module === 'object' && module.exports) module.exports = HBSpaces;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

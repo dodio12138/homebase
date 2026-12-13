@@ -14,7 +14,8 @@
     const n = el.getAttribute('aria-label') || el.getAttribute('title') || '';
     if (n.trim()) return n.trim();
     if (el.labels && el.labels.length) return [...el.labels].map(l => l.textContent).join(' ').trim();
-    const t = (el.innerText || el.textContent || '').trim();
+    // 下拉框的名字来自标签，不是选项文字（读屏软件不会把选项当名字念）
+    const t = el.tagName === 'SELECT' ? '' : (el.innerText || el.textContent || '').trim();
     if (t) return t;
     const img = el.querySelector('img[alt]:not([alt=""]), svg[aria-label]');
     if (img) return img.getAttribute('alt') || img.getAttribute('aria-label');

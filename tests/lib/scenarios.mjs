@@ -2856,6 +2856,130 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'space-auto',
+    desc: '按时间切换空间（HB-032）：默认关闭；在「更多 › 工作空间」打开（默认工作日 9–18 点换到另一个空间），编辑时不换、退出后换；「换回来」后保留（刷新也不换）；到点自动换；打开时时段变了先换好；编辑中没保存的改动换之前存好、编辑时不换；开着对话框不换；另一个标签页跟着、不重复换；星期按钮 aria-pressed、至少一天；没有无名控件',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) { fails.push(msg); } };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (p, js) => JSON.parse(await p.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (p, js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const CLOCK = `(() => { const R = Date; window.__RealDate = R; const off = () => +(localStorage.getItem('__hbClockOff') || 0);
+        class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off()); } static now() { return R.now() + off(); } }
+        window.Date = D; })();`;
+      // 2027-06-07 是星期一；时钟只往前走
+      const setClock = (p, day, h, m, sec = 0) => p.eval(`(() => { const R = window.__RealDate || Date; localStorage.setItem('__hbClockOff', String(new R(2027, 5, ${day}, ${h}, ${m}, ${sec}).getTime() - R.now())); })()`);
+      const vis = (p) => p.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
+      const st = (p) => J(p, `return { shown, last: spaces.auto?.last ?? null, on: spaces.auto?.on ?? null, stored: __hbMock.local.spaces?.auto ?? null, sl: __hbMock.local.layout?.space || 'default', toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|') }`);
+      const reload = async (p) => { await p.eval(`flushSave(); location.reload()`).catch(() => {}); await sleep2(800); await until(p, `typeof __hbWaitReady === 'function'`, 15000); await p.eval(`__hbWaitReady(15000)`); await sleep2(300); };
+      const clearToasts = (p) => p.eval(`document.querySelectorAll('.toast').forEach(t => t.remove())`);
+      try {
+        await a.addInit(CLOCK);
+        await setClock(a, 7, 8, 0);
+        await openHomebase(b, origin, { page: a }); await a.front();
+        // 准备第二个空间「工作」，回到默认空间
+        const work = await J(a, `await createSpace(false); spaceNaming = null; await putSpaces(HBSpaces.rename(spaces, shown, '工作')); const id = shown; setEditing(false); await goSpace('default', { quiet: true }); return id;`);
+        // A. 默认关闭
+        await setClock(a, 7, 10, 0); await vis(a); await sleep2(300);
+        let S = await st(a);
+        want(S.shown === 'default' && S.stored === null, '默认应该关闭、不写进索引：' + JSON.stringify(S));
+        // B. 打开：编辑时不换
+        const panel = await J(a, `setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 200));
+          const f = [...document.querySelectorAll('#sideBody .f')].find(x => x.firstElementChild?.textContent === '自动换空间'); if (!f) return 'no toggle';
+          f.querySelector('button, input').click(); await new Promise(r => setTimeout(r, 300));
+          return { rules: spaces.auto.rules, status: document.querySelector('.auto-box [role=status]')?.textContent, pressed: [...document.querySelectorAll('.auto-day')].map(x => x.getAttribute('aria-pressed') === 'true' ? 1 : 0).join(''),
+            unnamed: __hbA11y.unnamed(), low: __hbA11y.lowContrast(document.querySelector('.auto-box')) }`);
+        want(panel.rules?.length === 1 && panel.rules[0].space === work && panel.rules[0].from === '09:00' && JSON.stringify(panel.rules[0].days) === '[1,2,3,4,5]', '打开后应该有一条默认规则：' + JSON.stringify(panel));
+        want(panel.pressed === '1111100', '星期按钮（一到日）的 aria-pressed 不对：' + panel.pressed);
+        want(/现在符合规则 1：「工作」/.test(panel.status || ''), '应该写出现在的时段：' + panel.status);
+        want(!panel.unnamed?.length && !panel.low?.length, '设置里有没名字的控件或对比度不够：' + JSON.stringify([panel.unnamed, panel.low]));
+        await vis(a); await sleep2(300);
+        S = await st(a); want(S.shown === 'default', '编辑时不该换：' + JSON.stringify(S));
+        // 星期按钮：点掉星期一，再点回来；全点掉时提示至少一天
+        const days = await J(a, `const btn = (i) => document.querySelectorAll('.auto-day')[i]; btn(0).click(); await new Promise(r => setTimeout(r, 200)); const d1 = spaces.auto.rules[0].days.join('');
+          btn(0).click(); await new Promise(r => setTimeout(r, 200)); const d2 = spaces.auto.rules[0].days.join('');
+          for (const i of [1, 2, 3, 4]) { btn(i).click(); await new Promise(r => setTimeout(r, 150)); }
+          btn(0).click(); await new Promise(r => setTimeout(r, 150));
+          return { d1, d2, d3: spaces.auto.rules[0].days.join(''), toast: [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|') }`);
+        want(days.d1 === '2345' && days.d2 === '12345' && days.d3 === '1' && /至少要选一天/.test(days.toast), '星期按钮不对：' + JSON.stringify(days));
+        await J(a, `const btn = (i) => document.querySelectorAll('.auto-day')[i]; for (const i of [1, 2, 3, 4]) { btn(i).click(); await new Promise(r => setTimeout(r, 150)); } return 1`);
+        await clearToasts(a);
+        // C. 退出编辑：换到「工作」，提示里有「换回来」
+        await a.eval(`setEditing(false)`);
+        want(await until(a, `shown === ${JSON.stringify(work)}`), '退出编辑后没换');
+        S = await st(a);
+        want(S.shown === work && S.sl === work && S.stored?.last === S.last && S.last && /已按时间规则换到「工作」/.test(S.toasts), '退出编辑后应该换到「工作」：' + JSON.stringify(S));
+        // D. 换回来：保留到下一个时段，刷新也不换
+        await a.eval(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '换回来').click()`);
+        want(await until(a, `shown === 'default'`), '「换回来」没换回去');
+        S = await st(a); want(/已换回来，到下一个时段前不会再自动换/.test(S.toasts), '「换回来」后应该说明到下一个时段前不再换：' + S.toasts);
+        await clearToasts(a); await vis(a); await sleep2(400);
+        S = await st(a); want(S.shown === 'default', '「换回来」后不该又换过去：' + JSON.stringify(S));
+        await reload(a);
+        S = await st(a); want(S.shown === 'default', '刷新后也不该换（手动换的保留到下一个时段）：' + JSON.stringify(S));
+        // 改了规则（点上星期六再点掉）：退出编辑后按规则重新换
+        await J(a, `setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 200)); for (let k = 0; k < 2; k++) { document.querySelectorAll('.auto-day')[5].click(); await new Promise(r => setTimeout(r, 200)); } return 1`);
+        await a.eval(`setEditing(false)`);
+        want(await until(a, `shown === ${JSON.stringify(work)}`), '改了规则、退出编辑后应该按规则换');
+        await a.eval(`goSpace('default', { quiet: true })`); await until(a, `shown === 'default'`);
+        // E. 到点自动换：18:00 其余时间（不换），第二天 8:59:57 → 9:00 定时器换到「工作」
+        await setClock(a, 7, 18, 30); await vis(a); await sleep2(400);
+        S = await st(a); want(S.shown === 'default' && S.last === 'rest', '其余时间不换、记下时段：' + JSON.stringify(S));
+        await setClock(a, 8, 8, 59, 57); await vis(a);
+        const timed = await until(a, `shown === ${JSON.stringify(work)}`, 7000);
+        want(timed, '到 9:00 应该自动换到「工作」' + JSON.stringify(await J(a, `return { busy: autoBusy(), act: document.activeElement?.tagName + '.' + document.activeElement?.className, now: new Date().toString().slice(0, 24), hidden: document.hidden, auto: spaces.auto, shown, editing, modal: $('#modal').hidden, pal: !!pal, menus: menus.length, due: HBSpaces.autoDue(spaces) }`)));
+        // F. 编辑中没保存的改动：编辑时到点不换；退出编辑时先存好再换
+        await a.eval(`spaces.auto.rest = 'default'; putSpaces({ ...spaces, auto: { ...spaces.auto, rest: 'default' } })`); await sleep2(200);
+        await a.eval(`setEditing(true); page.title = '工作的标题'; save();`);
+        await setClock(a, 8, 18, 1); await vis(a); await sleep2(400);
+        S = await st(a); want(S.shown === work, '编辑时不该换：' + JSON.stringify(S));
+        await a.eval(`setEditing(false)`);
+        await until(a, `shown === 'default'`);
+        const kept = await J(a, `return { shown, title: spaces.data[${JSON.stringify(work)}]?.page?.title, here: page.title }`);
+        want(kept.shown === 'default' && kept.title === '工作的标题', '换之前应该存好编辑中的改动：' + JSON.stringify(kept));
+        // 空的搜索框有焦点（新标签页默认如此）不算正在输入
+        const sfoc = await J(a, `const i = document.querySelector('input[type=search], .search input, #q'); i?.focus(); return { tag: document.activeElement?.tagName, empty: document.activeElement?.value === '' }`);
+        want(sfoc.tag === 'INPUT' && sfoc.empty, '没找到搜索框：' + JSON.stringify(sfoc));
+        await setClock(a, 9, 8, 30); await vis(a); await sleep2(300); // 星期三早上：其余时间，换回默认空间
+        await J(a, `document.querySelector('input[type=search], .search input, #q').focus(); return 1`);
+        await setClock(a, 9, 9, 0, 30); await vis(a);
+        want(await until(a, `shown === ${JSON.stringify(work)}`), '空的搜索框有焦点时也应该换');
+        await a.eval(`goSpace('default', { quiet: true })`); await until(a, `shown === 'default'`);
+        await setClock(a, 9, 9, 0, 40);
+        // G. 开着对话框（修改网站）不换；关掉后再看才换
+        await setClock(a, 10, 9, 1);
+        await a.eval(`$('#modal').hidden = false`); await vis(a); await sleep2(400);
+        S = await st(a); want(S.shown === 'default', '开着对话框时不该换：' + JSON.stringify(S));
+        await a.eval(`closeModal()`); await sleep2(300); await vis(a);
+        want(await until(a, `shown === ${JSON.stringify(work)}`), '关掉对话框后应该换');
+        // 输入框里有焦点时不换
+        await setClock(a, 10, 18, 2);
+        await a.eval(`(() => { const i = document.createElement('input'); i.id = '__t'; document.body.append(i); i.focus(); i.value = '还没打完'; })()`); await vis(a); await sleep2(400);
+        S = await st(a); want(S.shown === work, '正在输入时不该换：' + JSON.stringify(S));
+        await a.eval(`document.getElementById('__t').remove(); document.body.focus()`); await vis(a);
+        want(await until(a, `shown === 'default'`), '输入完再看应该换');
+        // H. 另一个标签页：跟着换，不重复换
+        const { page: c } = await openHomebase(b, origin, { context: a.ctx }); await c.addInit(CLOCK); await openHomebase(b, origin, { page: c });
+        await setClock(a, 11, 9, 3); await a.front(); await clearToasts(a); await vis(a);
+        await until(a, `shown === ${JSON.stringify(work)}`);
+        await c.front(); await vis(c); await until(c, `shown === ${JSON.stringify(work)}`); await sleep2(500);
+        // 这个标签页内存里的时段是旧的（存储的消息还没到）：换之前重新读存储，不再换一次
+        const stale = await J(c, `await goSpace('default', { quiet: true }); spaces = { ...spaces, auto: { ...spaces.auto, last: 'rest' } }; await checkAuto(); await new Promise(r => setTimeout(r, 300)); return { shown, toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|') }`);
+        want(stale.shown === 'default' && !/已按时间规则/.test(stale.toasts), '换之前应该重新读存储，别的标签页换过就不再换：' + JSON.stringify(stale));
+        await J(c, `await goSpace(${JSON.stringify(work)}, { quiet: true }); return 1`);
+        const two = await J(c, `return { shown, toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|'), last: spaces.auto.last }`);
+        want(two.shown === work && !/已按时间规则/.test(two.toasts), '另一个标签页应该跟着换、不自己再换：' + JSON.stringify(two));
+        await c.close();
+        // I. 打开新标签页时时段变了：先换好再画
+        await a.front(); await setClock(a, 11, 18, 4);
+        await reload(a);
+        S = await st(a); want(S.shown === 'default' && /已按时间规则换到/.test(S.toasts), '打开时应该先换好：' + JSON.stringify(S));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'popup-target',
     desc: '工具栏弹窗加到指定空间和模块（HB-029）：已加过的说出在哪里；加到另一个空间时开着的主页不会盖掉它，换过去能看到；记住上一次的目标；改名、移除；当前空间加了主页马上显示；没有可加的模块时说明怎么办',
     async run(b, origin) {

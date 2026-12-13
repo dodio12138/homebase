@@ -12,7 +12,7 @@
 | `bgImage` | 背景图（只存在本地，不同步，所以要靠备份） |
 | `avatarImage` | 自定义头像（同上；v2.2.4 之前的备份里没有） |
 | `myTpl` | 我的模板 |
-| `spaces` | 工作空间索引和其他空间的布局（HB-024，见 [WORKSPACES.md](WORKSPACES.md)）；`page`、`root` 是当前空间。导入旧备份（没有这一项）时其他空间不变 |
+| `spaces` | 工作空间索引和其他空间的布局（HB-024，见 [WORKSPACES.md](WORKSPACES.md)）；`page`、`root` 是当前空间。也带按时间切换的规则 `auto`（HB-032）。导入旧备份（没有这一项）时其他空间不变 |
 | `myThemes` | 我的主题（HB-016；导入时每一项重新校验，坏的丢掉并计入「有 N 处数据读不懂」；旧备份没有这一项时，我的主题不变） |
 | `app`、`kind`、`backup`、`v`、`appVersion`、`exportedAt` | 文件格式和来源 |
 

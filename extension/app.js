@@ -780,7 +780,7 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'local') return;
   // 工作空间索引（HB-025）：别的标签页新建、改名、换了空间。启动期间先记下，启动完成后再用（启动时读到的可能已经旧了）
   const SP = ch.spaces?.newValue;
-  if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; } } }
+  if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; scheduleAuto(); } } }
   const L = ch.layout?.newValue;
   if (!L) { if (SP && booted) spacesChanged(); return; }
   if (!booted) { if (SP || !(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
@@ -2966,7 +2966,9 @@ function field(spec, obj, onChange) {
 function nameControls(ctl, label, k) {
   if (!ctl || !ctl.querySelectorAll) return;
   const list = [ctl, ...ctl.querySelectorAll('input, select, textarea, button')].filter(x => x.matches?.('input, select, textarea, button'));
-  for (const x of list) if (label && !x.getAttribute('aria-label') && !x.title && !(x.textContent || '').trim() && !x.labels?.length) x.setAttribute('aria-label', label);
+  // 下拉框的选项文字不是它的名字（读屏软件只念「下拉框」），也要补；长度里的单位下拉框叫「宽度 单位」以免和数字框重名
+  for (const x of list) if (label && !x.getAttribute('aria-label') && !x.title && (x.tagName === 'SELECT' || !(x.textContent || '').trim()) && !x.labels?.length)
+    x.setAttribute('aria-label', x.tagName === 'SELECT' && x.parentElement?.classList.contains('len') ? i18nf('{0} 单位', label) : label);
   if (k && list[0]) list[0].dataset.fk = k;
 }
 
@@ -3727,6 +3729,91 @@ function followSpace(L) {
   enterSpace(L.savedAt);
   toast(i18nf('另一个标签页换到了空间「{0}」', spaceName(curSpace())));
 }
+/* ================= 按时间切换空间（HB-032） =================
+   规则在 spaces.auto（见 core/spaces.js），默认关闭。只在时段变了（和 last 不一样）时换一次，所以中间手动换的空间保留到下一个时段。
+   正在编辑、开着对话框 / 命令面板 / 菜单、预览主题、正在输入时先不换（一分钟后再看，退出编辑时也看），换之前先存好没保存的改动（goSpace），
+   所以切换不会丢东西。后台标签页不自己换，回到前台再看；换之前重新读一次存储，别的标签页已经换过就不再换。 */
+let autoTimer = 0;
+function autoBusy() {
+  // 正在输入：焦点在可编辑的文字上（便签、待办），或者输入框里已经打了字。打开新标签页时焦点默认在空的搜索框里，那不算
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || (/^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|range|color)$/.test(a.type) && a.value !== ''));
+  return editing || !!themePv || !!pal || !!grpDlg || menus.length > 0 || !$('#modal').hidden || typing;
+}
+function scheduleAuto(ms) {
+  clearTimeout(autoTimer); autoTimer = 0;
+  if (!spaces.auto?.on) return;
+  const next = ms ?? HBSpaces.autoNext(spaces.auto, new Date());
+  if (next != null) autoTimer = setTimeout(checkAuto, Math.min(next + 500, 3600e3)); // 最多一小时后再看：电脑睡眠、改时间也不会错过
+}
+function autoToast(from, to) {
+  toast(i18nf('已按时间规则换到「{0}」', spaceName(HBSpaces.activeEntry(spaces))),
+    { t: i18n('换回来'), run: () => goSpace(from).then(ok => ok && toast(i18n('已换回来，到下一个时段前不会再自动换'))) }, 6000);
+}
+async function checkAuto() {
+  scheduleAuto();
+  if (!booted || document.hidden || !spaces.auto?.on) return;
+  if (autoBusy()) { if (HBSpaces.autoDue(spaces)) scheduleAuto(60e3); return; }
+  // 重新读存储：别的标签页可能刚换过
+  const { spaces: raw } = await chrome.storage.local.get('spaces').catch(() => ({}));
+  const c = raw && HBSpaces.clean(raw);
+  if (c) spaces = c.spaces;
+  const due = HBSpaces.autoDue(spaces);
+  if (!due || autoBusy() || document.hidden) return;
+  const from = shown;
+  spaces = HBSpaces.autoMark(spaces, due.key);
+  if (due.go && await goSpace(due.go, { quiet: true })) autoToast(from, due.go);
+  else await putSpaces(spaces);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAuto(); });
+/* 编辑 › 更多 › 工作空间 里的「按时间自动切换」 */
+function autoSection(live) {
+  const a = HBSpaces.cleanAuto(spaces.auto);
+  if (live.length < 2 && !a.on) return null;
+  const loc = window.HB_LANG === 'en' ? 'en' : 'zh-CN';
+  const wd = (d, style) => new Intl.DateTimeFormat(loc, { weekday: style }).format(new Date(2026, 0, 4 + d)); // 2026-01-04 是星期日
+  const put = (patch) => putSpaces({ ...spaces, auto: HBSpaces.cleanAuto({ ...a, ...patch, last: '' }) }).then(() => scheduleAuto()); // 改了规则：退出编辑后按新规则换
+  const setRule = (i, patch) => put({ rules: a.rules.map((r, j) => j === i ? { ...r, ...patch } : r) });
+  const spaceOpts = (cur, none) => {
+    const o = (none ? [el('option', { value: '', textContent: none })] : []).concat(live.map(x => el('option', { value: x.id, textContent: spaceName(x), selected: x.id === cur })));
+    if (cur && !live.some(x => x.id === cur)) { const e = spaces.list.find(x => x.id === cur); o.push(el('option', { value: cur, selected: true, textContent: e ? i18nf('{0}（已归档，不会换过去）', spaceName(e)) : i18n('空间不在了（不会换）') })); }
+    return o;
+  };
+  const opt = { on: a.on };
+  const box = el('div', { className: 'auto-box' }, el('h6', { textContent: i18n('按时间自动切换') }),
+    field({ k: 'on', label: i18n('自动换空间'), t: 'toggle' }, opt, () => put({ on: opt.on, rules: opt.on && !a.rules.length ? [{ space: live.find(x => x.id !== shown)?.id || shown, days: [1, 2, 3, 4, 5], from: '09:00', to: '18:00' }] : a.rules })));
+  if (!a.on) return box;
+  const list = el('ol', { className: 'auto-rules' });
+  a.rules.forEach((r, i) => {
+    const n = i + 1;
+    const days = el('div', { className: 'auto-days', role: 'group', ariaLabel: i18nf('规则 {0} 的星期', n) }, [1, 2, 3, 4, 5, 6, 0].map(d => {
+      const on = r.days.includes(d);
+      return el('button', { type: 'button', className: 'auto-day' + (on ? ' on' : ''), textContent: wd(d, 'narrow'), title: wd(d, 'long'), ariaLabel: wd(d, 'long'), ariaPressed: on ? 'true' : 'false',
+        onclick: () => { const next = on ? r.days.filter(x => x !== d) : r.days.concat(d); if (next.length) setRule(i, { days: next }); else toast(i18n('至少要选一天')); } });
+    }));
+    const time = (k, label) => el('input', { type: 'time', value: r[k], ariaLabel: label, dataset: { fk: `auto-${k}-${i}` }, onchange: (e) => { if (/^\d\d:\d\d$/.test(e.target.value)) setRule(i, { [k]: e.target.value }); } });
+    list.append(el('li', { className: 'auto-rule' },
+      el('div', { className: 'auto-top' },
+        el('select', { ariaLabel: i18nf('规则 {0} 换到的空间', n), onchange: (e) => setRule(i, { space: e.target.value }) }, spaceOpts(r.space)),
+        el('button', { type: 'button', className: 'mini', title: i18n('删除这条规则'), ariaLabel: i18nf('删除规则 {0}', n), onclick: () => put({ rules: a.rules.filter((_, j) => j !== i) }) }, icoEl('x'))),
+      days,
+      el('div', { className: 'auto-time' }, time('from', i18nf('规则 {0} 的开始时间', n)), el('span', { textContent: '–', ariaHidden: 'true' }), time('to', i18nf('规则 {0} 的结束时间', n)))));
+  });
+  box.append(list);
+  if (a.rules.length < HBSpaces.MAX_RULES) box.append(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加规则'),
+    onclick: () => put({ rules: a.rules.concat({ space: shown, days: HBSpaces.ALL_DAYS.slice(), from: '18:00', to: '22:00' }) }) })));
+  box.append(el('label', { className: 'f auto-rest' }, el('span', { textContent: i18n('其余时间') }),
+    el('select', { ariaLabel: i18n('其余时间换到的空间'), onchange: (e) => put({ rest: e.target.value }) }, spaceOpts(a.rest, i18n('不换')))));
+  // 现在是哪个时段、下一次什么时候可能换
+  const s = HBSpaces.autoSlot(a), e = s.space && spaces.list.find(x => x.id === s.space);
+  const nx = HBSpaces.autoNext(a, new Date());
+  const at = nx != null ? new Date(Date.now() + nx).toLocaleString(loc, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const nowTxt = s.key === 'rest' ? (e ? i18nf('现在是其余时间：「{0}」', spaceName(e)) : i18n('现在是其余时间：不换')) : i18nf('现在符合规则 {0}：「{1}」', a.rules.findIndex(r => r.id === s.key.split('@')[0]) + 1, e ? spaceName(e) : '?');
+  box.append(el('p', { className: 'hint', role: 'status', textContent: nowTxt + (at ? ' · ' + i18nf('下一个时间点：{0}', at) : '') }));
+  box.append(el('p', { className: 'hint', textContent: i18n('只在进入新的时段时换一次，中间手动换的空间会保留到下一个时段。正在编辑、开着对话框或正在输入时先不换。规则从上往下，用第一条符合的；只存在这台电脑上，不跟着同步。') }));
+  return box;
+}
+
 /* 换了空间以后：撤销记录、选中、暂存的外部更新都属于上一个空间，清掉；界面语言不一样就重新载入；回到默认空间时看看同步有没有更新 */
 function enterSpace(at) {
   savedAt = at || Date.now(); selId = null; multi = []; extLocal = extSync = null; spaceNaming = null;
@@ -3833,6 +3920,7 @@ function spacesSection() {
   const chipOpt = { chip: spaces.chip !== false };
   if (live.length > 1) box.append(field({ k: 'chip', label: i18n('在主页上显示切换按钮'), t: 'toggle' }, chipOpt,
     () => { const { chip, ...rest } = spaces; putSpaces(chipOpt.chip ? rest : { ...rest, chip: false }); }));
+  const auto = autoSection(live); if (auto) box.append(auto);
   if (arch.length) {
     box.append(el('h6', { textContent: i18nf('已归档（{0}）', arch.length) }));
     box.append(el('ul', { className: 'sp-list arch' }, arch.map(x => {
@@ -4142,6 +4230,7 @@ function setEditing(on) {
   if (!on) { selId = null; treeQ = ''; multi = []; }
   render(); renderSide();
   if (!on) setTimeout(checkDayNight, 0); // 编辑时到了切换时间：退出编辑后再换（HB-023）
+  if (!on) setTimeout(checkAuto, 0); // 按时间切换空间：编辑时到点或改了规则，退出编辑后再换（HB-032）
   if (!on && spPullLater) { spPullLater = false; setTimeout(pullSpaces, 0); } // 编辑时同步来的当前空间的更新（HB-026）
 }
 $('#editBtn').onclick = () => setEditing(true);
@@ -4724,12 +4813,17 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if ((page.lang || 'auto') !== cur) { try { localStorage.setItem('hbLang', page.lang || 'auto'); } catch (_) {} if (!sessionStorage.hbLangReload) { sessionStorage.hbLangReload = 1; return location.reload(); } }
   await loadIconStore().catch(() => {});
   booted = true;
+  // 按时间切换空间（HB-032）：打开时时段变了，先换好再画（之后的日夜主题按换过去的空间算）
+  let autoFrom = null;
+  const due = document.hidden ? null : HBSpaces.autoDue(spaces);
+  if (due) { const from = shown; spaces = HBSpaces.autoMark(spaces, due.key); if (due.go && await goSpace(due.go, { quiet: true })) autoFrom = from; else await putSpaces(spaces); }
   const dn = document.hidden ? null : dayNightSwitch(); // 日夜主题规则：打开时时段变了就先换好再画（HB-023）
   if (dn) setTimeout(save, 0);
   await render();
   bootDone();
   if (dn) dayNightToast(dn);
-  scheduleDayNight();
+  if (autoFrom) autoToast(autoFrom);
+  scheduleDayNight(); scheduleAuto();
   // 启动期间别处写入的更新：比这里读到的新，就采用（这里有没保存的改动时，保存时会把那一份存成冲突副本）
   if (spacesWhileBoot) { const c = HBSpaces.clean(spacesWhileBoot); spacesWhileBoot = null; if (c) spaces = c.spaces; }
   renderSpaceUI();
