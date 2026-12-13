@@ -186,3 +186,9 @@
 - 全部能用键盘：↑↓、Ctrl+Home / End、Enter、⌘Enter / Ctrl+Enter、Esc；输入法选词时的方向键和回车不拦。
 - 场景 `palette` 检查打开时没有名字的控件，结果为 0。详见 [COMMAND_PALETTE.md](COMMAND_PALETTE.md)。
 - 需要确认的命令（HB-028）：第一次 Enter 后那一行变成「再按一次 Enter 确认」，同时写进面板里的 `role="status"` 区域，读屏软件会读出来；确认中的红字在浅色、深色主题下对比度都够（`palette-cmd` 在深色下检查）。
+
+## 动态背景（HB-048）
+
+- 默认关。打开后，系统设置里的「减少动态效果」（`prefers-reduced-motion: reduce`）优先：只显示静止的画面，不跑任何动画和画布循环；设置改了页面马上跟着变（场景 `bg-motion` 用 `Emulation.setEmulatedMedia` 检查）。
+- 图层 `aria-hidden`、不挡点击；颜色很淡（强调色 18%～26%），截图检查时文字的对比度和关着时一样不低于要求（场景 `theme-contrast`、截图脚本的 `lowContrast`）。
+- 动画都很慢（一个来回 48 秒以上），没有闪烁。详见 [THEMES.md](THEMES.md#动态背景hb-048)。

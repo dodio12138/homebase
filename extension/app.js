@@ -170,7 +170,7 @@ const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897
 
 const DEFAULT_PAGE = {
   mode: 'tint', tint: '#199da9', accent: '#199da9', v23: true, colors: {}, sync: true, iconSrc: 'site', linkTarget: 'new', searchTarget: 'same', font: 'system', radius: 14, glass: false, lang: 'auto', narrow: 720, css: '', cssOff: false, nosel: false, ctxMenu: true, bgMenu: 'browser',
-  bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0,
+  bgType: 'theme', bgColor: '#e9e4da', bgColor2: '#c9d6ff', bgAngle: 135, dim: 0, blur: 0, bgFx: 'none',
   hideFab: false, title: i18n('新标签页'),
 };
 const PERSON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="9" r="3.6"/><path d="M5.5 19.5c1.2-3.3 3.6-5 6.5-5s5.3 1.7 6.5 5"/></svg>';
@@ -563,7 +563,7 @@ const defaultTree = () => rootBox([headerBox(), mainBox(PRESETS['Chrome 风格']
 
 /* 任何版本的布局 → { page, root } */
 const PAGE_ENUMS = {
-  mode: ['tint', 'auto', 'light', 'dark'], bgType: ['theme', 'color', 'gradient', 'image'], lang: ['auto', 'zh', 'en'], bgMenu: ['browser', 'page'],
+  mode: ['tint', 'auto', 'light', 'dark'], bgType: ['theme', 'color', 'gradient', 'image'], bgFx: HBBgfx.KINDS, lang: ['auto', 'zh', 'en'], bgMenu: ['browser', 'page'],
   linkTarget: ['new', 'same'], searchTarget: ['same', 'new'], iconSrc: ['local', 'site', 'google'],
 };
 /* 存储里的 page → 完整、类型正确的 page：先做 v2.3 主题迁移（只换还停在旧默认值的配色），再补默认值、修正类型 */
@@ -940,7 +940,60 @@ function applyPage() {
       bg: img ? '' : bg.style.background,
     }));
   } catch (_) {}
+  bgfxApply();
 }
+
+/* ================= 动态背景（HB-048） =================
+   一个放在 #bg 里的图层（在压暗那层下面）：流光、极光是 CSS 动画（只动 transform），微粒是画布（最多每秒 30 帧、最多 1.5 倍像素）。
+   关着时不建图层、不跑任何东西；标签页在后台时停下；系统要求减少动态效果时只画一张静止的；安全模式不开。 */
+const bgfx = { kind: 'none', el: null, cv: null, raf: 0, dots: null, last: 0, frames: 0, color: '', w: 0, h: 0 };
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+function bgfxApply() {
+  const kind = SAFE ? 'none' : page.bgFx;
+  const st = HBBgfx.state({ kind, reduced: RM.matches, hidden: document.hidden, safe: !!SAFE });
+  if (st === 'off') { bgfxStop(); if (bgfx.el) { bgfx.el.remove(); bgfx.el = bgfx.cv = bgfx.dots = null; } bgfx.kind = 'none'; return; }
+  if (!bgfx.el || bgfx.kind !== kind) {
+    bgfxStop(); bgfx.el?.remove();
+    bgfx.cv = kind === 'particles' ? el('canvas') : null;
+    bgfx.el = el('div', { id: 'bgfx', className: 'fx-' + kind, ariaHidden: 'true' }, ...(bgfx.cv ? [bgfx.cv] : [el('span', { className: 'b1' }), el('span', { className: 'b2' }), el('span', { className: 'b3' })]));
+    $('#bg').append(bgfx.el); bgfx.kind = kind; bgfx.dots = null;
+  }
+  bgfx.el.dataset.state = st;
+  if (!bgfx.cv) return;
+  bgfx.color = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#888';
+  bgfxSize();
+  if (st === 'run') bgfxStart(); else { bgfxStop(); bgfxDraw(); }
+}
+function bgfxSize() {
+  const w = innerWidth, h = innerHeight, dpr = Math.min(HBBgfx.MAX_DPR, devicePixelRatio || 1);
+  if (bgfx.dots && w === bgfx.w && h === bgfx.h) return;
+  bgfx.w = w; bgfx.h = h;
+  bgfx.cv.width = Math.round(w * dpr); bgfx.cv.height = Math.round(h * dpr);
+  bgfx.cv.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0);
+  bgfx.dots = HBBgfx.makeDots(w, h, 7);
+}
+function bgfxDraw() {
+  const x = bgfx.cv?.getContext('2d');
+  if (!x || !bgfx.dots) return;
+  x.clearRect(0, 0, bgfx.w, bgfx.h); x.fillStyle = bgfx.color;
+  for (const d of bgfx.dots) { x.globalAlpha = d.a; x.beginPath(); x.arc(d.x, d.y, d.r, 0, Math.PI * 2); x.fill(); }
+  x.globalAlpha = 1; bgfx.frames++;
+}
+function bgfxStart() {
+  if (bgfx.raf) return;
+  bgfx.last = performance.now();
+  const tick = (t) => {
+    bgfx.raf = requestAnimationFrame(tick);
+    if (!HBBgfx.due(bgfx.last, t)) return;
+    HBBgfx.step(bgfx.dots, bgfx.w, bgfx.h, (t - bgfx.last) / 1000); bgfx.last = t;
+    bgfxDraw();
+  };
+  bgfx.raf = requestAnimationFrame(tick);
+}
+function bgfxStop() { if (bgfx.raf) cancelAnimationFrame(bgfx.raf); bgfx.raf = 0; }
+document.addEventListener('visibilitychange', () => { if (bgfx.el) bgfxApply(); });
+RM.addEventListener?.('change', () => { if (bgfx.el || page.bgFx !== 'none') bgfxApply(); });
+addEventListener('resize', () => { if (bgfx.cv) { bgfxSize(); if (!bgfx.raf) bgfxDraw(); } });
 
 /* ================= 工具函数 ================= */
 const fav = (url, size = 64) => `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(url)}&size=${size}`;
@@ -3915,6 +3968,8 @@ const PAGE_FIELDS = [
     { k: 'bgAngle', label: i18n('渐变角度'), t: 'range', min: 0, max: 360, step: 5, unit: '°', when: p => p.bgType === 'gradient' },
     { k: 'dim', label: i18n('压暗'), t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' },
     { k: 'blur', label: i18n('模糊'), t: 'range', min: 0, max: 30, unit: 'px', when: p => p.bgType === 'image' },
+    { k: 'bgFx', label: i18n('动态效果'), t: 'select', opts: [['none', i18n('关')], ['drift', i18n('流光')], ['aurora', i18n('极光')], ['particles', i18n('微粒')]],
+      hint: i18n('很轻的动画。标签页在后台时停下；系统打开「减少动态效果」时只显示静止的画面。') },
   ]],
   [i18n('窄屏'), [
     { k: 'narrow', label: i18n('页面窄于'), t: 'range', min: 480, max: 1200, step: 20, unit: 'px' },
@@ -5001,7 +5056,7 @@ async function commitImport({ next, fixed }) {
 }
 /* 导入前显示会改变什么（HB-036），加上模板检查要说的（HB-034），按「导入」才写入 */
 const LOOK_NAME = { mode: () => i18n('明暗模式'), accent: () => i18n('强调色'), tint: () => i18n('主题色'), font: () => i18n('字体'), radius: () => i18n('圆角'), glass: () => i18n('毛玻璃'),
-  bgType: () => i18n('背景'), bgColor: () => i18n('背景'), bgColor2: () => i18n('背景'), colors: () => i18n('自定义颜色'), css: () => i18n('自定义 CSS') };
+  bgType: () => i18n('背景'), bgColor: () => i18n('背景'), bgColor2: () => i18n('背景'), bgFx: () => i18n('背景'), colors: () => i18n('自定义颜色'), css: () => i18n('自定义 CSS') };
 function importChanges(D) {
   const tn = (o) => Object.entries(o).map(([t, c]) => (TYPES[t]?.name || t) + (c > 1 ? ' ×' + c : '')).join(listSep());
   const items = [];

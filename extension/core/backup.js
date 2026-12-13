@@ -175,7 +175,7 @@
    *   images   { bg, avatar }：'same' | 'add' | 'replace' | 'remove'
    *   myTpl / myThemes：null 或 { before, after }；shelf：null 或 { sessions: [前, 后], later: [前, 后] }
    *   same     什么都不变 */
-  const LOOK_KEYS = ['mode', 'accent', 'tint', 'font', 'radius', 'glass', 'bgType', 'bgColor', 'bgColor2', 'colors', 'css'];
+  const LOOK_KEYS = ['mode', 'accent', 'tint', 'font', 'radius', 'glass', 'bgType', 'bgColor', 'bgColor2', 'bgFx', 'colors', 'css'];
   const CONTAINER = new Set(['box', 'tabs']);
   function typeCounts(root) {
     const out = {}; const stack = isObj(root) ? [root] : []; let first = true;

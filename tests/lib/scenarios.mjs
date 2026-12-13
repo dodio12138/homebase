@@ -1438,6 +1438,94 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'bg-motion',
+    desc: '动态背景（HB-048）：默认关着时没有图层、不跑动画；流光、极光是 CSS 动画；微粒是画布、最多每秒 30 帧；标签页在后台时停下；减少动态效果时只画一张静止的；关掉后图层和循环都没了；设置保存、写错的值变回关；设置面板里能选',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        const info = () => J(`const e = document.getElementById('bgfx'); return { has: !!e, kind: e?.className || '', state: e?.dataset.state || '', raf: !!bgfx.raf, frames: bgfx.frames,
+          anims: e ? e.getAnimations({ subtree: true }).map(x => x.playState) : [], canvas: !!e?.querySelector('canvas'), inBg: e?.parentElement?.id || '' }`);
+        const setFx = (k) => J(`page.bgFx = '${k}'; save(); applyPage(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const hide = (on) => J(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${on} }); document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // A. 默认关
+        await J(`window.__raf = 0; const o = window.requestAnimationFrame; window.requestAnimationFrame = (f) => { window.__raf++; return o(f); }; return 1`);
+        await wait(1000);
+        const i0 = await info();
+        want(!i0.has && !i0.raf && (await J(`return page.bgFx`)) === 'none', '默认关：没有图层：' + JSON.stringify(i0));
+        // B. 流光：CSS 动画在跑，图层在 #bg 里、在压暗那层下面
+        await setFx('drift');
+        const i1 = await info();
+        want(i1.has && i1.kind === 'fx-drift' && i1.state === 'run' && i1.inBg === 'bg' && i1.anims.length >= 2 && i1.anims.every(x => x === 'running') && !i1.raf, '流光：' + JSON.stringify(i1));
+        const pe = await J(`return getComputedStyle(document.getElementById('bgfx')).pointerEvents`);
+        want(pe === 'none' && await J(`return document.elementFromPoint(innerWidth / 2, innerHeight - 5)?.closest('#bgfx') === null`), '图层不挡点击');
+        // C. 后台：停下；回来：继续
+        await hide(true);
+        const i2 = await info();
+        want(i2.state === 'paused' && i2.anims.every(x => x === 'paused'), '后台时流光停下：' + JSON.stringify(i2));
+        await hide(false);
+        want((await info()).anims.every(x => x === 'running'), '回来后继续');
+        // D. 极光
+        await setFx('aurora');
+        const i3 = await info();
+        want(i3.kind === 'fx-aurora' && i3.anims.length === 3 && await J(`return document.querySelectorAll('#bgfx').length`) === 1, '极光（换了以后只有一个图层）：' + JSON.stringify(i3));
+        // E. 微粒：画布，最多每秒 30 帧
+        await setFx('particles');
+        const f0 = (await info()).frames; await wait(1000); const i4 = await info();
+        const fps = i4.frames - f0;
+        want(i4.canvas && i4.raf && fps >= 5 && fps <= 33, '微粒在动、每秒不超过 30 帧：' + JSON.stringify([fps, i4]));
+        const cv = await J(`const c = document.querySelector('#bgfx canvas'); return { w: c.width, h: c.height, iw: innerWidth, dpr: devicePixelRatio }`);
+        want(cv.w <= Math.round(cv.iw * Math.min(1.5, cv.dpr)) + 1 && cv.w > 0, '画布最多 1.5 倍像素：' + JSON.stringify(cv));
+        const moved = await J(`const a = JSON.stringify(bgfx.dots.slice(0, 3)); await new Promise(r => setTimeout(r, 300)); return a !== JSON.stringify(bgfx.dots.slice(0, 3))`);
+        want(moved, '微粒的位置在变');
+        // F. 后台：画布循环停下
+        await hide(true);
+        const g0 = (await info()).frames; await wait(800); const i5 = await info();
+        want(!i5.raf && i5.frames === g0 && i5.state === 'paused', '后台时微粒不画：' + JSON.stringify([g0, i5]));
+        await hide(false);
+        await wait(500);
+        want((await info()).raf && (await info()).frames > g0, '回来后继续画');
+        // G. 减少动态效果：静止
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await wait(400);
+        const h0 = await info(); await wait(700); const i6 = await info();
+        want(i6.state === 'static' && !i6.raf && i6.frames === h0.frames && i6.frames > 0, '减少动态：微粒只画一张：' + JSON.stringify([h0, i6]));
+        await setFx('drift');
+        const i7 = await info();
+        want(i7.state === 'static' && i7.anims.length === 0 && i7.has, '减少动态：流光没有动画、还显示：' + JSON.stringify(i7));
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+        await wait(400);
+        want((await info()).anims.every(x => x === 'running') && (await info()).anims.length >= 2, '关掉减少动态后又动起来');
+        // H. 设置保存，重开页面还在
+        await J(`flushSave(); return 1`);
+        await openHomebase(b, origin, { page: a });
+        await wait(600);
+        want((await info()).kind === 'fx-drift', '重开页面后还是流光');
+        // I. 关掉：图层和循环都没了
+        await setFx('particles'); await setFx('none');
+        const i8 = await info();
+        want(!i8.has && !i8.raf, '关掉后没有图层和循环：' + JSON.stringify(i8));
+        // J. 写错的值变回关
+        await J(`const L = __hbMock.local.layout; L.page.bgFx = 'fireworks'; L.savedAt = Date.now(); await chrome.storage.local.set({ layout: L }); return 1`);
+        await openHomebase(b, origin, { page: a });
+        await wait(500);
+        want((await J(`return page.bgFx`)) === 'none' && !(await info()).has, '写错的值变回关：' + await J(`return page.bgFx`));
+        // K. 设置面板
+        await J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const sel = await J(`const s = [...document.querySelectorAll('#sideBody select')].find(x => [...x.options].some(o => o.value === 'aurora')); if (!s) return null;
+          s.value = 'aurora'; s.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); return [page.bgFx, document.getElementById('bgfx')?.className]`);
+        want(JSON.stringify(sel) === '["aurora","fx-aurora"]', '设置面板里能选：' + JSON.stringify(sel));
+        await J(`undo(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want((await J(`return page.bgFx`)) === 'none' && !(await info()).has, '能撤销');
+        want(!(await J(`return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'data-samples',
     desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
     async run(b, origin) {

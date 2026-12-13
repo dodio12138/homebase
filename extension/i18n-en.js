@@ -1277,4 +1277,9 @@ window.HB_EN = {
 "私密日历地址": "a secret calendar address",
 "这个地址要用本机密钥：在右侧「本机密钥」里填上。": "This URL needs a key: enter it under “Key on this computer” on the right.",
 "{key} 只能放在网址的路径或参数里，不能放在网站名里。": "{key} can only go in the URL's path or query, not in the site name.",
+"动态效果": "Motion",
+"流光": "Drift",
+"极光": "Aurora",
+"微粒": "Particles",
+"很轻的动画。标签页在后台时停下；系统打开「减少动态效果」时只显示静止的画面。": "A very light animation. It pauses while the tab is in the background, and shows a still picture when your system asks to reduce motion.",
 };
