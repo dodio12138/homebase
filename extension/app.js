@@ -224,8 +224,10 @@ const TYPE_LAY = {
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
+/* 模块注册表（HB-043）：时钟、文字、新闻先搬过去，render / update / dispose 由 HBModules 管；其他模块照旧用 TYPES 和 R */
+function defMod(type, spec) { return HBModules.define(type, spec); }
 const TYPES = {
-  clock: {
+  clock: defMod('clock', {
     name: i18n('时钟'), desc: i18n('时间、日期、问候语'),
     def: { align: 'center', size: 64, hour24: true, seconds: false, showDate: true, greeting: true, face: 'digital', layout: 'line', font: 'page', weight: 300, fill: 'solid', c1: '#4facfe', c2: '#a76bff', anim: 'none', small: true, dial: 'ticks' },
     fields: [
@@ -246,7 +248,8 @@ const TYPES = {
       { k: 'showDate', label: i18n('显示日期'), t: 'toggle' },
       { k: 'greeting', label: i18n('显示问候'), t: 'toggle' },
     ],
-  },
+    render: (b) => clockEl(b), update: clockUpdate,
+  }),
   search: {
     name: i18n('搜索框'), desc: i18n('搜索或直接输入网址'),
     def: { align: 'center', engine: 'google', custom: '', maxWidth: 600, height: 50, placeholder: i18n('搜索或输入网址'), showEngine: true, engineIcon: true, history: true, histCount: 8, recentCount: 0, suggest: true, suggestSrc: 'auto' },
@@ -351,7 +354,7 @@ const TYPES = {
       ...[1, 2, 3, 4, 5, 6].map(i => ({ k: 'l' + i, label: i18nf("字母 {0}（第 {1} 个）", 'Google'[i - 1], i), t: 'color', when: b => b.tone === 'color' })),
     ],
   },
-  text: {
+  text: defMod('text', {
     name: i18n('文字'), desc: i18n('一句话、标语或标题'),
     def: { align: 'center', text: i18n('今天也要加油'), size: 20, weight: 400, color: '' },
     fields: [
@@ -360,7 +363,8 @@ const TYPES = {
       { k: 'weight', label: i18n('粗细'), t: 'seg', opts: [[300, i18n('细')], [400, i18n('常规')], [600, i18n('粗')]] },
       { k: 'color', label: i18n('颜色'), t: 'color', clear: true },
     ],
-  },
+    render: (b) => textEl(b),
+  }),
   calendar: {
     name: i18n('日历'), desc: i18n('月历，可以标出重要的日子'),
     def: { align: 'left', weekStart: 1, events: '', upcoming: 3 },
@@ -370,7 +374,7 @@ const TYPES = {
       { k: 'upcoming', label: i18n('下方列出'), t: 'range', min: 0, max: 8, unit: i18n(' 个'), zero: i18n('不列出') },
     ],
   },
-  rss: {
+  rss: defMod('rss', {
     name: i18n('新闻'), desc: i18n('订阅 RSS / Atom 新闻源'),
     def: { align: 'left', title: i18n('新闻'), feeds: 'https://hnrss.org/frontpage', count: 8, meta: true },
     fields: [
@@ -379,7 +383,8 @@ const TYPES = {
       { k: 'count', label: i18n('显示条数'), t: 'range', min: 3, max: 30, unit: i18n(' 条') },
       { k: 'meta', label: i18n('来源和时间'), t: 'toggle' },
     ],
-  },
+    render: (b, ctx) => rssEl(b, ctx),
+  }),
   quote: {
     name: i18n('名言'), desc: i18n('每天一句，点一下换一句'),
     def: { align: 'center', source: 'builtin', custom: '', mode: 'daily', size: 18, author: true },
@@ -1047,6 +1052,7 @@ function greet(h) { return h < 5 ? i18n('夜深了') : h < 11 ? i18n('早上好'
 
 /* ================= 各模块的渲染 ================= */
 const R = {};
+for (const t of HBModules.types()) R[t] = (n) => HBModules.render(t, n); // 注册表里的模块（HB-043）
 
 const SEG = { a: [8, 5, 52, 'h'], g: [8, 50, 52, 'h'], d: [8, 95, 52, 'h'], f: [5, 8, 47, 'v'], b: [55, 8, 47, 'v'], e: [5, 53, 92, 'v'], c: [55, 53, 92, 'v'] };
 const SEG_ON = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
@@ -1072,7 +1078,7 @@ function analogFace(b) {
     `<circle class="hub" cx="100" cy="100" r="5.5"/></svg>` });
 }
 
-R.clock = (b) => {
+const clockEl = (b) => {
   const face = b.face || 'digital';
   const o = { h24: b.hour24, s: b.seconds, d: b.showDate, g: b.greeting, face, lay: face === 'analog' ? 'line' : (b.layout || 'line'), anim: face === 'digital' ? (b.anim || 'none') : 'none', small: b.small !== false };
   const box = el('div', { className: `clk face-${face} lay-${o.lay} anim-${o.anim} fill-${b.fill || 'solid'}` });
@@ -1133,8 +1139,9 @@ function setPart(e, val, mode) {
 }
 const pad2 = (n) => String(n).padStart(2, '0');
 let dayPeriodFmt = null;
-function tickClock(d) {
-  for (const box of $$('[data-clock]')) {
+/* 时钟每秒更新（HB-043：由 HBModules.tick 对每个还在页面上的时钟调用） */
+function clockUpdate(box, n, d) {
+  {
     const o = JSON.parse(box.dataset.clock);
     const H = d.getHours(), M = d.getMinutes(), S = d.getSeconds();
     if (o.face === 'analog') {
@@ -1154,7 +1161,7 @@ function tickClock(d) {
 
 function tick() {
   const d = new Date();
-  tickClock(d);
+  HBModules.tick(d);
   tickWorld(d);
 }
 setInterval(tick, 1000);
@@ -1976,7 +1983,7 @@ R.logo = (b) => {
     [...'Google'].map((c, i) => el('span', { textContent: c, style: { color: b.tone === 'color' ? (b['l' + (i + 1)] || cols[i]) : (b.mono || 'var(--fg)') } })));
 };
 
-R.text = (b) => el('div', { className: 'txt', textContent: b.text, style: { fontSize: b.size + 'px', fontWeight: b.weight, color: b.color || '' } });
+const textEl = (b) => el('div', { className: 'txt', textContent: b.text, style: { fontSize: b.size + 'px', fontWeight: b.weight, color: b.color || '' } });
 
 /* ================= 顶栏（Gmail、图片、应用、头像） ================= */
 let avatarImage = '', folderAnim = null;
@@ -2164,7 +2171,7 @@ function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60e3);
   return m < 1 ? i18n('刚刚') : m < 60 ? i18nf('{0} 分钟前', m) : m < 1440 ? i18nf('{0} 小时前', Math.round(m / 60)) : i18nf('{0} 天前', Math.round(m / 1440));
 }
-R.rss = async (b) => {
+const rssEl = async (b, ctx) => {
   const box = el('div', { className: 'rss' }, b.title ? el('h4', { textContent: b.title }) : null);
   const feeds = feedList(b);
   if (!feeds.length) { box.append(el('div', { className: 'empty', textContent: i18n('在右侧填写 RSS 地址，一行一个') })); return box; }
@@ -2183,6 +2190,7 @@ R.rss = async (b) => {
   const list = el('div', { className: 'rss-list' }, el('div', { className: 'wx-loading', textContent: i18n('正在获取新闻…') }));
   box.append(list);
   Promise.allSettled(feeds.map(rssGet)).then(rs => {
+    if (ctx && !ctx.alive()) return; // 等结果的时候页面重画了：这个元素已经不在页面上（HB-043）
     const items = rs.filter(r => r.status === 'fulfilled').flatMap(r => r.value.items.map(x => ({ ...x, s: r.value.src })));
     if (feeds.length > 1) items.sort((a, z) => z.d - a.d);
     const err = rs.find(r => r.status === 'rejected')?.reason;

@@ -13,7 +13,7 @@ const Tpl = require('../../extension/core/template.js');
 const ext = (p) => new URL('../../extension/' + p, import.meta.url);
 const index = JSON.parse(readFileSync(ext('catalog/index.json'), 'utf8'));
 const app = readFileSync(ext('app.js'), 'utf8');
-const TYPES = [...app.matchAll(/^ {2}([a-z]+): \{\n {4}name: i18n\(/gm)].map(m => m[1]);
+const TYPES = [...app.matchAll(/^ {2}([a-z]+): (?:defMod\('[a-z]+', )?\{\n {4}name: i18n\(/gm)].map(m => m[1]);
 const ctx = { appVersion: '2.2.9', themes: T.BUILTIN.map(t => t.id), recipes: R.LIST.map(r => r.id), types: TYPES };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 

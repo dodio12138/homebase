@@ -9,13 +9,14 @@ const T = require('../../extension/core/theme.js');
 const Tpl = require('../../extension/core/template.js');
 const B = require('../../extension/core/backup.js');
 const app = readFileSync(new URL('../../extension/app.js', import.meta.url), 'utf8');
-const TYPES = [...app.matchAll(/^ {2}([a-z]+): \{\n {4}name: i18n\(/gm)].map(m => m[1]);
+const TYPES = [...app.matchAll(/^ {2}([a-z]+): (?:defMod\('[a-z]+', )?\{\n {4}name: i18n\(/gm)].map(m => m[1]);
 const EN = (() => { const w = {}; new Function('window', readFileSync(new URL('../../extension/i18n-en.js', import.meta.url), 'utf8'))(w); return w.HB_EN || {}; })();
 
 test('四套官方配方：研究、开发、工作、极简，id 不重复，主题都是内置主题', () => {
   assert.deepEqual(R.LIST.map(r => r.id), ['research', 'dev', 'work', 'minimal']);
   for (const r of R.LIST) assert.ok(T.BUILTIN.some(t => t.id === r.theme), r.id + ' 的主题 ' + r.theme);
   assert.ok(TYPES.length > 15, '从 app.js 读到模块类型：' + TYPES.length);
+  for (const t of ['clock', 'text', 'rss', 'search', 'note']) assert.ok(TYPES.includes(t), '读到 ' + t + '（注册表里的模块也要读到，HB-043）');
 });
 test('配方都能当布局模板检查通过：模块都认识、不要权限、不读网络、没有 CSS', () => {
   for (const r of R.LIST) {

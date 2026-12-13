@@ -1339,6 +1339,81 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'module-registry',
+    desc: '模块注册表和生命周期（HB-043）：时钟、文字、新闻走注册表，说明和 TYPES 一致、所有模块的字段都有默认值；时钟每秒更新；重画、换分页后旧实例清理、不泄漏，新的照常更新；新闻结果回来前页面重画：不往旧元素里写；时钟出错不影响别的模块；编辑时改设置照常生效；英文',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const seed = typical();
+      const { page: a } = await openHomebase(b, origin, { seed });
+      await a.front(); // 后台标签页的定时器会被放慢：要看每秒更新，得放在前台
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const sleep = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        // 等秒数变化：最多 5 秒（机器忙或屏幕关了时定时器会被推迟，只要会变就算对）
+        const secChanges = (sel) => J(`const q = () => document.querySelector(${JSON.stringify(sel)})?.dataset.v; const a0 = q(); const t = Date.now();
+          while (Date.now() - t < 5000) { await new Promise(r => setTimeout(r, 200)); const v = q(); if (a0 && v && v !== a0) return [a0, v]; } return [a0, q() ?? null, 'unchanged']`);
+        const counts = `({ st: HBModules.stats().byType, dom: { clock: document.querySelectorAll('.node[data-type=clock]').length, text: document.querySelectorAll('.node[data-type=text]').length, rss: document.querySelectorAll('.node[data-type=rss]').length } })`;
+        // A. 注册了哪些、和 TYPES 一致、所有模块的说明都合格
+        const reg = await J(`return { types: HBModules.types(), same: HBModules.types().every(t => TYPES[t] === HBModules.get(t) && typeof R[t] === 'function'),
+          bad: Object.entries(TYPES).filter(([t, T]) => !T.container).map(([t, T]) => [t, HBModules.check(t, { render: () => 0, ...T })]).filter(([, e]) => e.length) }`);
+        want(JSON.stringify(reg.types) === '["clock","text","rss"]' && reg.same, '注册表里应该是时钟、文字、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
+        want(!reg.bad.length, '所有模块的说明都要合格（字段有默认值、类型认识）：' + JSON.stringify(reg.bad));
+        // B. 实例数和页面上的一样；时钟每秒更新
+        let c = await J(`return ${counts}`);
+        want(c.st.clock === c.dom.clock && c.st.text === c.dom.text && c.st.rss === c.dom.rss && c.dom.clock >= 2, '实例数和页面上的模块数一样：' + JSON.stringify(c));
+        const t1 = await J(`return [...document.querySelectorAll('.node[data-type=clock] .clock')].map(x => x.textContent)`);
+        const now = await J(`const d = new Date(); return [d.getHours(), d.getMinutes()]`);
+        const mm = [now[1], (now[1] + 59) % 60].map(m => String(m).padStart(2, '0')); // 正好跨过整分钟时也算对
+        want(t1.length && t1.every(x => mm.some(m => x.includes(m))), '时钟显示现在的时间：' + JSON.stringify([t1, now]));
+        await J(`walk(root, n => { if (n.type === 'clock') n.seconds = true; }); render(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const sc = await secChanges('.node[data-type=clock] [data-p=s]');
+        want(sc.length === 2, '显示秒时每秒更新：' + JSON.stringify(sc));
+        // B2. 别的模块画得慢（整页 1.5 秒后才放上去）：先画好的时钟不能在放上去之前被清理掉
+        await J(`window.__lg = R.logo; R.logo = async (n) => { await new Promise(r => setTimeout(r, 1500)); return window.__lg(n); }; await render(); R.logo = window.__lg; await new Promise(r => setTimeout(r, 300)); return 1`);
+        const sb = await secChanges('.node[data-type=clock] [data-p=s]');
+        c = await J(`return ${counts}`);
+        want(sb.length === 2 && c.st.clock === c.dom.clock, '整页画得慢时时钟照常更新：' + JSON.stringify([sb, c]));
+        // C. 重画 5 次：旧的清理、不泄漏
+        const d0 = await J(`return HBModules.stats().disposed`);
+        await J(`for (let i = 0; i < 5; i++) { render(); await new Promise(r => setTimeout(r, 150)); } await new Promise(r => setTimeout(r, 1200)); return 1`);
+        c = await J(`return ${counts}`);
+        const d1 = await J(`return HBModules.stats().disposed`);
+        want(c.st.clock === c.dom.clock && c.st.text === c.dom.text && c.st.rss === c.dom.rss, '重画后实例数还是和页面上的一样（不泄漏）：' + JSON.stringify(c));
+        want(d1 - d0 >= 5 * (c.dom.clock + c.dom.text + c.dom.rss), '重画后旧实例要清理：' + (d1 - d0));
+        // D. 换分页：分页里的时钟清理，换回来后新的照常更新
+        const tabClock = await J(`return !!document.querySelector('.tabset .node[data-type=clock]')`);
+        want(tabClock, '（前提）分页第 1 页里有时钟');
+        await J(`[...document.querySelectorAll('.tabset .tabbar button')][1].click(); await new Promise(r => setTimeout(r, 1300)); return 1`);
+        c = await J(`return ${counts}`);
+        want(c.st.clock === c.dom.clock, '换到第 2 页后分页里的时钟清理掉：' + JSON.stringify(c));
+        await J(`[...document.querySelectorAll('.tabset .tabbar button')][0].click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const ts = await secChanges('.tabset .node[data-type=clock] [data-p=s]');
+        want(ts.length === 2, '换回第 1 页后分页里的时钟照常更新：' + JSON.stringify(ts));
+        // E. 新闻：结果回来前页面重画，不往旧元素里写
+        await J(`window.__rg = rssGet; rssGet = (u) => new Promise(r => setTimeout(() => r({ src: 'late', items: [{ t: 'LATE-ITEM', u: 'https://feeds.example.com/x', d: Date.now() }] }), 900)); render(); await new Promise(r => setTimeout(r, 300)); window.__old = document.querySelector('.rss-list'); render(); await new Promise(r => setTimeout(r, 1400)); return 1`);
+        const rs = await J(`return { old: window.__old.textContent, cur: document.querySelector('.rss-list')?.textContent, conn: window.__old.isConnected }`);
+        want(!rs.conn && !rs.old.includes('LATE-ITEM') && /LATE-ITEM/.test(rs.cur || ''), '新闻结果回来时：旧元素不写，新的照常显示：' + JSON.stringify(rs));
+        await J(`rssGet = window.__rg; return 1`);
+        // F. 时钟的 update 出错：别的模块照常（世界时钟用的是旧的每秒更新），页面不报错
+        await J(`window.__cu = HBModules.get('clock').update; HBModules.get('clock').update = () => { throw new Error('boom'); }; const w = console.warn; console.warn = () => {}; window.__w = w; return 1`);
+        const w1 = await J(`return document.querySelector('.node[data-type=worldclock]')?.textContent`);
+        await sleep(3500);
+        const st = await J(`return HBModules.stats().updateErrors`);
+        await J(`HBModules.get('clock').update = window.__cu; console.warn = window.__w; render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(st >= 3, '时钟出错要记下：' + st);
+        want((await secChanges('.node[data-type=clock] [data-p=s]')).length === 2, '修好后重画，时钟照常更新');
+        want(typeof w1 === 'string', '（前提）有世界时钟');
+        // G. 编辑时改设置：文字和时钟
+        await J(`setEditing(true); const n = (function f(x) { if (x.type === 'text') return x; for (const k of x.kids || []) { const r = f(k); if (r) return r; } })(root); select(n.id); await new Promise(r => setTimeout(r, 300));
+          const ta = document.querySelector('#side textarea'); ta.value = 'REGISTRY-TEXT'; ta.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(/REGISTRY-TEXT/.test(await J(`return document.querySelector('.node[data-type=text]').textContent`)), '编辑面板改文字照常生效');
+        await J(`setEditing(false); return 1`);
+        want(!(await J(`return window.__hbErrors || []`)).length, '不该有报错：' + JSON.stringify(await J(`return window.__hbErrors || []`)));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
     name: 'named-versions',
     desc: '命名版本和版本历史（HB-041）：起名字存一份（空名字不存）；列表分「命名的版本」「自动保存」，只列这个空间的；恢复前先比较、列出会变什么（会换掉的内容标出来）、取消不改；勾选后把现在的样子另存为命名版本，恢复后能撤销；和现在一样时说明；改名（空名字不改）、删除和撤销删除；自动保存再多也挤不掉命名的；命名满 20 份时说明；以前的快照照常列出；命令面板；对比度和无名控件',
     async run(b, origin) {
