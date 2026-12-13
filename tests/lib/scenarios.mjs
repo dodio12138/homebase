@@ -1339,6 +1339,135 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'privacy',
+    desc: '隐私 / 演示模式（HB-039）：快捷键一键进入；便签、待办、网站、书签、城市、订阅、日历、倒计时、自己的名言、标签页标题都换成占位，DOM 里找不到；天气、订阅、搜索建议、Google 图标不再联网；搜索框不列搜索记录；命令面板不列网站和书签；不能编辑；布局数据一点不变；重新打开时私人内容一次也没画出来；别的标签页跟着开关；底部标记可以退出，退出后一切照旧；可以只藏选中的类别；对比度、无名控件；英文',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const seed = typical(), L = seed.local.layout;
+      const walkS = (n, f) => { f(n); (n.kids || []).forEach(k => walkS(k, f)); };
+      walkS(L.root, n => {
+        if (n.type === 'note') n.text = 'SECRET-NOTE ' + n.id;
+        if (n.type === 'todo') n.items = [{ id: 't1', text: 'SECRET-TODO', done: false }];
+        if (n.type === 'shortcuts') { n.source = 'list'; n.links = [{ title: 'SECRET-SITE', url: 'https://secret.example.com/home' }]; n.groups = [{ id: 'g1', title: 'SECRET-GROUP', links: [{ title: 'G', url: 'https://secret.example.com/g' }] }]; }
+        if (n.type === 'link') { n.text = 'SECRET-LINK'; n.url = 'https://secret.example.com/link'; }
+        if (n.type === 'calendar') n.events = '12-25 SECRET-EVENT';
+        if (n.type === 'countdown') n.title = 'SECRET-COUNT';
+        if (n.type === 'text') n.text = 'SECRET-TEXT';
+        if (n.type === 'quote') { n.source = 'custom'; n.custom = 'SECRET-QUOTE — Me'; }
+        if (n.type === 'rss') n.feeds = 'https://feeds.example.com/priv.xml';
+      });
+      L.page.title = 'SECRET-TITLE'; L.page.iconSrc = 'google'; L.page.bgType = 'image';
+      seed.local.bgImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      const bgImg = () => a.eval(`getComputedStyle(document.querySelector('#bg')).backgroundImage.includes('data:image')`);
+      seed.local.searchHist = ['SECRET-SEARCH one', 'SECRET-SEARCH two'];
+      seed.local.shelf = { v: 1, later: [], sessions: [{ id: 's1', name: 'SECRET-SESSION', space: 'default', at: 1, links: [{ title: 'S', url: 'https://secret.example.com/s' }] }] };
+      const LEAK = ['SECRET-', 'secret.example.com', 'Testville', 'priv 第', 'feeds.example.com/priv'];
+      const { page: a } = await openHomebase(b, origin, { seed });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const leaks = (p = a) => p.eval(`(() => { const h = document.body.outerHTML + ' ' + document.body.textContent + ' ' + document.title; return ${JSON.stringify(LEAK)}.filter(x => h.includes(x)); })()`);
+      const data = () => a.eval(`JSON.stringify({ page, root })`);
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`;
+      const key = (p = a) => p.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '>', code: 'Period', shiftKey: true, ctrlKey: true, metaKey: true, bubbles: true })), 1`);
+      try {
+        await a.front(); await sleep2(1500);
+        // A. 没开时都看得见（确认种子有效）
+        const before = await leaks();
+        want(['SECRET-', 'secret.example.com', 'Testville'].every(x => before.includes(x)), '没开隐私模式时应该看得见私人内容：' + JSON.stringify(before));
+        want(await bgImg(), '没开时显示自己的背景图片');
+        const d0 = await data(), st0 = await a.eval(`chrome.storage.local.get('layout').then(x => JSON.stringify(x.layout))`);
+        // B. 快捷键进入
+        a.external.length = 0;
+        await key(); await sleep2(1500);
+        want(await a.eval(`privacy.on`), '快捷键应该进入隐私模式');
+        want(!(await leaks()).length, '隐私模式下 DOM 里不该有私人内容：' + JSON.stringify(await leaks()));
+        want(!(await bgImg()), '隐私模式下不显示自己的背景图片');
+        want(await a.eval(`document.title`) === '新标签页', '标签页标题换成默认：' + await a.eval(`document.title`));
+        const ph = await J(`return [...document.querySelectorAll('.priv-ph')].map(x => x.textContent)`);
+        want(ph.length >= 12 && ph.some(t => t === '便签 · 隐私模式下隐藏') && ph.some(t => t === '天气 · 隐私模式下隐藏'), '私人模块换成占位：' + JSON.stringify(ph));
+        want(await a.eval(`document.querySelectorAll('.clock, .search').length >= 2`), '时钟、搜索框照常显示');
+        want(await a.eval(`!!document.querySelector('#privBar') && document.querySelector('#privBar').textContent.includes('隐私模式')`), '底部要有「隐私模式」标记');
+        want(/已进入隐私模式/.test(await a.eval(toasts)), '进入时提示：' + await a.eval(toasts));
+        // C. 搜索框：不列搜索记录、不联网要建议
+        await J(`const i = document.querySelector('.search input'); i.focus(); i.value = 'SEC'; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 900)); return 1`);
+        want(!(await leaks()).length, '搜索框不该列出搜索记录：' + JSON.stringify(await leaks()));
+        await J(`const i = document.querySelector('.search input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.blur(); return 1`);
+        // D. 命令面板：不列网站、书签
+        const pal = await J(`openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); const a1 = document.querySelector('.pal').textContent;
+          i.value = 'SECRET'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 600)); const a2 = document.querySelector('.pal').textContent;
+          i.value = '隐私'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); const a3 = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent);
+          i.value = 'Stack'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 800)); const a4 = document.querySelector('.pal').textContent; closePalette(); return { a1, a2, a3, a4 }`);
+        want(!/SECRET-SITE|SECRET-LINK|SECRET-SESSION|SECRET-GROUP|secret\.example|正在搜索书签/.test(pal.a1 + pal.a2), '命令面板不该列出网站、会话、入口组，不搜书签：' + (pal.a1 + pal.a2).slice(0, 300));
+        want(!/stackoverflow\.com|正在搜索书签/.test(pal.a4), '命令面板不该搜书签：' + pal.a4.slice(0, 200));
+        want(pal.a3.some(t => t.includes('退出隐私模式')), '命令面板里有「退出隐私模式」：' + JSON.stringify(pal.a3));
+        // E. 不联网
+        want(!a.external.length, '隐私模式下不该联网（天气、订阅、搜索建议、图标）：' + JSON.stringify(a.external.slice(0, 5)));
+        // F. 不能编辑
+        await a.eval(`document.querySelectorAll('.toast').forEach(t => t.remove()); document.querySelector('#editBtn').click(); 1`); await sleep2(300);
+        want(!(await a.eval(`editing`)) && /隐私模式下不能编辑/.test(await a.eval(toasts)), '隐私模式下不能编辑：' + await a.eval(toasts));
+        // G. 数据一点不变
+        want(await data() === d0, '布局数据不该变');
+        want(await a.eval(`chrome.storage.local.get('layout').then(x => JSON.stringify(x.layout))`) === st0, '存储里的布局不该变');
+        // H. 重新打开：私人内容一次也没画出来
+        await a.addInit(`(() => { window.__leak = []; const L = ${JSON.stringify(LEAK)}; const chk = (s) => { if (s) for (const x of L) if (s.includes(x) && !window.__leak.includes(x)) window.__leak.push(x); };
+          new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') chk(m.target.data); else if (m.type === 'attributes') chk(m.target.getAttribute?.(m.attributeName)); else for (const n of m.addedNodes) chk(n.outerHTML || n.textContent); } chk(document.title); })
+            .observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
+        a.external.length = 0;
+        await openHomebase(b, origin, { page: a }); await sleep2(1500);
+        want(await a.eval(`privacy.on && !!document.querySelector('#privBar')`), '重新打开还是隐私模式');
+        want(!(await a.eval(`JSON.stringify(window.__leak)`)).includes('SECRET') && (await a.eval(`window.__leak.length`)) === 0, '重新打开时私人内容画出来过：' + await a.eval(`JSON.stringify(window.__leak)`));
+        want(!a.external.length, '重新打开时不该联网：' + JSON.stringify(a.external.slice(0, 5)));
+        // I. 别的标签页跟着变；底部标记退出
+        const { page: c } = await openHomebase(b, origin, { context: a.ctx }); await sleep2(1000);
+        want(await c.eval(`privacy.on`) && !(await leaks(c)).length, '另一个标签页也是隐私模式');
+        await a.front();
+        await a.eval(`document.querySelector('#privBar button').click(), 1`); await sleep2(1500);
+        want(!(await a.eval(`privacy.on`)) && !(await a.eval(`!!document.querySelector('#privBar')`)), '点「退出」应该退出');
+        const back = await leaks();
+        want(['SECRET-', 'secret.example.com'].every(x => back.includes(x)) && await a.eval(`document.title`) === 'SECRET-TITLE', '退出后一切照旧：' + JSON.stringify(back));
+        want(await data() === d0, '退出后布局数据不变');
+        want(await bgImg(), '退出后背景图片回来');
+        await sleep2(800);
+        want(!(await c.eval(`privacy.on`)) && (await leaks(c)).includes('SECRET-'), '另一个标签页跟着退出');
+        await c.close();
+        // J. 只藏选中的类别
+        await J(`setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 300));
+          const row = [...document.querySelectorAll('#sideBody .priv-opts > *')].find(x => x.textContent.includes('自己写的内容')); row.querySelector('.sw').click(); await new Promise(r => setTimeout(r, 400));
+          [...document.querySelectorAll('#sideBody button')].find(x => x.textContent.startsWith('进入隐私模式')).click(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        const part = await leaks();
+        want(await a.eval(`privacy.on && !editing && privacy.hide.content === false`), '设置里进入、退出编辑、内容不藏：' + await a.eval(`JSON.stringify(privacy)`));
+        want(part.includes('SECRET-') && !part.includes('secret.example.com') && await a.eval(`[...document.querySelectorAll('textarea')].some(t => t.value.startsWith('SECRET-NOTE')) && !document.body.outerHTML.includes('SECRET-SITE')`), '只藏网站、不藏便签：' + JSON.stringify(part));
+        want(await a.eval(`chrome.storage.local.get('privacy').then(x => x.privacy.hide.content === false && x.privacy.on === true)`), '选项存在这台设备');
+        // J2. 隐私模式下搜过的不记
+        await J(`const i = document.querySelector('.search input'); i.focus(); i.value = 'demo query'; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 200));
+          i.closest('form').requestSubmit(); return 1`).catch(() => {});
+        await sleep2(1200);
+        await a.goto(`${origin}/ext/index.html`); await a.eval(`__hbWaitReady(20000)`, { timeout: 25000 }); await sleep2(500);
+        want(await a.eval(`chrome.storage.local.get('searchHist').then(x => !(x.searchHist || []).includes('demo query'))`), '隐私模式下搜过的不该记下来');
+        // K. 无障碍
+        const ax = await J(`const b = document.querySelector('#privBar'), p = document.querySelector('.priv-ph'); return { u: __hbA11y.unnamed(b), l: [...__hbA11y.lowContrast(b), ...__hbA11y.lowContrast(p)] }`);
+        want(!ax.u.length && !ax.l.length, '标记和占位的对比度、名字：' + JSON.stringify(ax));
+        await J(`page.mode = 'dark'; applyPage(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const axd = await J(`return [...__hbA11y.lowContrast(document.querySelector('#privBar')), ...__hbA11y.lowContrast(document.querySelector('.priv-ph'))]`);
+        want(!axd.length, '深色下对比度：' + JSON.stringify(axd));
+        // Z. 从没打开过的设备：一开始就是隐私模式（只藏内容、不藏网站）——第一次画就不联网、不画私人内容，网站图标不向网站或 Google 要
+        const seed2 = JSON.parse(JSON.stringify(seed)); seed2.local.privacy = { on: true, hide: { links: false, history: false } };
+        const { page: z } = await openHomebase(b, origin, { seed: seed2 }); await sleep2(2000);
+        try {
+          await z.eval(`(async () => { const i = document.querySelector('.search input'); i.focus(); i.value = 'exam'; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 1200)); return 1 })()`);
+          want(!z.external.length, '一开始就是隐私模式时不该联网（包括搜索建议）：' + JSON.stringify(z.external.slice(0, 5)));
+          want(await z.eval(`document.body.textContent.includes('SECRET-SITE') && !document.body.outerHTML.includes('SECRET-TODO') && document.querySelectorAll('.priv-ph').length > 5`), '只藏内容时网站照常显示、待办藏起来');
+        } finally { await z.close(); }
+        // L. 英文
+        await J(`page.mode = 'light'; page.lang = 'en'; save(); flushSave(); return 1`); await openHomebase(b, origin, { page: a }); await sleep2(1200);
+        const en = await J(`return { ph: [...document.querySelectorAll('.priv-ph')].map(x => x.textContent), bar: document.querySelector('#privBar')?.textContent }`);
+        want(en.ph.some(t => /^Weather · hidden in privacy mode$/.test(t)) && /Privacy mode/.test(en.bar || ''), '英文：' + JSON.stringify(en).slice(0, 300));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'catalog',
     desc: '官方模板目录（HB-038）：「页面」里的「模板目录…」打开对话框（焦点在筛选上、没有无名控件、对比度够），列出 7 个主题和 4 个配方，每条有预览图、作者、版本、许可和适用版本；可以只看主题或配方；套用主题直接换（一次撤销），套用配方先弹配方预览；下载文件内容对得上；文件被改过不下载；版本太新的条目说明原因、不能套用；目录读不了时提示；只读扩展自己的文件、不联网；命令面板里有；英文界面是英文',
     async run(b, origin) {

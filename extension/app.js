@@ -579,6 +579,7 @@ let page = clone(DEFAULT_PAGE);
 let root = defaultTree();
 let bgImage = '';
 let editing = false, selId = null, tab = 'page';
+let privacy = HBPrivacy.clean(null); // 隐私 / 演示模式（HB-039）：只存在这台设备，启动时读
 let myThemes = [], themePv = null; // 我的主题、正在预览的主题 { theme, errors }（HB-016，见「主题库」一节）
 const openFolder = {};
 
@@ -822,6 +823,15 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   const rest = ids.filter(id => ch[HBSync.SP_META + id].newValue);
   if (rest.length) pullSpaces(rest);
 });
+/* 隐私模式在别的标签页开关、改了选项：这里跟着变（HB-039） */
+chrome.storage.onChanged?.addListener((ch, area) => {
+  if (area !== 'local' || !ch.privacy || !booted) return;
+  const next = HBPrivacy.clean(ch.privacy.newValue);
+  if (JSON.stringify(next) === JSON.stringify(privacy)) return;
+  const was = privacy.on; privacy = next;
+  if (next.on && editing) setEditing(false);
+  if (was !== next.on || next.on) privApply();
+});
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'sync' || !ch.syncMeta?.newValue) return;
   if (!booted) { syncWhileBoot = true; return; }
@@ -890,12 +900,12 @@ function applyPage() {
   ($('#userCss') || document.head.appendChild(el('style', { id: 'userCss' }))).textContent = SAFE || page.cssOff ? '' : page.css || '';
   checkNarrow();
   const bg = $('#bg');
-  const img = L.bgType === 'image' && bgImage;
+  const img = L.bgType === 'image' && bgImage && !HBPrivacy.hides('bg', privacy);
   r.classList.toggle('has-image', !!img);
   bg.style.background = look.bg || (img ? `center / cover no-repeat url("${bgImage}")` : 'var(--base)');
   bg.style.filter = L.blur ? `blur(${L.blur}px)` : '';
   bg.style.setProperty('--dim', (L.dim / 100).toString());
-  document.title = page.title || i18n('新标签页');
+  document.title = (!HBPrivacy.hides('title', privacy) && page.title) || i18n('新标签页');
   if (!themePv) try {
     localStorage.setItem('boot', JSON.stringify({
       style: r.getAttribute('style') || '', mode: r.dataset.mode,
@@ -908,7 +918,7 @@ function applyPage() {
 /* ================= 工具函数 ================= */
 const fav = (url, size = 64) => `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(url)}&size=${size}`;
 const siteIcon = (url) => {
-  if (page.iconSrc !== 'google') return fav(url);
+  if (iconSrcMode() !== 'google') return fav(url);
   try { return `https://www.google.com/s2/favicons?sz=128&domain=${encodeURIComponent(new URL(url).hostname)}`; } catch (_) { return fav(url); }
 };
 /* 网站图标：Chrome 没缓存某个网址的图标时，会返回一个灰色地球（加载是成功的，所以 onerror 抓不到）。
@@ -942,7 +952,7 @@ function iconCands(url) {
 }
 const s2Icon = (url) => { try { return `https://www.google.com/s2/favicons?sz=128&domain=${encodeURIComponent(new URL(url).hostname)}`; } catch (_) { return ''; } };
 /* 图标来源：'local' 只用 Chrome 本机缓存；'site' 再向网站自己要 /favicon.ico（默认）；'google' 再加 Google 图标服务 */
-const iconSrcMode = () => page.iconSrc || 'site';
+const iconSrcMode = () => HBPrivacy.netOff('icons', privacy) ? 'local' : page.iconSrc || 'site'; // 隐私模式：只用本机缓存的图标
 let iconStore = null, iconStoreT = null;
 const ICON_TTL = 864e5; // 联网找到 / 找不到的结果记一天，避免每开一个标签页都重新请求
 async function loadIconStore() {
@@ -1233,6 +1243,7 @@ const SUGGEST = {
 };
 const sugCache = new Map();
 async function fetchSuggest(src, v) {
+  if (HBPrivacy.netOff('suggest', privacy)) return []; // 隐私模式：输入的字不发出去
   const k = src + '\n' + v;
   if (sugCache.has(k)) return sugCache.get(k);
   const [url, pick] = SUGGEST[src];
@@ -1259,7 +1270,7 @@ R.search = (b) => {
     if (isUrl(v)) { openUrl(/^https?:\/\//.test(v) ? v : 'https://' + v, page.searchTarget); return; }
     const tpl = key === 'custom' ? b.custom : eng[1];
     const nav = () => { openUrl(tpl.replace('%s', encodeURIComponent(v)), page.searchTarget); };
-    if (b.history) addHist(v).finally(nav); else nav();
+    if (b.history && !HBPrivacy.hides('history', privacy)) addHist(v).finally(nav); else nav(); // 隐私模式下搜过的不记
   };
   let items = [], sel = -1, mode = '', token = 0, typed = '', timer = 0;
   const src = b.suggestSrc && b.suggestSrc !== 'auto' ? b.suggestSrc : (SUGGEST[key] ? key : 'google');
@@ -1316,11 +1327,12 @@ R.search = (b) => {
     const v = typed.trim(), q = v.toLowerCase();
     const my = ++token;
     clearTimeout(timer);
-    if (!b.history && !(v && b.suggest)) { if (mode === 'sg') close(); return; }
-    const hist = b.history ? await getAllSearches() : [];
+    const useHist = b.history && !HBPrivacy.hides('history', privacy); // 隐私模式：不列搜索记录和最近访问
+    if (!useHist && !(v && b.suggest && !HBPrivacy.netOff('suggest', privacy))) { if (mode === 'sg') close(); return; }
+    const hist = useHist ? await getAllSearches() : [];
     const qs = v ? hist.filter(h => h !== v && h.toLowerCase().includes(q)).slice(0, 4) : hist.slice(0, b.histCount ?? 8);
     let pages = [];
-    if (b.history && chrome.history?.search) {
+    if (useHist && chrome.history?.search) {
       try {
         // 没输入时显示最近访问的网页；输入时显示匹配的浏览记录
         const res = await chrome.history.search(v ? { text: v, startTime: 0, maxResults: 30 } : { text: '', startTime: Date.now() - 30 * 864e5, maxResults: 80 });
@@ -2553,10 +2565,49 @@ function applyLay(w, n, par) {
     }
   }
 }
+/* ================= 隐私 / 演示模式（HB-039，判断在 core/privacy.js） =================
+   只改显示：私人内容的模块整块换成占位、停掉联网的组件、标签页标题和背景图换成默认的；布局数据不动，退出后照旧 */
+const PRIV_CAT = { content: i18n('自己写的内容'), links: i18n('网站和书签'), history: i18n('搜索记录、最近访问和稍后读'), place: i18n('所在城市（天气）'), avatar: i18n('头像'), feeds: i18n('订阅'), title: i18n('标签页标题'), bg: i18n('自己的背景图片') };
+const PRIV_NET = { weather: i18n('天气'), rss: i18n('订阅'), suggest: i18n('搜索建议'), icons: i18n('联网取网站图标') };
+function privPh(n, why) {
+  const net = why.startsWith('net:');
+  return el('div', { className: 'priv-ph', role: 'note' }, icoEl('eyeoff'),
+    el('span', { textContent: i18nf(net ? '{0} · 隐私模式下不联网' : '{0} · 隐私模式下隐藏', TYPES[n.type]?.name || n.type) }));
+}
+function privBar() {
+  let b = $('#privBar');
+  if (!privacy.on) { b?.remove(); return; }
+  if (!b) {
+    b = el('div', { id: 'privBar', className: 'priv-bar', role: 'status' }, icoEl('eyeoff'), el('span', { textContent: i18n('隐私模式') }),
+      el('button', { type: 'button', textContent: i18n('退出'), ariaLabel: i18n('退出隐私模式'), onclick: () => setPrivacy(false) }));
+    document.body.append(b);
+  }
+}
+function setPrivacy(on, quiet) {
+  if (on && editing) setEditing(false);
+  privacy = { ...privacy, on: !!on };
+  chrome.storage.local.set({ privacy }).catch(() => {});
+  privApply();
+  if (!quiet) toast(on ? i18nf('已进入隐私模式：私人内容已隐藏，联网的组件已停用。{0} 退出', KEYS.privacy) : i18n('已退出隐私模式'));
+}
+function privApply() { applyPage(); privBar(); render(); if (editing) renderSide(); }
+function privacySection() {
+  const saveP = () => { chrome.storage.local.set({ privacy }).catch(() => {}); renderSide(); };
+  const box = (map, obj) => el('div', { className: 'priv-opts' }, Object.entries(map).map(([k, label]) => field({ k, label, t: 'toggle' }, obj, saveP)));
+  return [
+    el('p', { className: 'hint', textContent: i18n('给别人看屏幕、录屏或演示时用：选中的内容换成占位，联网的组件停用，不能编辑。只改显示，布局不变，退出后一切照旧。这个设置只在这台设备上。') }),
+    el('h6', { textContent: i18n('隐藏') }), box(PRIV_CAT, privacy.hide),
+    el('h6', { textContent: i18n('停用') }), box(PRIV_NET, privacy.net),
+    el('p', { className: 'hint', textContent: i18n('停用联网取图标后，只用浏览器本机缓存的网站图标。') }),
+    el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18nf('进入隐私模式（{0}）', KEYS.privacy), onclick: () => setPrivacy(true) })),
+  ];
+}
 /* 按模块隔离（HB-013）：一个模块报错只影响它自己，显示原因和「重试」；
    一个模块 MOD_SLOW 毫秒还没画完，先放一个占位继续画别的，画完再换上（否则整页都在等它，之后的更新也会卡住） */
 const MOD_SLOW = 3000;
 async function guardRender(n) {
+  const why = HBPrivacy.hideCat(n, privacy);
+  if (why) return privPh(n, why); // 隐私模式：整块换成占位，不读内容、不联网
   const p = Promise.resolve().then(() => R[n.type](n));
   let timer;
   const r = await Promise.race([p.then(v => ({ v }), e => ({ e })), new Promise(ok => { timer = setTimeout(() => ok({ slow: true }), MOD_SLOW); })]);
@@ -3947,6 +3998,7 @@ function renderSideBody() {
       resetPage();
     } });
     put(el('h5', { textContent: i18n('工作空间') }), spacesSection());
+    put(el('h5', { textContent: i18n('隐私模式') }), ...privacySection());
     put(
       el('h5', { textContent: i18n('备份与迁移') }),
       el('div', { className: 'btns' },
@@ -3968,7 +4020,7 @@ function renderSideBody() {
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
         el('strong', { textContent: 'Homebase' }), el('small', { textContent: i18nf("版本 {0} · 点工具栏上的图标可以把当前网页加到主页", chrome.runtime.getManifest?.().version || '') }))),
       el('h5', { textContent: i18n('快捷键') }),
-      el('p', { className: 'hint', textContent: i18nf('/ ：跳到搜索框　　{0} / {1}：撤销 / 重做（编辑时）　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全', KEYS.undo, KEYS.redo) }));
+      el('p', { className: 'hint', textContent: i18nf('/ ：跳到搜索框　　{0} / {1}：撤销 / 重做（编辑时）　　{2}：隐私模式　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全', KEYS.undo, KEYS.redo, KEYS.privacy) }));
   }
 }
 const TAB_ICON = { page: 'layout', block: 'blocks', colors: 'palette', more: 'more' };
@@ -4620,6 +4672,7 @@ function swapSide() { const sb = $('#sideBody'); sb.classList.remove('swap'); vo
 
 /* ================= 编辑模式开关 ================= */
 function setEditing(on) {
+  if (on && privacy.on) { toast(i18n('隐私模式下不能编辑'), { t: i18n('退出隐私模式'), run: () => setPrivacy(false) }); return; } // 编辑面板会露出内容
   if (!on) endThemePreview();
   if (!on && pvNarrow) { pvWidth = 0; pvNarrow = false; document.documentElement.classList.remove('pv-narrow'); document.documentElement.style.removeProperty('--pv-w'); setTimeout(checkNarrow, 50); }
   editing = on;
@@ -4644,6 +4697,7 @@ document.addEventListener('keydown', (e) => {
   // 命令面板（HB-027）：⌘K / Ctrl+K。Mac 上文字框里的 Ctrl+K 是删到行尾，留给系统
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyK' && !imeBusy(e) && !(IS_MAC && e.ctrlKey && !e.metaKey && typing && !pal)) { e.preventDefault(); openPalette(); return; }
   if (pal) return; // 面板开着时其他快捷键不管
+  if (mod && e.shiftKey && !e.altKey && e.code === 'Period' && !imeBusy(e)) { e.preventDefault(); setPrivacy(!privacy.on); return; } // 隐私模式（HB-039）
   if (mod && !e.altKey && e.key.toLowerCase() === 'z' && editing && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y' && editing && !typing) { e.preventDefault(); redo(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && editing && !typing && multiOn()) { e.preventDefault(); batch('remove'); return; }
@@ -4702,6 +4756,7 @@ function palCommands() {
     { id: 'sync', t: i18n('同步设置'), k: 'sync account chrome 账号', i: 'spaces', run: openSyncPanel },
     { id: 'snapshots', t: i18n('以前的版本'), k: 'history versions snapshot restore backup 恢复 历史 版本', i: 'clock', run: openSnapshots },
     { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
+    { id: 'privacy', t: privacy.on ? i18n('退出隐私模式') : i18n('进入隐私模式'), k: 'privacy demo presentation screen share hide 隐私 演示 录屏 隐藏', i: 'eyeoff', run: () => setPrivacy(!privacy.on) },
     { id: 'catalog', t: i18n('模板目录…'), k: 'catalog gallery templates themes recipes 模板 目录 主题 配方', i: 'grid', run: catalogDlg },
     { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
@@ -4712,9 +4767,9 @@ function palCommands() {
   ];
   // 继续工作（HB-033）：保存这个窗口；当前空间保存的会话
   L.push({ id: 'save-session', t: i18n('把这个窗口存成会话'), k: 'save session window tabs 会话 保存 窗口 标签页', i: 'shelf', run: saveWindowSession });
-  for (const s of HBShelf.sessionsFor(shelf, shown)) L.push({ id: 'ses-' + s.id, t: i18nf('打开会话「{0}」', s.name || i18n('未命名会话')), k: 'session open 会话 ' + s.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'shelf', run: () => openSession(s) });
+  if (!HBPrivacy.hides('history', privacy)) for (const s of HBShelf.sessionsFor(shelf, shown)) L.push({ id: 'ses-' + s.id, t: i18nf('打开会话「{0}」', s.name || i18n('未命名会话')), k: 'session open 会话 ' + s.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'shelf', run: () => openSession(s) });
   // 入口组（HB-031）：当前空间里所有来源是「快捷方式」的网站图标里的组，选了先弹出打开前的确认
-  walk(root, n => { if (n.type === 'shortcuts' && (n.source || 'list') === 'list' && Array.isArray(n.groups)) for (const g of n.groups) L.push({ id: 'grp-' + g.id, t: i18nf('打开入口组「{0}」', g.title || i18n('入口组')), k: 'group open tabs 入口组 批量 ' + g.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'grid', run: () => openGroup(g) }); });
+  if (!HBPrivacy.hides('links', privacy)) walk(root, n => { if (n.type === 'shortcuts' && (n.source || 'list') === 'list' && Array.isArray(n.groups)) for (const g of n.groups) L.push({ id: 'grp-' + g.id, t: i18nf('打开入口组「{0}」', g.title || i18n('入口组')), k: 'group open tabs 入口组 批量 ' + g.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'grid', run: () => openGroup(g) }); });
   return L.filter(c => c.when !== false).map(c => ({ ...c, title: c.t, url: '', keys: c.k, rk: HBPalette.recentKey.cmd(c.id) }));
 }
 function palMode(m) { page.mode = m; save(); applyPage(); if (editing) renderSide(); }
@@ -4799,8 +4854,9 @@ async function palRender() {
   const v = pal.input.value.trim(), my = ++pal.token, rec = palRecent;
   const cmds = palCommands();
   const live = HBSpaces.live(spaces).map(e => ({ id: e.id, name: spaceName(e) }));
-  const allLinks = HBPalette.homeLinks(root);
-  const S = { v, cmds: [], recent: [], links: [], bms: null, sp: [] };
+  const hideL = HBPrivacy.hides('links', privacy); // 隐私模式：不列主页上的网站、书签、最近打开的网址
+  const allLinks = hideL ? [] : HBPalette.homeLinks(root);
+  const S = { v, cmds: [], recent: [], links: [], bms: hideL ? [] : null, sp: [] };
   if (v) {
     S.cmds = HBPalette.rank(cmds, v, 5, rec);
     S.links = HBPalette.rank(allLinks, v, 6, rec);
@@ -4810,7 +4866,7 @@ async function palRender() {
     const byK = new Map([...cmds.map(c => [c.rk, { kind: 'cmd', x: c }]), ...live.map(x => [HBPalette.recentKey.space(x.id), { kind: 'space', x }])]);
     for (const r of rec) {
       if (S.recent.length >= 5) break;
-      if (r.k[0] === 'u') S.recent.push({ kind: 'url', x: { title: r.title, url: r.url, rk: r.k } });
+      if (r.k[0] === 'u') { if (!hideL) S.recent.push({ kind: 'url', x: { title: r.title, url: r.url, rk: r.k } }); }
       else if (byK.has(r.k)) S.recent.push(byK.get(r.k));
     }
     const used = new Set(S.recent.map(r => r.x.rk || HBPalette.recentKey.space(r.x.id)));
@@ -4820,7 +4876,7 @@ async function palRender() {
   }
   palDraw(S);
   pal.ms = performance.now() - t0;
-  if (!v) return;
+  if (!v || hideL) return;
   if (!pal.bm) await pal.bmLoad;
   if (!pal || my !== pal.token) return;
   S.bms = HBPalette.bookmarks(pal.bm, v, 8, allLinks, rec);
@@ -5049,7 +5105,7 @@ addEventListener('scroll', () => { if (menus[0]?.nodeId === 'ctx') closeMenus(0)
 
 /* 快捷键提示按系统写（HB-014）：Mac 上 ⌘Z / ⇧⌘Z，其他系统 Ctrl+Z / Ctrl+Y（两种按法在所有系统上都能用） */
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
-const KEYS = IS_MAC ? { undo: '⌘Z', redo: '⇧⌘Z', copyStyle: '⌥⌘C', pasteStyle: '⌥⌘V' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Y', copyStyle: 'Ctrl+Alt+C', pasteStyle: 'Ctrl+Alt+V' };
+const KEYS = IS_MAC ? { undo: '⌘Z', redo: '⇧⌘Z', copyStyle: '⌥⌘C', pasteStyle: '⌥⌘V', privacy: '⇧⌘.' } : { undo: 'Ctrl+Z', redo: 'Ctrl+Y', copyStyle: 'Ctrl+Alt+C', pasteStyle: 'Ctrl+Alt+V', privacy: 'Ctrl+Shift+.' };
 $('#undoBtn').title = i18nf('撤销（{0}）', KEYS.undo);
 $('#redoBtn').title = i18nf('重做（{0}）', KEYS.redo);
 /* 输入法正在选词时的按键（中文、日文输入时按回车是确认候选词，不是提交） */
@@ -5136,9 +5192,10 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta', 'privacy']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium, privacy: pvRaw }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   shelf = HBShelf.clean(shRaw).shelf; // 继续工作（HB-033）
+  privacy = HBPrivacy.clean(pvRaw); privBar(); // 在第一次画之前：隐私模式开着时私人内容一次也不画出来
   importUndo = ium && Number.isFinite(ium.at) ? { at: ium.at, redo: ium.redo === true } : null; // 撤销上次导入（HB-036）
   /* 第一次打开时，如果扩展文件夹里有 import.local.json（导出的配置），自动导入。换文件夹 / 换电脑时用 */
   if (!has(layout) && !cfg) {
