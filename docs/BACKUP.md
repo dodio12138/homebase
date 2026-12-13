@@ -19,6 +19,7 @@
 
 | 不包含 | 原因 |
 |---|---|
+| 背景视频（HB-049，IndexedDB 的 `homebase-media`） | 文件可能很大（最多 100 MB）；只存在这台电脑。备份里有「动态效果：我的视频」这个设置，导入到别的电脑后要重新选视频，没选之前什么都不显示 |
 | `searchHist`、`searchHidden`、`palRecent`（命令面板的最近使用，HB-028） | 搜索记录、打开过的网址是隐私数据，备份文件容易被转发 |
 | `iconStore`、`wxCache`、`rssCache` | 缓存，会自动重新获取 |
 | `layoutBroken`、`layoutBackup`、`layoutConflicts`、`importBackup`、`layoutV4Backup`、`spacesBroken` | 这台电脑上的恢复数据 |

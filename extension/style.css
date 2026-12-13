@@ -1087,7 +1087,9 @@ html[data-mode=dark] .gcard .shot-err{color:#ff9e97}
 .dc-key small.hint{display:block;margin-top:4px}
 /* 动态背景（HB-048）：只动 transform；颜色跟着强调色，很淡 */
 #bgfx{position:absolute;inset:40px;overflow:hidden;pointer-events:none}
-#bgfx canvas{position:absolute;inset:0;width:100%;height:100%}
+#bgfx canvas,#bgfx video{position:absolute;inset:0;width:100%;height:100%}
+#bgfx video{object-fit:cover}
+#bgfx[data-video=error] video{display:none}
 #bgfx span{position:absolute;border-radius:50%;will-change:transform;animation:hbfx-a 48s ease-in-out infinite alternate}
 .fx-drift span{width:90vmax;height:90vmax;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 20%,transparent),transparent)}
 .fx-drift .b1{left:-30vmax;top:-35vmax}

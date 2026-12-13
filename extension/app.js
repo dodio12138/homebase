@@ -943,36 +943,119 @@ function applyPage() {
   bgfxApply();
 }
 
-/* ================= 动态背景（HB-048） =================
-   一个放在 #bg 里的图层（在压暗那层下面）：流光、极光是 CSS 动画（只动 transform），微粒是画布（最多每秒 30 帧、最多 1.5 倍像素）。
-   关着时不建图层、不跑任何东西；标签页在后台时停下；系统要求减少动态效果时只画一张静止的；安全模式不开。 */
-const bgfx = { kind: 'none', el: null, cv: null, raf: 0, dots: null, last: 0, frames: 0, color: '', w: 0, h: 0 };
+/* ================= 动态背景（HB-048、HB-049） =================
+   一个放在 #bg 里的图层（在压暗那层下面）：流光、极光是 CSS 动画（只动 transform），微粒是 2D 画布，丝绸、星云是内置的 Shader（WebGL，一半分辨率），
+   我的视频是存在本机 IndexedDB 里的视频。画布最多每秒 30 帧。
+   关着时不建图层、不跑任何东西；标签页在后台时停下；系统要求减少动态效果或电量低又没充电时只显示静止的；安全模式不开。
+   Shader 用不了（没有 WebGL、编译失败、显卡上下文丢了）时换成流光；视频放不了时不显示视频，背景照常。 */
+const bgfx = { kind: 'none', el: null, cv: null, gl: null, vid: null, vurl: '', raf: 0, dots: null, last: 0, frames: 0, color: '', w: 0, h: 0, t: 0, fallback: '', lowPower: false, vidErr: false, token: 0 };
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
-function bgfxApply() {
-  const kind = SAFE ? 'none' : page.bgFx;
-  const st = HBBgfx.state({ kind, reduced: RM.matches, hidden: document.hidden, safe: !!SAFE });
-  if (st === 'off') { bgfxStop(); if (bgfx.el) { bgfx.el.remove(); bgfx.el = bgfx.cv = bgfx.dots = null; } bgfx.kind = 'none'; return; }
-  if (!bgfx.el || bgfx.kind !== kind) {
-    bgfxStop(); bgfx.el?.remove();
-    bgfx.cv = kind === 'particles' ? el('canvas') : null;
-    bgfx.el = el('div', { id: 'bgfx', className: 'fx-' + kind, ariaHidden: 'true' }, ...(bgfx.cv ? [bgfx.cv] : [el('span', { className: 'b1' }), el('span', { className: 'b2' }), el('span', { className: 'b3' })]));
-    $('#bg').append(bgfx.el); bgfx.kind = kind; bgfx.dots = null;
+const bgfxKind = () => {
+  const k = SAFE ? 'none' : page.bgFx;
+  if (k === 'video' && HBPrivacy.hides('bg', privacy)) return 'none'; // 隐私模式：和背景图一样不显示
+  return k;
+};
+function bgfxClear() {
+  bgfxStop();
+  if (bgfx.vid) { try { bgfx.vid.pause(); bgfx.vid.removeAttribute('src'); bgfx.vid.load(); } catch (_) {} }
+  if (bgfx.vurl) URL.revokeObjectURL(bgfx.vurl);
+  if (bgfx.gl) { try { bgfx.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {} }
+  bgfx.el?.remove();
+  Object.assign(bgfx, { el: null, cv: null, gl: null, vid: null, vurl: '', dots: null, fallback: '', kind: 'none', w: 0, h: 0, token: bgfx.token + 1 });
+}
+function bgfxBuild(kind) {
+  bgfxClear();
+  bgfx.kind = kind;
+  const shader = HBBgfx.SHADER_KINDS.includes(kind);
+  if (shader) {
+    bgfx.cv = el('canvas');
+    bgfx.gl = bgfxGl(bgfx.cv, kind);
+    if (!bgfx.gl) { bgfx.cv = null; bgfx.fallback = 'drift'; }
+  } else if (kind === 'particles') bgfx.cv = el('canvas');
+  else if (kind === 'video') {
+    bgfx.vid = el('video', { muted: true, loop: true, playsInline: true, preload: 'auto', disablePictureInPicture: true, tabIndex: -1 });
+    bgfx.vid.setAttribute('muted', ''); bgfx.vid.addEventListener('error', () => bgfxVideoFailed());
   }
+  const css = bgfx.fallback || (!bgfx.cv && !bgfx.vid ? kind : '');
+  bgfx.el = el('div', { id: 'bgfx', className: 'fx-' + (css || kind), ariaHidden: 'true' },
+    ...(bgfx.cv ? [bgfx.cv] : bgfx.vid ? [bgfx.vid] : [el('span', { className: 'b1' }), el('span', { className: 'b2' }), el('span', { className: 'b3' })]));
+  if (bgfx.fallback) bgfx.el.dataset.fallback = bgfx.fallback;
+  if (bgfx.cv && bgfx.gl) {
+    const cv = bgfx.cv;
+    cv.addEventListener('webglcontextlost', (e) => { // 显卡上下文丢了：换成流光。自己清掉图层时也会触发，那时 bgfx.cv 已经换了，不管
+      if (bgfx.cv !== cv) return;
+      e.preventDefault(); const k = bgfx.kind; bgfxStop(); bgfx.gl = null; bgfxBuildFallback(k);
+    });
+  }
+  $('#bg').append(bgfx.el);
+  if (kind === 'video') bgfxVideoLoad(bgfx.token);
+}
+function bgfxBuildFallback(kind) {
+  bgfxClear(); bgfx.kind = kind; bgfx.fallback = 'drift';
+  bgfx.el = el('div', { id: 'bgfx', className: 'fx-drift', ariaHidden: 'true' }, el('span', { className: 'b1' }), el('span', { className: 'b2' }), el('span', { className: 'b3' }));
+  bgfx.el.dataset.fallback = 'drift'; $('#bg').append(bgfx.el); bgfxApply();
+}
+function bgfxApply() {
+  const kind = bgfxKind();
+  const st = HBBgfx.state({ kind, reduced: RM.matches, hidden: document.hidden, safe: !!SAFE, lowPower: bgfx.lowPower });
+  if (st === 'off') { if (bgfx.el) bgfxClear(); bgfx.kind = 'none'; return; }
+  // 电量：开了动态背景才问（启动时问一次大约多花 10 ms）；问到以后按电量重新算一次
+  if (!bgfx.batAsked) { bgfx.batAsked = true; navigator.getBattery?.().then(bgfxBattery).catch(() => {}); }
+  if (!bgfx.el || bgfx.kind !== kind) bgfxBuild(kind);
   bgfx.el.dataset.state = st;
+  if (bgfx.vid) { bgfxVideoState(st); return; }
   if (!bgfx.cv) return;
-  bgfx.color = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#888';
+  const cs = getComputedStyle(document.documentElement);
+  bgfx.color = cs.getPropertyValue('--fg').trim() || '#888';
+  if (bgfx.gl) { bgfx.accent = bgfxRgb(cs.getPropertyValue('--accent')) || [0.1, 0.6, 0.66]; bgfx.second = bgfx.kind === 'nebula' ? [0.48, 0.38, 1] : [0.18, 0.83, 0.63]; }
   bgfxSize();
-  if (st === 'run') bgfxStart(); else { bgfxStop(); bgfxDraw(); }
+  if (st === 'run') bgfxStart(); else { bgfxStop(); bgfxDraw(st === 'static'); }
+}
+/* 颜色字符串（可能是 color-mix、颜色名）→ [r, g, b]：先让浏览器换成标准写法 */
+function bgfxRgb(str) {
+  const c = document.createElement('canvas').getContext('2d');
+  if (!c) return HBBgfx.rgb(str);
+  c.fillStyle = '#000'; c.fillStyle = String(str || '').trim() || '#000';
+  return HBBgfx.rgb(c.fillStyle);
+}
+function bgfxGl(cv, kind) {
+  let gl = null;
+  try { gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true }); } catch (_) {}
+  if (!gl) return null;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; };
+  const v = sh(gl.VERTEX_SHADER, HBBgfx.VERT), f = sh(gl.FRAGMENT_SHADER, HBBgfx.SHADERS[kind] || '');
+  if (!v || !f) return null;
+  const pr = gl.createProgram(); gl.attachShader(pr, v); gl.attachShader(pr, f); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+  gl.useProgram(pr);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.__u = { r: gl.getUniformLocation(pr, 'u_r'), t: gl.getUniformLocation(pr, 'u_t'), a: gl.getUniformLocation(pr, 'u_a'), c: gl.getUniformLocation(pr, 'u_c') };
+  return gl;
 }
 function bgfxSize() {
-  const w = innerWidth, h = innerHeight, dpr = Math.min(HBBgfx.MAX_DPR, devicePixelRatio || 1);
-  if (bgfx.dots && w === bgfx.w && h === bgfx.h) return;
+  const w = innerWidth, h = innerHeight;
+  if (w === bgfx.w && h === bgfx.h && (bgfx.gl || bgfx.dots)) return;
   bgfx.w = w; bgfx.h = h;
+  if (bgfx.gl) {
+    const s = HBBgfx.shaderSize(w, h);
+    bgfx.cv.width = s.w; bgfx.cv.height = s.h; bgfx.gl.viewport(0, 0, s.w, s.h);
+    return;
+  }
+  const dpr = Math.min(HBBgfx.MAX_DPR, devicePixelRatio || 1);
   bgfx.cv.width = Math.round(w * dpr); bgfx.cv.height = Math.round(h * dpr);
   bgfx.cv.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0);
   bgfx.dots = HBBgfx.makeDots(w, h, 7);
 }
-function bgfxDraw() {
+function bgfxDraw(still = false) {
+  if (bgfx.gl) {
+    const gl = bgfx.gl, u = gl.__u;
+    gl.uniform2f(u.r, bgfx.cv.width, bgfx.cv.height); gl.uniform1f(u.t, still ? 20 : bgfx.t);
+    gl.uniform3fv(u.a, bgfx.accent); gl.uniform3fv(u.c, bgfx.second);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    bgfx.frames++; return;
+  }
   const x = bgfx.cv?.getContext('2d');
   if (!x || !bgfx.dots) return;
   x.clearRect(0, 0, bgfx.w, bgfx.h); x.fillStyle = bgfx.color;
@@ -985,15 +1068,85 @@ function bgfxStart() {
   const tick = (t) => {
     bgfx.raf = requestAnimationFrame(tick);
     if (!HBBgfx.due(bgfx.last, t)) return;
-    HBBgfx.step(bgfx.dots, bgfx.w, bgfx.h, (t - bgfx.last) / 1000); bgfx.last = t;
+    const dt = Math.min(HBBgfx.MAX_DT, (t - bgfx.last) / 1000); bgfx.last = t;
+    if (bgfx.gl) bgfx.t += dt; else HBBgfx.step(bgfx.dots, bgfx.w, bgfx.h, dt);
     bgfxDraw();
   };
   bgfx.raf = requestAnimationFrame(tick);
 }
 function bgfxStop() { if (bgfx.raf) cancelAnimationFrame(bgfx.raf); bgfx.raf = 0; }
+/* ---------- 我的视频（HB-049）：文件存在 IndexedDB（homebase-media / files / bgVideo），不进同步、备份和导出 ---------- */
+function mediaDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('homebase-media', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function mediaDo(mode, fn) {
+  const db = await mediaDb();
+  try {
+    return await new Promise((res, rej) => {
+      const tx = db.transaction('files', mode), st = tx.objectStore('files'), q = fn(st);
+      tx.oncomplete = () => res(q?.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+    });
+  } finally { db.close(); }
+}
+const mediaGet = (k) => mediaDo('readonly', st => st.get(k));
+const mediaPut = (k, v) => mediaDo('readwrite', st => st.put(v, k));
+const mediaDel = (k) => mediaDo('readwrite', st => st.delete(k));
+let bgVideoInfo; // { name, size, type, at }：编辑面板显示用；null 是没有，undefined 表示还没读
+async function bgVideoMeta() {
+  try { const r = await mediaGet('bgVideo'); bgVideoInfo = r ? { name: r.name, size: r.size, type: r.type, at: r.at } : null; }
+  catch (_) { bgVideoInfo = null; }
+  return bgVideoInfo;
+}
+async function bgfxVideoLoad(token) {
+  let r = null;
+  try { r = await mediaGet('bgVideo'); } catch (_) {}
+  if (token !== bgfx.token || !bgfx.vid) return; // 等的时候换掉了
+  if (!r?.blob) { bgfx.el.dataset.video = 'none'; return; }
+  bgfx.vurl = URL.createObjectURL(r.blob); bgfx.vid.src = bgfx.vurl; bgfx.el.dataset.video = 'ok';
+  bgfxVideoState(bgfx.el.dataset.state);
+}
+function bgfxVideoState(st) {
+  const v = bgfx.vid;
+  if (!v || !v.src) return;
+  if (st === 'run') v.play().catch(() => {});
+  else { v.pause(); if (st === 'static' && v.currentTime) v.currentTime = 0; } // 静止：停在第一帧
+}
+function bgfxVideoFailed() {
+  if (!bgfx.vid || !bgfx.vid.src) return;
+  bgfx.el.dataset.video = 'error'; bgfx.vid.hidden = true;
+  if (!bgfx.vidErr) { bgfx.vidErr = true; toast(i18n('背景视频放不了（文件坏了或格式不支持），先显示普通背景。可以在「编辑 › 页面 › 背景」里换一个。')); }
+}
+/* 选好的视频：检查格式和大小 → 存进 IndexedDB → 换成「我的视频」 */
+async function bgVideoSave(file) {
+  const bad = HBBgfx.checkVideo(file);
+  if (bad) { toast(bad === 'size' ? i18nf('视频太大了：最大 {0} MB', HBBgfx.MAX_VIDEO / 1048576) : bad === 'type' ? i18n('只能用 MP4 或 WebM 视频') : i18n('这个文件是空的')); return false; }
+  try { await mediaPut('bgVideo', { blob: file, name: String(file.name || '').slice(0, 200), size: file.size, type: file.type, at: Date.now() }); }
+  catch (e) { toast(i18nf('视频没存上：{0}', e?.name === 'QuotaExceededError' ? i18n('存储空间不够') : String(e?.message || e))); return false; }
+  bgfx.vidErr = false; await bgVideoMeta();
+  page.bgFx = 'video'; save(); bgfxClear(); applyPage(); if (editing) renderSide();
+  toast(i18nf('背景视频已换成「{0}」（{1}）', bgVideoInfo?.name || '', kb(file.size)));
+  return true;
+}
+function pickVideo() { pickFile(HBBgfx.VIDEO_TYPES.join(','), (file) => { bgVideoSave(file); }); }
+async function bgVideoRemove() {
+  try { await mediaDel('bgVideo'); } catch (_) {}
+  bgVideoInfo = null; bgfx.vidErr = false;
+  if (page.bgFx === 'video') { page.bgFx = 'none'; save(); }
+  bgfxClear(); applyPage(); if (editing) renderSide();
+  toast(i18n('背景视频已从这台电脑上删掉'));
+}
+/* 电量（HB-049）：没充电、电量不到 20% 时只显示静止的 */
+function bgfxBattery(bt) {
+  const upd = () => { const lp = HBBgfx.lowPower(bt); if (lp !== bgfx.lowPower) { bgfx.lowPower = lp; if (bgfx.el) bgfxApply(); } };
+  bt.addEventListener?.('chargingchange', upd); bt.addEventListener?.('levelchange', upd); upd();
+}
 document.addEventListener('visibilitychange', () => { if (bgfx.el) bgfxApply(); });
 RM.addEventListener?.('change', () => { if (bgfx.el || page.bgFx !== 'none') bgfxApply(); });
-addEventListener('resize', () => { if (bgfx.cv) { bgfxSize(); if (!bgfx.raf) bgfxDraw(); } });
+addEventListener('resize', () => { if (bgfx.cv) { bgfxSize(); if (!bgfx.raf) bgfxDraw(bgfx.el?.dataset.state === 'static'); } });
 
 /* ================= 工具函数 ================= */
 const fav = (url, size = 64) => `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(url)}&size=${size}`;
@@ -3966,10 +4119,11 @@ const PAGE_FIELDS = [
     { k: 'bgColor', label: i18n('颜色'), t: 'color', when: p => p.bgType === 'color' || p.bgType === 'gradient' },
     { k: 'bgColor2', label: i18n('渐变到'), t: 'color', when: p => p.bgType === 'gradient' },
     { k: 'bgAngle', label: i18n('渐变角度'), t: 'range', min: 0, max: 360, step: 5, unit: '°', when: p => p.bgType === 'gradient' },
-    { k: 'dim', label: i18n('压暗'), t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' },
+    { k: 'dim', label: i18n('压暗'), t: 'range', min: 0, max: 80, unit: '%', when: p => p.bgType === 'image' || p.bgFx === 'video' }, // 视频（HB-049）也可能很亮
     { k: 'blur', label: i18n('模糊'), t: 'range', min: 0, max: 30, unit: 'px', when: p => p.bgType === 'image' },
-    { k: 'bgFx', label: i18n('动态效果'), t: 'select', opts: [['none', i18n('关')], ['drift', i18n('流光')], ['aurora', i18n('极光')], ['particles', i18n('微粒')]],
-      hint: i18n('很轻的动画。标签页在后台时停下；系统打开「减少动态效果」时只显示静止的画面。') },
+    { k: 'bgFx', label: i18n('动态效果'), t: 'select', opts: [['none', i18n('关')], ['drift', i18n('流光')], ['aurora', i18n('极光')], ['particles', i18n('微粒')],
+      ['silk', i18n('丝绸')], ['nebula', i18n('星云')], ['video', i18n('我的视频')]],
+      hint: i18n('很轻的动画。标签页在后台时停下；系统打开「减少动态效果」或电量低又没充电时只显示静止的画面。') },
   ]],
   [i18n('窄屏'), [
     { k: 'narrow', label: i18n('页面窄于'), t: 'range', min: 480, max: 1200, step: 20, unit: 'px' },
@@ -4268,6 +4422,15 @@ function renderSideBody() {
           el('button', { className: 'b', textContent: bgImage ? i18n('更换图片') : i18n('选择图片…'), onclick: pickImage }),
           bgImage ? el('button', { className: 'b danger', textContent: i18n('移除图片'), onclick: () => { bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide(); } }) : null));
         if (!bgImage) put(el('p', { className: 'hint', textContent: i18n('图片只存在这台电脑上，不会上传。') }));
+      }
+      if (g === i18n('背景') && (page.bgFx === 'video' || bgVideoInfo)) { // 我的视频（HB-049）
+        if (bgVideoInfo === undefined) bgVideoMeta().then(() => renderSide());
+        const vi = bgVideoInfo;
+        put(el('div', { className: 'btns bgvid' },
+          el('button', { className: 'b', textContent: vi ? i18n('更换视频…') : i18n('选择视频…'), onclick: pickVideo }),
+          vi ? el('button', { className: 'b danger', textContent: i18n('删除视频'), onclick: bgVideoRemove }) : null),
+          el('p', { className: 'hint', textContent: vi ? i18nf('「{0}」，{1}。只存在这台电脑上：不同步、不进备份和分享；删除后要重新选。', vi.name, kb(vi.size))
+            : i18nf('MP4 或 WebM，最大 {0} MB，没有声音、循环播放。只存在这台电脑上，不同步、不进备份。', HBBgfx.MAX_VIDEO / 1048576) }));
       }
     };
     const shown = (fs) => fs.filter(s => !s.when || s.when(page));

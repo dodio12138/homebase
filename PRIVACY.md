@@ -7,7 +7,7 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 ## What stays on your computer
 
 - **Layout, settings, saved templates and saved themes** are saved in Chrome's extension storage on your computer.
-- **Background image and uploaded avatar** are saved on your computer only.
+- **Background image, background video and uploaded avatar** are saved on your computer only (the background video is kept in the extension's own IndexedDB, is never synced or backed up, and can be deleted at any time in Edit › Page › Background).
 - **Custom CSS** you write is stored with your layout and only styles your own page.
 - **Earlier versions of your layout** (up to 10 per space, saved when you open the page, apply a template, theme or recipe, reset or import, plus up to 20 versions you name yourself) and copies kept when two tabs or devices changed the layout at the same time are saved on your computer only, so you can roll back.
 - **Bookmarks** are read locally to show your bookmark bar and bookmark modules. **Browsing history and most-visited sites** are optional: Homebase asks for them only when you click "Allow" (in the search module settings, or in a "Most visited" shortcuts module), and then reads them locally to show recent searches, recently visited pages and shortcuts. You can use Homebase without them. Homebase never changes or deletes your bookmarks or history unless you edit a bookmark yourself from the page.
@@ -42,7 +42,7 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 ## 只保存在你电脑上的
 
 - **布局、设置、保存的模板和主题**存在你电脑上 Chrome 的扩展存储里。
-- **背景图和上传的头像**只保存在你的电脑上。
+- **背景图、背景视频和上传的头像**只保存在你的电脑上（背景视频存在扩展自己的 IndexedDB 里，不同步、不进备份，可以随时在「编辑 › 页面 › 背景」里删除）。
 - **你写的自定义 CSS** 和布局存在一起，只用来改你自己的页面。
 - **以前的布局**（每个空间最多 10 份，另外最多 20 份自己起名字的，在打开主页、套用模板、换主题或主页配方、恢复默认、导入时保存），以及两个标签页或两台设备同时改了布局时留下的副本，只保存在你的电脑上，用来改回以前的版本。
 - **书签**在本机读取，用来显示书签栏和书签模块。**浏览记录和最常访问的网站**是可选的：只有在你点「允许」时（在搜索框的设置里，或在「最常访问」网站图标模块里点「允许读取」）Homebase 才会申请，之后在本机读取，用来显示最近的搜索、最近访问的网页和网站图标。不允许也能正常使用。

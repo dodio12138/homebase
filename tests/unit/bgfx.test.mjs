@@ -6,7 +6,8 @@ const require = createRequire(import.meta.url);
 const F = require('../../extension/core/bgfx.js');
 
 test('state：关、安全模式、不认识的 → off；减少动态 → static；后台 → paused；其他 → run', () => {
-  assert.deepEqual(F.KINDS, ['none', 'drift', 'aurora', 'particles']);
+  assert.deepEqual(F.KINDS, ['none', 'drift', 'aurora', 'particles', 'silk', 'nebula', 'video']);
+  assert.deepEqual(F.SHADER_KINDS, ['silk', 'nebula']);
   assert.equal(F.state({ kind: 'none' }), 'off');
   assert.equal(F.state({ kind: 'xyz' }), 'off');
   assert.equal(F.state({}), 'off');
@@ -55,4 +56,55 @@ test('due：最多每秒 30 帧', () => {
   for (let t = 0; t <= 1000; t += 1000 / 120) if (F.due(last, t)) { frames++; last = t; } // 120 Hz 屏幕
   assert.ok(frames >= 28 && frames <= 31, String(frames));
   assert.equal(F.MAX_DPR, 1.5);
+});
+
+test('电量低（HB-049）：没充电、不到 20% → 静止；充着电、电量够、不知道 → 照常', () => {
+  assert.equal(F.lowPower({ charging: false, level: 0.15 }), true);
+  assert.equal(F.lowPower({ charging: false, level: 0.2 }), false);
+  assert.equal(F.lowPower({ charging: true, level: 0.05 }), false);
+  assert.equal(F.lowPower({ level: 0.05 }), false);
+  assert.equal(F.lowPower(null), false);
+  assert.equal(F.state({ kind: 'silk', lowPower: true }), 'static');
+  assert.equal(F.state({ kind: 'video', lowPower: true, hidden: true }), 'static');
+  assert.equal(F.state({ kind: 'nebula', lowPower: false }), 'run');
+  assert.equal(F.state({ kind: 'video', safe: true }), 'off');
+});
+
+test('Shader（HB-049）：两个内置的都在、都只用自己的输入；一半分辨率、最宽 960', () => {
+  assert.deepEqual(Object.keys(F.SHADERS), F.SHADER_KINDS);
+  for (const [k, src] of Object.entries(F.SHADERS)) {
+    assert.match(src, /^precision mediump float;/, k);
+    assert.match(src, /gl_FragColor=vec4\(c,al\)/, k + '：输出带透明度');
+    assert.doesNotMatch(src, /texture2D|sampler/, k + '：不读图片');
+    assert.ok(src.length < 2000, k);
+  }
+  assert.match(F.VERT, /gl_Position/);
+  assert.deepEqual(F.shaderSize(1280, 800), { w: 640, h: 400 });
+  assert.deepEqual(F.shaderSize(2560, 1440), { w: 960, h: 540 });
+  assert.deepEqual(F.shaderSize(5120, 2880), { w: 960, h: 540 });
+  assert.deepEqual(F.shaderSize(0, NaN), { w: 1, h: 1 });
+});
+
+test('颜色（HB-049）', () => {
+  const r = (x) => x && x.map(v => Math.round(v * 255));
+  assert.deepEqual(r(F.rgb('#199da9')), [25, 157, 169]);
+  assert.deepEqual(r(F.rgb(' #ABC ')), [170, 187, 204]);
+  assert.deepEqual(r(F.rgb('#199da980')), [25, 157, 169]);
+  assert.deepEqual(r(F.rgb('rgb(25, 157, 169)')), [25, 157, 169]);
+  assert.deepEqual(r(F.rgb('rgba(25,157,169,0.5)')), [25, 157, 169]);
+  assert.deepEqual(r(F.rgb('rgb(300 0 0)')), [255, 0, 0]);
+  for (const x of ['red', '', null, '#12', 'hsl(0,0%,0%)']) assert.equal(F.rgb(x), null, String(x));
+});
+
+test('视频（HB-049）：只收 MP4 和 WebM，最大 100 MB，不能是空的', () => {
+  assert.equal(F.checkVideo({ type: 'video/mp4', size: 5e6 }), '');
+  assert.equal(F.checkVideo({ type: 'VIDEO/WEBM', size: 1 }), '');
+  assert.equal(F.checkVideo({ type: 'video/mp4', size: F.MAX_VIDEO }), '');
+  assert.equal(F.checkVideo({ type: 'video/mp4', size: F.MAX_VIDEO + 1 }), 'size');
+  assert.equal(F.checkVideo({ type: 'video/quicktime', size: 10 }), 'type');
+  assert.equal(F.checkVideo({ type: 'image/gif', size: 10 }), 'type');
+  assert.equal(F.checkVideo({ type: '', size: 10 }), 'type');
+  assert.equal(F.checkVideo({ type: 'video/mp4', size: 0 }), 'empty');
+  assert.equal(F.checkVideo(null), 'empty');
+  assert.equal(F.MAX_VIDEO, 100 * 1024 * 1024);
 });

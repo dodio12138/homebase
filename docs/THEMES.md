@@ -209,9 +209,9 @@ node scripts/build-catalog.mjs --check  # 只比较
 
 规则关闭时不设定时器，只在打开、退出编辑、读进别处的布局时检查一次。新旧交替两轮：打开新标签页中位数 260 / 186 → 233 / 235 ms，进入编辑 138 / 147 → 158 / 140 ms，都在机器波动以内。
 
-## 动态背景（HB-048）
+## 动态背景（HB-048、HB-049）
 
-编辑 › 页面 › 背景 › 动态效果。默认关。代码：`extension/core/bgfx.js`（页面里是 `HBBgfx`）、`extension/app.js` 的 `bgfxApply` 等、`style.css` 的 `#bgfx`。测试：`tests/unit/bgfx.test.mjs`、场景 `bg-motion`。
+编辑 › 页面 › 背景 › 动态效果。默认关。代码：`extension/core/bgfx.js`（页面里是 `HBBgfx`）、`extension/app.js` 的 `bgfxApply`、`bgfxGl`、`bgVideoSave`、`bgVideoRemove`、`mediaGet` / `mediaPut` / `mediaDel` 等、`style.css` 的 `#bgfx`。测试：`tests/unit/bgfx.test.mjs`、场景 `bg-motion`、`bg-media`。
 
 | 选项 | 是什么 | 怎么画 |
 |---|---|---|
@@ -219,11 +219,34 @@ node scripts/build-catalog.mjs --check  # 只比较
 | 流光 | 两团很淡的强调色光慢慢漂移（48 秒、62 秒一个来回） | CSS 动画，只动 `transform`，浏览器在合成层上做 |
 | 极光 | 三团颜色（强调色、紫、青绿）错开漂移 | 同上，三团 |
 | 微粒 | 8 到 60 个小点慢慢往上飘（按窗口面积算个数） | 画布；最多每秒 30 帧；高分屏最多按 1.5 倍像素画 |
+| 丝绸（HB-049） | 强调色和青绿色的丝带一样的明暗慢慢流动 | 内置 Shader（WebGL）；按一半分辨率画、最宽 960 像素，再拉伸铺满（内容很柔和，看不出来）；最多每秒 30 帧 |
+| 星云（HB-049） | 强调色和紫色的云雾慢慢翻动 | 同上 |
+| 我的视频（HB-049） | 自己选的视频，静音循环播放，铺满（`object-fit: cover`） | `<video>`；文件存在本机 |
 
 - **放在哪**：`#bg` 里面、压暗那一层下面，所以图片背景的「压暗」「模糊」也作用在它上面；不挡点击（`pointer-events: none`），读屏软件看不到（`aria-hidden`）。颜色跟着强调色（流光、极光）或文字颜色（微粒），换主题、换深浅色时跟着变。
 - **标签页在后台时停下**：`visibilitychange` 时 CSS 动画暂停（`animation-play-state: paused`），微粒的画布循环取消（`cancelAnimationFrame`），回来时接着动；切回来时一次最多走 0.1 秒，不会一下跳很远。
 - **减少动态效果**：系统设置里打开「减少动态效果」（`prefers-reduced-motion: reduce`）时只显示静止的画面：流光、极光停在起始位置，微粒画一张就不画了。设置随时改，页面马上跟着变。
+- **电量低**（HB-049）：没充电、电量不到 20% 时（`navigator.getBattery()`，只在开了动态背景以后才问：启动时就问，打开新标签页大约慢 10 ms），和减少动态效果一样只显示静止的画面；插上电或电量回来后接着动。
 - **安全模式**（`?safe` 或连续打开失败后）不开动态背景。
+
+### 内置 Shader（HB-049）
+
+- 着色器源码写死在 `core/bgfx.js` 的 `HBBgfx.SHADERS` 里，随扩展一起发布；不读网上的代码，也不能自己写着色器（自定义的视觉效果请用自定义 CSS）。只用四个输入：画布大小、时间、强调色、第二种颜色，不读图片。
+- 输出带透明度的颜色，叠在原来的背景上（图片背景也看得见），最浓处的不透明度约 0.4。
+- WebGL 用 `powerPreference: 'low-power'`、`failIfMajorPerformanceCaveat: true`（只有软件渲染时不用），不开抗锯齿、深度、模板。
+- **用不了时换成流光**：拿不到 WebGL、着色器编译失败、显卡上下文丢了（`webglcontextlost`），都换成 CSS 的流光（图层上标 `data-fallback="drift"`）。换走 Shader 时主动放掉显卡上下文（`WEBGL_lose_context`），不占显存；这时触发的「上下文丢了」事件会被忽略，不会误换成流光。
+- 静止的时候画固定时刻（`t = 20`）的一张。
+
+### 我的视频（HB-049）
+
+- 「编辑 › 页面 › 背景」选「我的视频」，点「选择视频…」。只收 MP4 和 WebM，最大 100 MB；格式不对、太大、空文件时提示原因，不存，原来的视频不变。
+- **存在哪**：扩展自己的 IndexedDB（数据库 `homebase-media`、表 `files`、键 `bgVideo`），存的是 `{ blob, name, size, type, at }`。不在布局里，所以**不同步、不进备份和分享**；布局里只有 `bgFx: 'video'` 这个设置。另一台电脑上同步过来这个设置但没有视频时，什么都不显示，背景照常。
+- **删除**：「删除视频」从 IndexedDB 里删掉文件，设置变回关，同时放掉页面里的视频网址（`URL.revokeObjectURL`）。删除后不能撤销，要重新选。
+- **播放**：静音（`muted`）、循环、`playsinline`，没有控制条和画中画；标签页在后台时暂停，减少动态效果或电量低时停在第一帧。
+- **放不了**（文件坏了、格式其实不支持）：不显示视频，背景照常，提示一次「背景视频放不了…」。
+- **压暗**：选了「我的视频」时背景里也有「压暗」（和图片背景同一个设置），亮的视频上字看不清时用它。
+- **隐私模式**：和背景图片一样不显示。
+- **打开速度**：视频在页面画好以后才从 IndexedDB 读，不挡打开；没选「我的视频」时不打开 IndexedDB。
 - **存在哪**：页面设置的 `bgFx`（`none`、`drift`、`aurora`、`particles`，写错的值变回 `none`），随布局同步、导出；不是主题的一部分，换主题不变。导入备份时的「外观」差异里会列出来。
 - **性能**：关着时什么都不做；打开时，微粒每秒最多 30 帧、最多 60 个点，CSS 的两种只动 `transform`。数字见 [PERF_BASELINE.md](PERF_BASELINE.md)。
 

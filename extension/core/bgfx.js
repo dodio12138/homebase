@@ -9,15 +9,24 @@
  *   HBBgfx.step(dots, w, h, dt)      → 往前走 dt 秒（一次最多 0.1 秒，切回来时不会一下跳很远）；出了边就从另一边回来
  *   HBBgfx.due(last, now)            → 离上一帧够不够 1/30 秒（最多每秒 30 帧）
  *   HBBgfx.MAX_DPR                   → 画布最多按 1.5 倍像素画（高分屏上省一半以上的像素）
+ * HB-049：
+ *   KINDS 加了 'silk'、'nebula'（内置的 Shader，丝绸、星云）和 'video'（我的视频）
+ *   HBBgfx.state({ …, lowPower })    → 电量低又没充电时也只显示静止的
+ *   HBBgfx.lowPower(battery)         → { charging, level }：没充电、电量不到 20% → true
+ *   HBBgfx.SHADERS / VERT            → 内置的着色器源码（写死在这里，不读别处的代码，用户也不能自己写）
+ *   HBBgfx.shaderSize(w, h)          → Shader 画布按一半分辨率画，最宽 960
+ *   HBBgfx.rgb(str)                  → '#rgb'、'#rrggbb'、'rgb(…)'、'rgba(…)' → [r, g, b]（0～1），看不懂的 → null
+ *   HBBgfx.checkVideo({ type, size }) → ''（可以）、'type'（只收 MP4 和 WebM）、'size'（最大 100 MB）、'empty'
  */
 (function (g) {
   'use strict';
-  const KINDS = ['none', 'drift', 'aurora', 'particles'];
+  const KINDS = ['none', 'drift', 'aurora', 'particles', 'silk', 'nebula', 'video'];
+  const SHADER_KINDS = ['silk', 'nebula'];
   const FPS = 30, MIN_DOTS = 8, MAX_DOTS = 60, DOT_AREA = 24000, MAX_DPR = 1.5, MAX_DT = 0.1;
 
-  function state({ kind, reduced = false, hidden = false, safe = false } = {}) {
+  function state({ kind, reduced = false, hidden = false, safe = false, lowPower = false } = {}) {
     if (safe || kind === 'none' || !KINDS.includes(kind)) return 'off';
-    if (reduced) return 'static';
+    if (reduced || lowPower) return 'static';
     if (hidden) return 'paused';
     return 'run';
   }
@@ -47,7 +56,58 @@
   }
   const due = (last, now) => now - last >= 1000 / FPS - 1;
 
-  const HBBgfx = { KINDS, FPS, MIN_DOTS, MAX_DOTS, MAX_DPR, MAX_DT, state, dotCount, makeDots, step, due };
+  const lowPower = (b) => !!b && b.charging === false && typeof b.level === 'number' && b.level < 0.2;
+
+  /* ---------- 内置 Shader（HB-049） ----------
+     输出带透明度的颜色（预乘），叠在原来的背景上，图片背景也看得见；u_a 是强调色，u_c 是第二种颜色 */
+  const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const HEAD = 'precision mediump float;uniform vec2 u_r;uniform float u_t;uniform vec3 u_a;uniform vec3 u_c;';
+  const SHADERS = {
+    silk: HEAD + `void main(){
+      vec2 p=(gl_FragCoord.xy/u_r)*2.-1.;p.x*=u_r.x/u_r.y;
+      float v=sin(p.x*1.6+u_t*.07+sin(p.y*1.3+u_t*.05)*1.4)+sin(p.y*2.1-u_t*.06+sin(p.x*.9-u_t*.04)*1.2);
+      v=v*.25+.5;
+      float k=smoothstep(.2,.95,v)*.24,j=smoothstep(.55,1.,1.-v)*.12;
+      vec3 c=u_a*k+u_c*j;float al=k+j;
+      gl_FragColor=vec4(c,al);}`,
+    nebula: HEAD + `float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
+      float fbm(vec2 p){float s=0.,m=.5;for(int i=0;i<4;i++){s+=m*n(p);p*=2.02;m*=.5;}return s;}
+      void main(){
+      vec2 p=gl_FragCoord.xy/u_r.y*1.6;
+      float v=fbm(p+vec2(u_t*.012,u_t*.008)+fbm(p*.8-u_t*.01));
+      float k=smoothstep(.35,.85,v)*.26,j=smoothstep(.6,.95,v)*.14;
+      vec3 c=u_a*k+u_c*j;float al=k+j;
+      gl_FragColor=vec4(c,al);}`,
+  };
+  const SHADER_SCALE = 0.5, SHADER_MAX_W = 960;
+  function shaderSize(w, h) {
+    w = Math.max(1, +w || 1); h = Math.max(1, +h || 1);
+    const s = Math.min(SHADER_SCALE, SHADER_MAX_W / w);
+    return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+  }
+  function rgb(str) {
+    const s = String(str || '').trim();
+    let m = /^#([0-9a-f]{3})$/i.exec(s);
+    if (m) return [...m[1]].map(c => parseInt(c + c, 16) / 255);
+    m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(s);
+    if (m) return [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16) / 255);
+    m = /^rgba?\(\s*(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)/i.exec(s);
+    if (m) return [m[1], m[2], m[3]].map(x => Math.max(0, Math.min(255, +x)) / 255);
+    return null;
+  }
+
+  /* ---------- 我的视频（HB-049） ---------- */
+  const VIDEO_TYPES = ['video/mp4', 'video/webm'], MAX_VIDEO = 100 * 1024 * 1024;
+  function checkVideo(f) {
+    if (!f || !(f.size > 0)) return 'empty';
+    if (!VIDEO_TYPES.includes(String(f.type || '').toLowerCase())) return 'type';
+    if (f.size > MAX_VIDEO) return 'size';
+    return '';
+  }
+
+  const HBBgfx = { KINDS, SHADER_KINDS, FPS, MIN_DOTS, MAX_DOTS, MAX_DPR, MAX_DT, state, dotCount, makeDots, step, due,
+    lowPower, VERT, SHADERS, SHADER_SCALE, SHADER_MAX_W, shaderSize, rgb, VIDEO_TYPES, MAX_VIDEO, checkVideo };
   g.HBBgfx = HBBgfx;
   if (typeof module !== 'undefined' && module.exports) module.exports = HBBgfx;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

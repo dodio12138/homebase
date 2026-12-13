@@ -1526,6 +1526,131 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'bg-media',
+    desc: '内置 Shader 和我的视频（HB-049）：丝绸、星云用 WebGL、一半分辨率、每秒不超过 30 帧、有画出东西；后台停、减少动态和电量低时静止；没有 WebGL 或显卡上下文丢了换成流光，换走时不会误换；视频存进 IndexedDB、静音循环播放、后台暂停、减少动态停在第一帧、重开页面还在、隐私模式不显示；格式不对、太大不存；坏文件放不了时提示、背景照常；删除后存储里没有；备份里没有视频；另一台电脑上没有视频时什么都不显示',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        const info = () => J(`const e = document.getElementById('bgfx'); const v = e?.querySelector('video');
+          return { has: !!e, kind: bgfx.kind, cls: e?.className || '', state: e?.dataset.state || '', fallback: e?.dataset.fallback || '', video: e?.dataset.video || '', raf: !!bgfx.raf, frames: bgfx.frames, gl: !!bgfx.gl,
+            anims: e ? e.getAnimations({ subtree: true }).map(x => x.playState) : [], n: document.querySelectorAll('#bgfx').length,
+            v: v ? { src: v.src.slice(0, 5), paused: v.paused, t: v.currentTime, muted: v.muted, loop: v.loop, hidden: v.hidden } : null }`);
+        const setFx = (k) => J(`page.bgFx = '${k}'; save(); applyPage(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const hide = (on) => J(`Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${on} }); document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const reduce = async (on) => { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }); await wait(400); };
+        const toasts = () => J(`return [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`);
+        // 0. 关着时不问电量，开了才问一次
+        const bat = await J(`window.__batN = 0; const o = navigator.getBattery?.bind(navigator); navigator.getBattery = () => { __batN++; return o ? o() : Promise.reject(); };
+          bgfx.batAsked = false; applyPage(); applyPage(); const off = __batN; page.bgFx = 'drift'; applyPage(); applyPage(); const on = __batN; page.bgFx = 'none'; applyPage(); return [off, on]`);
+        want(JSON.stringify(bat) === '[0,1]', '关着时不问电量，开了才问一次：' + JSON.stringify(bat));
+        // A. 丝绸、星云
+        for (const k of ['silk', 'nebula']) {
+          await setFx(k);
+          const f0 = (await info()).frames; await wait(1000); const i = await info();
+          const fps = i.frames - f0;
+          want(i.gl && i.cls === 'fx-' + k && i.state === 'run' && i.raf && fps >= 5 && fps <= 33 && i.n === 1, k + '：WebGL 在画、每秒不超过 30 帧：' + JSON.stringify([fps, i]));
+          const px = await J(`bgfxDraw(); const gl = bgfx.gl, c = bgfx.cv, buf = new Uint8Array(c.width * c.height * 4); gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+            let on = 0, max = 0; for (let i = 3; i < buf.length; i += 4) { if (buf[i]) on++; if (buf[i] > max) max = buf[i]; }
+            return { w: c.width, h: c.height, iw: innerWidth, ih: innerHeight, on: on / (buf.length / 4), max, err: gl.getError() }`);
+          want(px.w === Math.min(Math.round(px.iw / 2), 960) && px.on > 0.05 && px.max < 140 && px.err === 0, k + '：一半分辨率、画出了很淡的颜色：' + JSON.stringify(px));
+        }
+        // B. 后台、减少动态、电量低
+        await hide(true);
+        const g0 = (await info()).frames; await wait(600); const i1 = await info();
+        want(i1.state === 'paused' && !i1.raf && i1.frames === g0, 'Shader 后台时停下：' + JSON.stringify(i1));
+        await hide(false);
+        await reduce(true);
+        const h0 = await info(); await wait(600); const i2 = await info();
+        want(i2.state === 'static' && !i2.raf && i2.frames === h0.frames && i2.gl, 'Shader 减少动态时静止：' + JSON.stringify(i2));
+        await reduce(false);
+        await J(`window.__bt = new EventTarget(); __bt.charging = false; __bt.level = 0.1; bgfxBattery(__bt); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const i3 = await info();
+        want(i3.state === 'static' && !i3.raf, '电量低又没充电：静止：' + JSON.stringify(i3));
+        await J(`__bt.charging = true; __bt.dispatchEvent(new Event('chargingchange')); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want((await info()).state === 'run' && (await info()).raf, '插上电后又动起来');
+        // C. 没有 WebGL：换成流光
+        await J(`window.__gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, o) { return t === 'webgl' ? null : __gc.call(this, t, o); }; bgfxClear(); applyPage(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const i4 = await info();
+        want(i4.fallback === 'drift' && i4.cls === 'fx-drift' && !i4.gl && i4.anims.length >= 2 && i4.anims.every(x => x === 'running'), '没有 WebGL 时换成流光：' + JSON.stringify(i4));
+        await J(`HTMLCanvasElement.prototype.getContext = __gc; bgfxClear(); applyPage(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // D. 显卡上下文丢了：换成流光；自己换走时不会误换
+        await J(`bgfx.gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        const i5 = await info();
+        want(i5.fallback === 'drift' && i5.cls === 'fx-drift' && i5.n === 1, '显卡上下文丢了换成流光：' + JSON.stringify(i5));
+        await setFx('silk'); await J(`bgfxClear(); applyPage(); window.__oldGl = bgfx.gl; return 1`); await setFx('aurora'); await wait(500);
+        const i6 = await info();
+        want(i6.cls === 'fx-aurora' && !i6.fallback && i6.n === 1, '从 Shader 换走后不会误换成流光：' + JSON.stringify(i6));
+        want(await J(`return __oldGl.isContextLost()`), '换走时放掉了显卡上下文');
+        // E. 视频：录一段 WebM，存进来
+        const saved = await J(`const c = document.createElement('canvas'); c.width = 64; c.height = 36; const x = c.getContext('2d'); let n = 0;
+          const iv = setInterval(() => { x.fillStyle = 'hsl(' + (n++ * 30 % 360) + ',60%,50%)'; x.fillRect(0, 0, 64, 36); }, 50);
+          const rec = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm;codecs=vp8' }); const parts = []; rec.ondataavailable = (e) => parts.push(e.data);
+          const done = new Promise(r => rec.onstop = r); rec.start(); await new Promise(r => setTimeout(r, 1500)); rec.stop(); await done; clearInterval(iv);
+          window.__vid = new File(parts, 'loop.webm', { type: 'video/webm' });
+          return [await bgVideoSave(__vid), __vid.size, page.bgFx]`);
+        want(saved[0] === true && saved[1] > 500 && saved[2] === 'video', '视频存进来了：' + JSON.stringify(saved));
+        await wait(1500);
+        const v1 = await info();
+        want(v1.video === 'ok' && v1.v && v1.v.src === 'blob:' && !v1.v.paused && v1.v.muted && v1.v.loop && v1.v.t > 0, '视频静音循环在放：' + JSON.stringify(v1));
+        want(/背景视频已换成「loop.webm」/.test(await toasts()), '有提示');
+        const rec = await J(`const r = await mediaGet('bgVideo'); return r && { name: r.name, type: r.type, size: r.size, blob: r.blob instanceof Blob }`);
+        want(rec && rec.name === 'loop.webm' && rec.blob && rec.size === saved[1], 'IndexedDB 里有：' + JSON.stringify(rec));
+        await J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const pan = await J(`const b = document.querySelector('#sideBody .bgvid'); return b ? b.textContent + ' ' + b.nextElementSibling?.textContent : ''`);
+        want(/更换视频/.test(pan) && /删除视频/.test(pan) && /loop\.webm/.test(pan), '编辑面板显示视频和删除按钮：' + pan);
+        await J(`setEditing(false); return 1`);
+        // F. 后台暂停、减少动态停在第一帧
+        await hide(true);
+        want((await info()).v.paused, '后台时视频暂停');
+        await hide(false); await wait(500);
+        want(!(await info()).v.paused, '回来继续放');
+        await reduce(true); await wait(300);
+        const v2 = await info();
+        want(v2.v.paused && v2.v.t === 0 && v2.state === 'static', '减少动态：停在第一帧：' + JSON.stringify(v2.v));
+        await reduce(false);
+        // G. 重开页面还在
+        await J(`flushSave(); return 1`);
+        await openHomebase(b, origin, { page: a }); await wait(1500);
+        const v3 = await info();
+        want(v3.video === 'ok' && v3.v && !v3.v.paused, '重开页面视频还在放：' + JSON.stringify(v3));
+        // H. 隐私模式不显示视频
+        await J(`setPrivacy(true, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(!(await info()).has, '隐私模式不显示视频');
+        await J(`setPrivacy(false, true); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want((await info()).video === 'ok', '退出隐私模式后又有');
+        // I. 备份里没有视频
+        const bk = await J(`return JSON.stringify(HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces), shelf }, {}))`);
+        want(!/loop\.webm|blob:|bgVideo/.test(bk) && /"bgFx":"video"/.test(bk), '备份里只有设置，没有视频');
+        // J. 格式不对、太大：不存，原来的还在
+        const bad = await J(`const r1 = await bgVideoSave(new File(['x'], 'a.mov', { type: 'video/quicktime' })); const t1 = [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|');
+          const r2 = await bgVideoSave(new File([new ArrayBuffer(HBBgfx.MAX_VIDEO + 1)], 'big.mp4', { type: 'video/mp4' })); const t2 = [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|');
+          return [r1, /只能用 MP4 或 WebM/.test(t1), r2, /视频太大了：最大 100 MB/.test(t2), (await mediaGet('bgVideo'))?.name]`);
+        want(JSON.stringify(bad) === '[false,true,false,true,"loop.webm"]', '格式不对、太大不存：' + JSON.stringify(bad));
+        // K. 坏文件：提示，背景照常
+        await J(`await bgVideoSave(new File([new Uint8Array(4096).fill(7)], 'broken.webm', { type: 'video/webm' })); await new Promise(r => setTimeout(r, 1500)); return 1`);
+        const v4 = await info();
+        const t4 = await toasts(), clock = await J(`return !!document.querySelector('#page .node[data-type=clock] .clock')`);
+        want(v4.video === 'error' && v4.v.hidden && /背景视频放不了/.test(t4) && clock, '坏文件：提示、不显示视频、页面照常：' + JSON.stringify([v4.video, t4, clock]));
+        // L. 删除
+        await J(`window.__oldUrl = bgfx.vurl; window.__revoked = []; const o = URL.revokeObjectURL; URL.revokeObjectURL = (u) => { __revoked.push(u); return o.call(URL, u); }; await bgVideoRemove(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return !!__oldUrl && __revoked.includes(__oldUrl)`), '删除时放掉了视频的网址（不占内存）');
+        const gone = await J(`return [await mediaGet('bgVideo'), page.bgFx, !!document.getElementById('bgfx'), bgVideoInfo]`);
+        want(JSON.stringify(gone) === '[null,"none",false,null]', '删除后存储里没有、设置变回关：' + JSON.stringify(gone));
+        // M. 设置是「我的视频」但这台电脑上没有视频（比如同步过来的）
+        await setFx('video'); await wait(500);
+        const v5 = await info();
+        want(v5.video === 'none' && v5.v && !v5.v.src.length, '没有视频时什么都不显示：' + JSON.stringify(v5));
+        await setFx('none');
+        want(!(await J(`return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'data-samples',
     desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
     async run(b, origin) {

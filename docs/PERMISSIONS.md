@@ -9,7 +9,7 @@
 | `bookmarks` | 书签栏、书签文件夹、书签卡片模块；「网站图标」模块选书签来源时，可以在主页上增删改那个文件夹里的书签（`BM.*`）；智能收藏打开「也找 Chrome 书签」时读整个书签树（`BM.getTree`，HB-030）；命令面板里搜书签（打开面板时 `BM.getTree` 读一次，只读，HB-027 / HB-028） | 必需权限，不能拒绝 |
 | `favicon` | 从 Chrome 自己的图标缓存读网站图标（`/_favicon/`，`fav()`、弹出窗口） | 必需权限 |
 | `storage` | 布局、设置、便签、待办、模板、缓存存在本地；打开同步时，布局分块存进 `chrome.storage.sync` | 必需权限 |
-| `unlimitedStorage` | 背景图、头像、图标缓存，以及导入前的备份、冲突副本可能超过 10 MB 的默认上限 | 必需权限 |
+| `unlimitedStorage` | 背景图、背景视频（HB-049，最多 100 MB）、头像、图标缓存，以及导入前的备份、冲突副本可能超过 10 MB 的默认上限 | 必需权限 |
 | `activeTab` | 工具栏弹出窗口读当前标签页的标题和网址，用来「添加到主页」（`popup.js`） | 只在点工具栏图标时生效 |
 | 搜索联想的网站：`suggestqueries.google.com`、`api.bing.com`、`www.baidu.com`、`duckduckgo.com` | 打字联想（`fetchSuggest`，不带 Cookie）。这些接口不返回 CORS 头，没有权限就读不到结果 | 必需权限 |
 
