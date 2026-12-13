@@ -1033,3 +1033,11 @@ html[data-mode=dark] .gcard .cat-why{color:#ff9e97}
 .priv-bar button{border:0;border-radius:999px;padding:4px 10px;background:var(--accent-strong);color:#fff;font:inherit;cursor:pointer}
 .priv-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #side h6{margin:10px 0 4px;font-size:12px;color:var(--ui-muted);font-weight:600}
+
+/* 布局截图分享（HB-040） */
+html.shooting *,html.shooting *::before,html.shooting *::after{animation:none!important;transition:none!important}
+.gcard .shot-pv{margin-top:10px;min-height:120px}
+.gcard .shot-pv img{display:block;max-width:100%;max-height:48vh;margin:0 auto 8px;border:1px solid var(--ui-line);border-radius:8px}
+.gcard .shot-err{color:var(--ui-danger)}
+html[data-mode=dark] .gcard .shot-err{color:#ff9e97}
+.priv-ph.sk{border-style:solid;font-weight:600;color:var(--fg)}

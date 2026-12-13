@@ -2570,9 +2570,10 @@ function applyLay(w, n, par) {
 const PRIV_CAT = { content: i18n('自己写的内容'), links: i18n('网站和书签'), history: i18n('搜索记录、最近访问和稍后读'), place: i18n('所在城市（天气）'), avatar: i18n('头像'), feeds: i18n('订阅'), title: i18n('标签页标题'), bg: i18n('自己的背景图片') };
 const PRIV_NET = { weather: i18n('天气'), rss: i18n('订阅'), suggest: i18n('搜索建议'), icons: i18n('联网取网站图标') };
 function privPh(n, why) {
-  const net = why.startsWith('net:');
+  const net = why.startsWith('net:'), name = TYPES[n.type]?.name || n.type;
+  if (why === 'skeleton') return el('div', { className: 'priv-ph sk', role: 'note', textContent: name }); // 只导出结构预览：只写名字
   return el('div', { className: 'priv-ph', role: 'note' }, icoEl('eyeoff'),
-    el('span', { textContent: i18nf(net ? '{0} · 隐私模式下不联网' : '{0} · 隐私模式下隐藏', TYPES[n.type]?.name || n.type) }));
+    el('span', { textContent: i18nf(net ? '{0} · 隐私模式下不联网' : '{0} · 隐私模式下隐藏', name) }));
 }
 function privBar() {
   let b = $('#privBar');
@@ -4004,7 +4005,8 @@ function renderSideBody() {
       el('div', { className: 'btns' },
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg }),
-        el('button', { className: 'b', textContent: i18n('分享布局…'), onclick: shareDlg })),
+        el('button', { className: 'b', textContent: i18n('分享布局…'), onclick: shareDlg }),
+        el('button', { className: 'b', textContent: i18n('分享截图…'), onclick: shotDlg })),
       importUndo ? el('div', { className: 'btns' }, el('button', { className: 'b', onclick: undoImport,
         textContent: (importUndo.redo ? i18n('恢复刚才撤销的导入') : i18n('撤销上次导入')) + ' · ' + new Date(importUndo.at).toLocaleString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })) : null,
       el('p', { className: 'hint', textContent: i18n('导出的文件包含布局、配色、便签、待办、背景图、头像、我的模板和我的主题，可以在别的电脑上导入；不包含搜索记录和缓存。导入前的配置会保留一份，可以撤销。') }),
@@ -4530,6 +4532,104 @@ function shareDlg() {
   groupOverlay(i18n('分享这个布局'), body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
   paint(); name.focus(); name.select();
 }
+/* ================= 布局截图分享（HB-040，纯函数在 core/shot.js） =================
+   截图时临时用「全部藏起来」的隐私模式重画一遍（和自己的隐私模式设置无关，也不联网），只取背景和页面，
+   克隆进 SVG 的 foreignObject 画成 PNG；画好先自查（私人网址、自己写的字、被藏的模块里只有占位），再给看、再下载 */
+let lastShot = null; // { mode, markup, blob, w, h, leaks }：测试读
+const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+async function renderSettled() { await render(); while (rendering) await sleepMs(30); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
+async function asDataUrl(src) {
+  try { const b = await (await fetch(src)).blob(); return await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = () => ok(''); f.readAsDataURL(b); }); }
+  catch (_) { return ''; }
+}
+async function captureLayout(mode) {
+  const saved = privacy, r = document.documentElement;
+  privacy = { ...HBPrivacy.clean(null), on: true, skeleton: mode === 'preview' };
+  r.classList.add('shooting');
+  try {
+    await renderSettled();
+    const S = HBShot.size(r.clientWidth, Math.max(innerHeight, $('#page').scrollHeight), window.devicePixelRatio);
+    const css = HBShot.cleanCss([...document.styleSheets].map(s => { try { return [...s.cssRules].map(x => x.cssText).join('\n'); } catch (_) { return ''; } }).join('\n'));
+    const html = r.cloneNode(false), body = document.body.cloneNode(false);
+    html.style.width = S.w + 'px'; html.style.height = S.h + 'px'; html.style.overflow = 'hidden';
+    body.append($('#bg').cloneNode(true), $('#page').cloneNode(true)); // 只要背景和页面：编辑面板、弹窗、提示、浮动按钮都不要
+    const src = [...$('#page').querySelectorAll('textarea')], dst = [...body.querySelectorAll('#page textarea')];
+    dst.forEach((t, i) => { t.textContent = src[i]?.value || ''; });
+    for (const x of body.querySelectorAll('input')) x.removeAttribute('value');
+    for (const x of body.querySelectorAll('[href],[title],[srcset]')) { x.removeAttribute('href'); x.removeAttribute('title'); x.removeAttribute('srcset'); }
+    for (const x of body.querySelectorAll('[style]')) x.setAttribute('style', HBShot.cleanCss(x.getAttribute('style')));
+    for (const img of body.querySelectorAll('img')) {
+      const s = img.getAttribute('src') || '';
+      const own = s.startsWith(location.origin + '/') || (!/^[a-z][a-z0-9+.-]*:/i.test(s) && s);
+      const d = HBShot.cleanUrl(s) || (own ? await asDataUrl(img.src) : '');
+      if (d) img.setAttribute('src', d); else { img.removeAttribute('src'); img.style.visibility = 'hidden'; }
+    }
+    html.append(el('head', {}, el('style', { textContent: css })), body);
+    const markup = HBShot.wrap(new XMLSerializer().serializeToString(html), S.w, S.h);
+    // 自查：私人网址和自己写的字不能出现；被藏起来的模块里只能有占位
+    const leaks = HBShot.findLeaks(markup, HBShot.privateStrings(root, page, HBBackup.PRIVATE_FIELDS));
+    walk(root, n => {
+      if (!HBPrivacy.hideCat(n, privacy)) return;
+      const w = body.querySelector(`.node[data-id="${CSS.escape(n.id)}"]`), ph = w?.querySelector('.priv-ph');
+      if (w && (!ph || w.textContent.trim() !== ph.textContent.trim())) leaks.push('module:' + n.type);
+    });
+    if (leaks.length) { lastShot = { mode, markup, blob: null, leaks }; throw Object.assign(new Error('leak'), { leaks }); }
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+    await img.decode();
+    const cv = el('canvas', { width: S.pw, height: S.ph }), cx = cv.getContext('2d');
+    cx.scale(S.dpr, S.dpr); cx.drawImage(img, 0, 0, S.w, S.h);
+    const blob = await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('toBlob')), 'image/png'));
+    lastShot = { mode, markup, blob, w: S.pw, h: S.ph, leaks: [] };
+    return lastShot;
+  } finally {
+    privacy = saved;
+    r.classList.remove('shooting');
+    await renderSettled();
+  }
+}
+let shotMode = 'shot';
+async function shotDlg() {
+  if (editing) setEditing(false);
+  const out = el('div', { className: 'shot-pv', role: 'status' }, el('p', { className: 'ghint', textContent: i18n('正在生成截图…') }));
+  const dl = el('button', { type: 'button', className: 'primary', textContent: i18n('下载 PNG'), disabled: true });
+  const cp = el('button', { type: 'button', textContent: i18n('复制图片'), disabled: true });
+  const MODES = [['shot', i18n('页面截图')], ['preview', i18n('只导出结构预览')]];
+  const segs = MODES.map(([k, t]) => el('button', { type: 'button', className: 'b', textContent: t, onclick: () => { if (shotMode !== k) { shotMode = k; make(); } } }));
+  const desc = el('p', { className: 'ghint' });
+  let cur = null;
+  async function make() {
+    segs.forEach((b, i) => b.setAttribute('aria-pressed', String(MODES[i][0] === shotMode)));
+    desc.textContent = shotMode === 'preview' ? i18n('每个模块都只写名字，看得出布局，看不到任何内容。') : i18n('页面原样截下来，但便签、待办、网站、书签、城市、订阅、头像、标题、背景图都换成占位（不管隐私模式怎么设）。');
+    dl.disabled = cp.disabled = true; cur = null;
+    out.replaceChildren(el('p', { className: 'ghint', textContent: i18n('正在生成截图…') }));
+    try {
+      const s = await captureLayout(shotMode);
+      cur = s;
+      const url = URL.createObjectURL(s.blob);
+      out.replaceChildren(el('img', { src: url, alt: i18n('截图预览') }), el('p', { className: 'ghint', textContent: i18nf('{0} × {1} 像素 · {2} KB · 先看一眼再下载', s.w, s.h, Math.max(1, Math.round(s.blob.size / 1024))) }));
+      dl.disabled = cp.disabled = false;
+    } catch (e) {
+      out.replaceChildren(el('p', { className: 'ghint shot-err', textContent: e.message === 'leak' ? i18n('截图里发现了没藏住的私人内容，已经停下，没有生成。') : i18nf('截图没有生成：{0}', e.message || String(e)) }));
+    }
+  }
+  dl.onclick = () => {
+    if (!cur) return;
+    const a = el('a', { href: URL.createObjectURL(cur.blob), download: HBShot.fileName(cur.mode) });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    closeGroupDlg(); toast(i18n('截图已下载'));
+  };
+  cp.onclick = async () => {
+    if (!cur) return;
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': cur.blob })]); toast(i18n('截图已复制，可以直接粘贴')); }
+    catch (_) { toast(i18n('复制不了图片，请用「下载 PNG」')); }
+  };
+  groupOverlay(i18n('分享截图'), el('div', {},
+    el('div', { className: 'cat-seg', role: 'group', ariaLabel: i18n('截图方式') }, segs), desc, out),
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), cp, dl));
+  segs.find((b, i) => MODES[i][0] === shotMode)?.focus();
+  await make();
+}
 function exportCfg() {
   download(`homebase-backup-${new Date().toISOString().slice(0, 10)}.json`, HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces), shelf }, { appVersion: appVersion() }));
 }
@@ -4758,6 +4858,7 @@ function palCommands() {
     { id: 'export', t: i18n('导出配置'), k: 'export backup save file 备份 导出', i: 'download', run: exportCfg },
     { id: 'privacy', t: privacy.on ? i18n('退出隐私模式') : i18n('进入隐私模式'), k: 'privacy demo presentation screen share hide 隐私 演示 录屏 隐藏', i: 'eyeoff', run: () => setPrivacy(!privacy.on) },
     { id: 'catalog', t: i18n('模板目录…'), k: 'catalog gallery templates themes recipes 模板 目录 主题 配方', i: 'grid', run: catalogDlg },
+    { id: 'shot', t: i18n('分享截图…'), k: 'screenshot image png picture share 截图 图片 分享', i: 'download', run: shotDlg },
     { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
     // 语言名称用那种语言自己写，不翻译

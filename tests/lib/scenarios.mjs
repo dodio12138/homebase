@@ -1339,6 +1339,121 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'screenshot',
+    desc: '布局截图分享（HB-040）：「更多」和命令面板里的「分享截图…」；生成的 PNG 尺寸对、不是空白；截图的源码里没有任何私人内容（不管隐私模式怎么设）、被藏的模块只有占位；截图时不联网；截完页面、数据、隐私模式设置都恢复；确认前不下载，下载的文件名对；只导出结构预览只写模块名字；复制图片（成功、失败）；取消什么都不做；藏不住时自查拦下、不给下载；对比度、无名控件；英文',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const seed = typical(), L = seed.local.layout;
+      const walkS = (n, f) => { f(n); (n.kids || []).forEach(k => walkS(k, f)); };
+      walkS(L.root, n => {
+        if (n.type === 'note') n.text = 'SECRET-NOTE ' + n.id;
+        if (n.type === 'todo') n.items = [{ id: 't1', text: 'SECRET-TODO', done: false }];
+        if (n.type === 'shortcuts') { n.source = 'list'; n.links = [{ title: 'SECRET-SITE', url: 'https://secret.example.com/home?a=1&b=2' }]; }
+        if (n.type === 'link') { n.text = 'SECRET-LINK'; n.url = 'https://secret.example.com/link'; }
+        if (n.type === 'calendar') n.events = '12-25 SECRET-EVENT';
+        if (n.type === 'countdown') n.title = 'SECRET-COUNT';
+        if (n.type === 'text') n.text = 'SECRET-TEXT';
+      });
+      L.page.title = 'SECRET-TITLE';
+      const LEAK = ['SECRET-', 'secret.example.com', 'Testville', 'news 第'];
+      const { page: a } = await openHomebase(b, origin, { seed });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')`;
+      const ready = (ms = 8000) => J(`const t = Date.now(); while (Date.now() - t < ${ms}) { const c = ${card}; if (c && (c.querySelector('.shot-pv img') || c.querySelector('.shot-err'))) return true; await new Promise(r => setTimeout(r, 100)); } return false`);
+      const shotInfo = () => J(`const s = lastShot; if (!s) return null; let bm = null; if (s.blob) { const im = await createImageBitmap(s.blob); const c = new OffscreenCanvas(im.width, im.height); const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+          const d = x.getImageData(0, 0, im.width, im.height).data, cols = new Set(); for (let i = 0; i < d.length; i += 4 * 997) cols.add(d[i] + ',' + d[i + 1] + ',' + d[i + 2] + ',' + d[i + 3]); bm = { w: im.width, h: im.height, cols: cols.size, a0: d[3], aEnd: d[d.length - 1] }; }
+        return { mode: s.mode, type: s.blob?.type, leaks: s.leaks, bm, w: s.w, h: s.h, found: ${JSON.stringify(LEAK)}.filter(x => s.markup.includes(x)), ph: (s.markup.match(/priv-ph/g) || []).length, clock: s.markup.includes('class="clock'), extra: ['id="side"', 'id="editBtn"', 'class="overlay', 'class="toast', ' href="', ' title="', 'srcset'].filter(x => s.markup.includes(x)), cw: document.documentElement.clientWidth, dpr: Math.min(2, Math.max(1, devicePixelRatio)) }`);
+      try {
+        await a.front(); await sleep2(1200);
+        await a.eval(`(() => { window.__dl = []; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push(this.download); }; return 1; })()`);
+        const d0 = await a.eval(`JSON.stringify({ page, root })`);
+        // A. 从「更多」打开
+        a.external.length = 0;
+        await J(`setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === '分享截图…').click(); return 1`);
+        want(await ready(), '截图对话框应该显示预览');
+        want(!(await a.eval(`editing`)), '打开截图时退出编辑');
+        await sleep2(400);
+        const dlg = await J(`const c = ${card}; return { t: c.querySelector('h3').textContent, focus: document.activeElement?.textContent, u: __hbA11y.unnamed(c), l: __hbA11y.lowContrast(c), info: c.querySelector('.shot-pv .ghint')?.textContent, alt: c.querySelector('.shot-pv img')?.alt }`);
+        want(dlg.t === '分享截图' && dlg.focus === '页面截图' && dlg.alt === '截图预览', '对话框：' + JSON.stringify(dlg));
+        want(!dlg.u.length && !dlg.l.length, '对话框没有无名控件、对比度够：' + JSON.stringify([dlg.u, dlg.l]));
+        let si = await shotInfo();
+        want(si && si.mode === 'shot' && si.type === 'image/png' && !si.leaks.length, '截图生成：' + JSON.stringify(si && { mode: si.mode, type: si.type, leaks: si.leaks }));
+        want(si && si.bm && si.bm.w === Math.round(si.cw * si.dpr) && si.bm.w === si.w && si.bm.cols > 3 && si.bm.a0 === 255, 'PNG 尺寸、不是空白：' + JSON.stringify(si && [si.bm, si.cw, si.dpr]));
+        want(si && !si.found.length && si.ph >= 10, '截图里没有私人内容、有占位：' + JSON.stringify(si && [si.found, si.ph]));
+        want(si && !si.extra.length, '截图里只有背景和页面，没有链接地址和提示文字：' + JSON.stringify(si && si.extra));
+        want(/像素 · \d+ KB/.test(dlg.info || ''), '写明尺寸和大小：' + dlg.info);
+        want(!a.external.length, '截图时不联网：' + JSON.stringify(a.external.slice(0, 4)));
+        // B. 截完恢复
+        want(await a.eval(`!privacy.on && !document.documentElement.classList.contains('shooting') && document.body.outerHTML.includes('SECRET-TODO')`), '截完页面恢复');
+        want(await a.eval(`JSON.stringify({ page, root })`) === d0, '截图不改数据');
+        want((await a.eval(`window.__dl.length`)) === 0, '确认前不该下载');
+        // C. 只导出结构预览
+        await a.eval(`[...${card}.querySelectorAll('.cat-seg button')].find(x => x.textContent === '只导出结构预览').click(), 1`); await sleep2(300);
+        want(await ready(), '结构预览应该生成');
+        si = await shotInfo();
+        want(si.mode === 'preview' && !si.found.length && !si.clock && si.ph >= 15 && !si.leaks.length, '结构预览只写名字：' + JSON.stringify([si.mode, si.found, si.clock, si.ph]));
+        want(await a.eval(`lastShot.markup.includes('>时钟<') && lastShot.markup.includes('>搜索框<')`), '结构预览里有模块名字');
+        // D. 复制（成功、失败）
+        await a.eval(`(() => { window.__clip = null; navigator.clipboard.write = async (items) => { window.__clip = items[0].types; }; return 1; })()`);
+        await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '复制图片').click(), 1`); await sleep2(300);
+        want(JSON.stringify(await a.eval(`window.__clip`)) === '["image/png"]' && /截图已复制/.test(await a.eval(toasts)), '复制图片：' + await a.eval(toasts));
+        await a.eval(`(() => { navigator.clipboard.write = async () => { throw new Error('denied'); }; return 1; })()`);
+        await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '复制图片').click(), 1`); await sleep2(300);
+        want(/复制不了图片/.test(await a.eval(toasts)), '复制失败要提示：' + await a.eval(toasts));
+        // E. 下载
+        await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '下载 PNG').click(), 1`); await sleep2(400);
+        const dl = JSON.parse(await a.eval(`JSON.stringify(window.__dl)`));
+        want(dl.length === 1 && /^homebase-preview-\d{4}-\d\d-\d\d\.png$/.test(dl[0]) && !(await a.eval(`!!${card}`)) && /截图已下载/.test(await a.eval(toasts)), '下载：' + JSON.stringify(dl));
+        // F. 命令面板；取消什么都不做
+        const pal = await J(`openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = '截图'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 300)); const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); closePalette(); return rows`);
+        want(pal.some(r => r.includes('分享截图…')), '命令面板里有「分享截图…」：' + JSON.stringify(pal));
+        await a.eval(`shotDlg(), 1`); await ready();
+        await a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === '取消').click(), 1`); await sleep2(400);
+        want((await a.eval(`window.__dl.length`)) === 1 && !(await a.eval(`!!${card}`)), '取消不下载');
+        // G. 隐私模式开着、只藏网站时：截图照样全藏；截完回到自己的设置
+        await J(`privacy = HBPrivacy.clean({ on: true, hide: { content: false } }); privApply(); await new Promise(r => setTimeout(r, 500)); shotMode = 'shot'; shotDlg(); return 1`); await ready();
+        si = await shotInfo();
+        want(si.mode === 'shot' && !si.found.length, '自己的隐私模式不藏内容时，截图也要藏：' + JSON.stringify(si.found));
+        await a.eval(`closeGroupDlg(), 1`); await sleep2(400);
+        want(await a.eval(`privacy.on && privacy.hide.content === false && document.body.outerHTML.includes('SECRET-TODO') && !!document.querySelector('#privBar')`), '截完回到自己的隐私模式设置');
+        await J(`setPrivacy(false, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        // H. 藏不住时自查拦下
+        await J(`shotMode = 'shot'; shotDlg(); return 1`); await ready();
+        await J(`window.__hc = HBPrivacy.hideCat; HBPrivacy.hideCat = (n, c) => n && n.type === 'todo' ? '' : window.__hc(n, c); [...${card}.querySelectorAll('.cat-seg button')].find(x => x.textContent === '只导出结构预览').click(); await new Promise(r => setTimeout(r, 200)); return 1`); await ready();
+        const blk = await J(`const c = ${card}; return { err: c.querySelector('.shot-err')?.textContent || '', dl: c.querySelector('.row .primary').disabled, cp: [...c.querySelectorAll('.row button')].find(x => x.textContent === '复制图片').disabled, leaks: lastShot?.leaks || [] }`);
+        want(/没藏住的私人内容/.test(blk.err) && blk.dl && blk.cp && blk.leaks.includes('SECRET-TODO'), '藏不住时要拦下、不给下载：' + JSON.stringify(blk));
+        await J(`HBPrivacy.hideCat = window.__hc; closeGroupDlg(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        // H2. 占位没起作用（模块里画出了别的东西，哪怕不是长文字）：也拦下
+        await J(`window.__pp = privPh; privPh = (n, why) => n.type === 'countdown' ? el('div', {}, '42') : window.__pp(n, why); shotDlg(); return 1`); await ready();
+        const blk2 = await J(`return { err: ${card}.querySelector('.shot-err')?.textContent || '', leaks: lastShot?.leaks || [] }`);
+        want(/没藏住的私人内容/.test(blk2.err) && blk2.leaks.includes('module:countdown'), '被藏的模块里不是占位时要拦下：' + JSON.stringify(blk2));
+        await J(`privPh = window.__pp; closeGroupDlg(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await a.eval(`JSON.stringify({ page, root })`) === d0, '整个过程数据不变');
+        // H3. 页面里的图片：扩展自己的转成 data:，外部的去掉；像素比 2
+        await J(`window.__lg = R.logo; R.logo = () => el('div', {}, el('img', { src: 'icons/icon48.png', alt: '' }), el('img', { src: 'https://evil.example/x.png', alt: '' }));
+          window.__dprD = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio'); Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 2 }); shotMode = 'shot'; shotDlg(); return 1`); await ready();
+        const im = await J(`return { ev: lastShot.markup.includes('evil.example'), own: lastShot.markup.includes('src="data:image/png;base64,'), path: lastShot.markup.includes('icons/icon48.png'), leaks: lastShot.leaks }`);
+        want(!im.ev && im.own && !im.path, '图片：扩展自己的转成 data:，外部的去掉：' + JSON.stringify(im));
+        si = await shotInfo();
+        want(si.bm && si.bm.w === si.cw * 2 && si.bm.aEnd === 255, '像素比 2 时尺寸翻倍、画满整张：' + JSON.stringify(si.bm));
+        await J(`R.logo = window.__lg; if (window.__dprD) Object.defineProperty(window, 'devicePixelRatio', window.__dprD); else delete window.devicePixelRatio; closeGroupDlg(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        // I. 深色、英文
+        await J(`page.mode = 'dark'; applyPage(); shotMode = 'shot'; shotDlg(); return 1`); await ready();
+        await sleep2(400);
+        const dk = await J(`const c = ${card}; return [...__hbA11y.lowContrast(c), ...__hbA11y.unnamed(c)]`);
+        want(!dk.length, '深色对话框：' + JSON.stringify(dk));
+        await J(`closeGroupDlg(); page.mode = 'light'; page.lang = 'en'; save(); flushSave(); return 1`); await openHomebase(b, origin, { page: a }); await sleep2(1000);
+        await a.eval(`shotDlg(), 1`); await ready();
+        const en = await J(`const c = ${card}; return { t: c.querySelector('h3').textContent, segs: [...c.querySelectorAll('.cat-seg button')].map(x => x.textContent), info: c.querySelector('.shot-pv .ghint')?.textContent }`);
+        want(en.t === 'Share a screenshot' && en.segs.join() === 'Page screenshot,Layout preview only' && /pixels/.test(en.info || ''), '英文：' + JSON.stringify(en));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'privacy',
     desc: '隐私 / 演示模式（HB-039）：快捷键一键进入；便签、待办、网站、书签、城市、订阅、日历、倒计时、自己的名言、标签页标题都换成占位，DOM 里找不到；天气、订阅、搜索建议、Google 图标不再联网；搜索框不列搜索记录；命令面板不列网站和书签；不能编辑；布局数据一点不变；重新打开时私人内容一次也没画出来；别的标签页跟着开关；底部标记可以退出，退出后一切照旧；可以只藏选中的类别；对比度、无名控件；英文',
     async run(b, origin) {

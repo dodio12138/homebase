@@ -14,6 +14,7 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 - **Saved sessions and Read later** (the Continue module) keep the URLs and titles you choose, plus your own notes, on your computer only; they are not synced. Saving a window asks for permission to read your tabs, and only when you click "Save this window". Homebase reads the URLs and titles of the tabs in that window, never their content, and never closes or changes your tabs.
 - **Exported files** are created on your computer and go only where you send them. A full backup ("Export settings") contains everything, including your notes and links, so keep it private. "Share layout" makes a file without personal content: notes, to-dos, text, sites, city, avatar, feed addresses and the tab title are left out by default, and you see the list before downloading. Hiding a search entry only hides it in Homebase.
 - **Privacy mode** (for sharing your screen or demos) is a setting kept on this computer only. While it is on, the private content you choose is hidden on the page, and weather, feeds, search suggestions and icon lookups make no network requests.
+- **Screenshots** ("Share screenshot") are drawn inside the page, without screen-capture permission or network access, with all private content replaced by placeholders; the image is saved or copied only when you choose to.
 
 ## What leaves your computer, and only when you use the feature
 
@@ -47,6 +48,7 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 - **保存的会话和稍后读**（「继续工作」模块）只保存你选的网址、标题和你自己写的备注，只在你的电脑上，不同步。保存窗口时要读取标签页的权限，只在你点「保存这个窗口」时才申请；只读那个窗口里各个标签页的网址和标题，不读网页内容，也不会关闭或改动你的标签页。
 - **导出的文件**在你的电脑上生成，只会到你发给的人那里。完整备份（「导出配置」）什么都带，包括便签和网站，请自己保管好。「分享布局」生成的文件不含个人内容：便签、待办、文字、网站、城市、头像、订阅地址和标签页标题默认都会去掉，下载前会列出来给你看。除非你自己在主页上编辑书签，Homebase 不会修改或删除你的书签和浏览记录；在搜索框里删除一条记录只是在 Homebase 里隐藏它。
 - **隐私模式**（给别人看屏幕、演示时用）的设置只保存在这台电脑上。开着时，你选的私人内容在页面上隐藏，天气、订阅、搜索联想和网站图标都不联网。
+- **截图**（「分享截图」）在页面里自己画，不用截屏权限、不联网，私人内容全部换成占位；只有你选了下载或复制才会保存。
 
 ## 只有在你使用相应功能时才会发出的
 

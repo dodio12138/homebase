@@ -7,6 +7,7 @@
  *   HBPrivacy.hideCat(node, cfg)  → 这个模块要不要换成占位：要就返回原因（类别或 'net:组件'），不要返回 ''
  *   HBPrivacy.netOff(kind, cfg)   → 这个联网组件现在停不停
  *   HBPrivacy.hides(cat, cfg)     → 这一类现在藏不藏
+ *   cfg.skeleton（只在截图时临时用，不存）：除了容器，所有模块都换成占位（HB-040 的「只导出结构预览」）
  * 页面里是 HBPrivacy；Node 里 require。 */
 (function (g) {
   'use strict';
@@ -34,8 +35,10 @@
   }
   const hides = (cat, cfg) => !!(cfg && cfg.on && cfg.hide && cfg.hide[cat]);
   const netOff = (kind, cfg) => !!(cfg && cfg.on && cfg.net && cfg.net[kind]);
+  const CONTAINERS = ['box', 'tabs'];
   function hideCat(n, cfg) {
     if (!cfg || !cfg.on || !n || typeof n.type !== 'string') return '';
+    if (cfg.skeleton) return CONTAINERS.includes(n.type) ? '' : 'skeleton'; // 只导出结构预览（HB-040）：除了容器都换成名字
     for (const [cat, types] of Object.entries(HIDE)) {
       if (!types.includes(n.type) || !cfg.hide[cat]) continue;
       if (n.type === 'quote' && !(n.source === 'custom' && typeof n.custom === 'string' && n.custom.trim())) continue; // 内置名言不是私人内容
