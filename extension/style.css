@@ -986,3 +986,6 @@ html[data-mode=dark] .overlay .row .gdel{color:#ff9e97}
 .shelf .sh-empty,.shelf .sh-more{margin:4px 0;font-size:12px;opacity:.72}
 .gcard .glist + .ghint{margin-top:8px}
 .gcard textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
+
+/* 导入模板前的确认（HB-034） */
+.gcard .tpl-notes{margin:4px 0 0;padding-left:20px;display:grid;gap:6px;font-size:13px;line-height:1.5}

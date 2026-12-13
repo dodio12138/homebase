@@ -1564,7 +1564,7 @@ function groupOverlay(title, body, foot) {
   // Esc 由页面上的 Escape 处理统一管（焦点不在对话框里时也要先关它，不能退出编辑）
   ov.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') { // 焦点留在对话框里
-      const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select')].filter(x => x.offsetParent);
+      const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea')].filter(x => x.offsetParent);
       if (!f.length) return;
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
@@ -2407,17 +2407,56 @@ function saveTpl(n) {
 }
 function delTpl(id) { myTpl = myTpl.filter(x => x.id !== id); chrome.storage.local.set({ myTpl }); renderSide(); }
 function useTpl(x) { const n = norm(reId(clone(x.node))); if (n) addNode(n.type, n); }
-const exportNode = (n) => download(`homebase-${n.type}.json`, { app: 'Homebase', kind: 'module', v: 4, node: n });
+/* 模板文件（HB-034，格式见 core/template.js）：导出的组件带上名字、版本、用到的模块和需要的权限；
+   导入前先检查，有这个版本不认识的模块、要求更新的版本、需要权限或网站时，先列出来让用户确认 */
+const tplCtx = () => ({ types: Object.keys(TYPES), appVersion: appVersion(), ...themeCtx() });
+const exportNode = (n) => download(`homebase-${n.type}.json`, HBTpl.build('component', { node: n }, { name: nodeName(n), appVersion: appVersion() }));
+const PERM_NAME = { history: () => i18n('浏览记录'), topSites: () => i18n('最常访问的网站'), tabs: () => i18n('读取标签页') };
+const TPL_ERR = {
+  'too-new': () => i18n('这个文件来自更新版本的 Homebase，请先更新扩展'),
+  'too-deep': () => i18n('文件里的模块嵌套太深'),
+  'unknown-root': (r) => i18nf('这个版本不认识文件里的模块：{0}', r.unknown.join(listSep())),
+  'bad-theme': () => i18n('主题里没有能用的设置'),
+};
+const listSep = () => window.HB_LANG === 'en' ? ', ' : '、';
+const tplErr = (r, fallback) => (TPL_ERR[r.error] || (() => fallback))(r);
+/* 列出导入前要知道的事；没有要说的返回 null。own：自己的完整备份，只说会丢东西的（不认识的模块、要求新版本） */
+function tplNotes(r, { own = false } = {}) {
+  const items = [];
+  if (own) r = { ...r, permissions: [], hosts: [], cssRemote: [] };
+  if (r.unknown.length) items.push(i18nf('这个版本不认识 {0} 种模块，导入时会去掉：{1}', r.unknown.length, r.unknown.map(t => r.counts[t] > 1 ? `${t} ×${r.counts[t]}` : t).join(listSep())));
+  if (r.needsApp) items.push(i18nf('这个文件要求 Homebase {0} 或更新的版本（现在是 {1}），有些设置可能不生效。', r.needsApp, appVersion() || '?'));
+  if (r.permissions.length) items.push(i18nf('有的模块要你允许才能完整显示：{0}。导入后在模块设置里点「允许」，不允许也能用。', r.permissions.map(p => PERM_NAME[p]?.() || p).join(listSep())));
+  if (r.hosts.length) items.push(i18nf('新闻模块要读取这些网站：{0}。导入后在新闻模块里点「允许读取」才会去读。', r.hosts.map(h => h.replace(/^https?:\/\/|\/\*$/g, '')).join(listSep())));
+  if (r.cssRemote.length) items.push(i18nf('自定义 CSS 会从这些网站加载内容：{0}', r.cssRemote.join(listSep())));
+  return items.length ? items : null;
+}
+/* 确认对话框：标题、文件里的名字和作者、要知道的事，按「导入」才继续 */
+function tplConfirm(r, title, items, go) {
+  const who = [r.meta.name ? i18nf('「{0}」', r.meta.name) : '', r.meta.author ? i18nf('作者 {0}', r.meta.author) : '', r.meta.license ? i18nf('许可 {0}', r.meta.license) : ''].filter(Boolean).join(' · ');
+  const body = el('div', {}, who ? el('p', { className: 'ghint', textContent: who }) : null, el('ul', { className: 'tpl-notes' }, items.map(t => el('li', { textContent: t }))));
+  const ok = el('button', { type: 'button', className: 'primary', textContent: i18n('导入'), onclick: () => { closeGroupDlg(); go(); } });
+  groupOverlay(title, body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), ok));
+  ok.focus();
+}
 function importNode() {
   pickFile('application/json,.json', async (file) => {
-    try {
-      const d = JSON.parse(await file.text());
-      const src = d.node || d.root || (d.type ? d : null);
-      if (src) HBSchema.checkDepth(src);
-      const n = src && norm(reId(clone(src)));
-      if (!n) throw new Error(i18n('文件里没有 Homebase 模块'));
+    let d;
+    try { d = JSON.parse(await file.text()); } catch (_) { return toast(i18n('导入失败：') + i18n('文件不是有效的 JSON'), null, 5000); }
+    if (d && typeof d === 'object' && !Array.isArray(d) && typeof d.type === 'string' && d.kind == null) d = { kind: 'module', node: d }; // 很旧的文件：直接是一个节点
+    // 布局和完整备份：把整个页面当成一个容器加进来（以前就可以这样用）
+    const k = HBTpl.kindOf(d).kind;
+    if ((k === 'layout' || k === 'backup') && d.root && typeof d.root === 'object' && !(typeof d.tpl === 'number' && d.tpl > HBTpl.TPL_V)) d = { kind: 'module', node: d.root };
+    const r = HBTpl.inspect(d, tplCtx());
+    if (!r.ok || r.kind !== 'component') return toast(i18n('导入失败：') + (r.kind === 'theme' ? i18n('这是主题文件，请在「主题」里用「导入主题文件」') : tplErr(r, i18n('文件里没有 Homebase 模块'))), null, 5000);
+    const go = () => {
+      const n = norm(reId(clone(d.node)));
+      if (!n) return toast(i18n('导入失败：') + i18n('文件里没有 Homebase 模块'), null, 5000);
       addNode(n.type, n);
-    } catch (err) { toast(i18n('导入失败：') + err.message); }
+      if (r.unknown.length) toast(i18nf('已导入；去掉了 {0} 个这个版本不认识的模块', r.unknown.reduce((s, t) => s + r.counts[t], 0)));
+    };
+    const items = tplNotes(r);
+    if (items) tplConfirm(r, i18n('导入模块'), items, go); else go();
   });
 }
 function tabTarget(n, mod) {
@@ -3228,7 +3267,7 @@ const saveMyThemes = () => chrome.storage.local.set({ myThemes });
 const sameTheme = (a, b) => HBTheme.matches(HBTheme.apply(DEFAULT_PAGE, a, DEFAULT_PAGE), b, DEFAULT_PAGE);
 function downloadTheme(file) {
   const slug = String(file.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
-  download(`homebase-theme-${slug || file.id || 'custom'}.json`, file);
+  download(`homebase-theme-${slug || file.id || 'custom'}.json`, HBTpl.build('theme', file, { name: file.name || '', desc: file.desc || '', appVersion: appVersion() }) || file);
 }
 function currentThemeName() {
   const o = themeApplyOpts(), on = (t) => HBTheme.matches(page, t, DEFAULT_PAGE, o);
@@ -4299,7 +4338,14 @@ function importCfg() {
   pickFile('application/json,.json', async (file) => {
     let d;
     try { d = JSON.parse(await file.text()); } catch (_) { return importFailed(i18n('文件不是有效的 JSON')); }
-    try { await importData(d); } catch (err) { importFailed(err.message || String(err)); }
+    const run = async () => { try { await importData(d); } catch (err) { importFailed(err.message || String(err)); } };
+    // 布局模板和备份（HB-034）：有这个版本不认识的模块、要求更新的版本、要权限、CSS 从网上加载时，先列出来
+    const k = HBTpl.kindOf(d).kind;
+    if (k === 'layout' || (k === 'backup' && d.root && typeof d.root === 'object')) {
+      const r = HBTpl.inspect(k === 'layout' ? d : { kind: 'layout', page: d.page, root: d.root }, tplCtx());
+      if (r.ok) { const items = tplNotes(r, { own: k === 'backup' }); if (items) return tplConfirm(r, i18n('导入配置'), items, run); }
+    }
+    run();
   });
 }
 function importFailed(msg) {
@@ -4312,6 +4358,7 @@ async function importData(d) {
   const P = HBBackup.parseBackup(d);
   if (!P.ok) throw new Error({
     'is-module': i18n('这是单个模块的文件，请在「添加模块」里用「从文件导入模块」'),
+    'is-theme': i18n('这是主题文件，请在「主题」里用「导入主题文件」'),
     'too-new': i18n('这个备份来自更新版本的 Homebase，请先更新扩展'),
   }[P.error] || i18n('不是 Homebase 的配置文件'));
   let v = null;

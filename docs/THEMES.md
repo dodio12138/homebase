@@ -101,7 +101,7 @@
 
 ## 主题文件格式（v1）
 
-主题库的导入导出用这个格式，以后的模板（HB-034）也用。
+主题库的导入导出用这个格式。从 HB-034 起导出的主题文件外面还多了 `tpl`、`meta`、`requires`（模板外壳，见 [TEMPLATES.md](TEMPLATES.md)），`kind`、`v`、`tokens`、`name` 不变，旧版本照样能导入。
 
 ```json
 {

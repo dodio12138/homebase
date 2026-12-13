@@ -2980,6 +2980,112 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'templates',
+    desc: '模板文件格式（HB-034）：导出的组件和主题带上 tpl、名字、版本、用到的模块和需要的权限；导入自己导出的、旧格式的模块直接加；有不认识的模块、要求更新的版本、要权限、要读网站时先列出来（对话框有名字、焦点在「导入」），取消什么都不变、导入后去掉不认识的并提示；更新版本的、主题文件放错地方、组件放进导入配置都说清楚；布局模板导入配置前列出不认识的模块和 CSS 加载的网站，取消不变、确认后换上；主题导入认得组件文件和更新版本的主题',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const until = async (js, ms = 5000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await a.eval(`!!(${js})`)) return true; await sleep2(100); } return false; };
+      const toasts = `[...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`;
+      const clearT = () => a.eval(`document.querySelectorAll('.toast').forEach(t => t.remove())`);
+      const grab = (call) => J(`let blob = null; const oc = URL.createObjectURL; URL.createObjectURL = (x) => { blob = x; return oc.call(URL, x); }; try { ${call}; } finally { URL.createObjectURL = oc; } return JSON.parse(await blob.text())`);
+      // 和用户在文件选择框里选了文件一样
+      const feed = (fn, obj) => a.eval(`(() => { ${fn}(); const fp = document.querySelector('#filePick'), dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(JSON.stringify(obj))}], 'x.json', { type: 'application/json' })); fp.files = dt.files; fp.onchange(); return 1; })()`);
+      const count = (type) => a.eval(`(() => { let c = 0; walk(root, n => { if (n.type === ${JSON.stringify(type)}) c++; }); return c; })()`);
+      const dlg = () => J(`const c = document.querySelector('.overlay:not([inert]) .gcard'); if (!c) return null; return { title: c.querySelector('h3').textContent, who: c.querySelector('.ghint')?.textContent || '', items: [...c.querySelectorAll('.tpl-notes li')].map(x => x.textContent), focus: document.activeElement?.textContent, role: c.closest('[role=dialog]') ? 1 : c.getAttribute('role'), unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const press = (label) => a.eval(`[...document.querySelector('.overlay:not([inert]) .gcard').querySelectorAll('.row button')].find(x => x.textContent === ${JSON.stringify(label)}).click()`);
+      try {
+        await a.front();
+        // 测试服务器的版本号不是数字（vtest），换成一个真实的样子
+        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); }`);
+        // A. 导出组件
+        const comp = await grab(`let n; walk(root, x => { if (!n && x.type === 'clock') n = x; }); exportNode(n)`);
+        want(comp.app === 'Homebase' && comp.kind === 'component' && comp.tpl === 1 && comp.v === 4 && comp.node?.type === 'clock' && comp.meta?.name && /^\d+\.\d+\.\d+$/.test(comp.meta.appVersion) && comp.requires?.app === comp.meta.appVersion && JSON.stringify(comp.requires.modules) === '["clock"]', '导出的组件文件不对：' + JSON.stringify(comp).slice(0, 300));
+        const big = await grab(`exportNode(root)`);
+        want(big.requires.modules.includes('search') && big.requires.modules.includes('box') && Array.isArray(big.requires.permissions), '导出整页应该列出用到的模块：' + JSON.stringify(big.requires));
+        // B. 导出主题：旧版本也读得懂（顶层 kind / v / tokens / name）
+        const th = await grab(`downloadTheme({ ...HBTheme.toFile(page), name: 'My Night' })`);
+        want(th.kind === 'theme' && th.v === 1 && th.tpl === 1 && th.name === 'My Night' && th.meta?.name === 'My Night' && th.tokens && HBTheme_ok(th), '导出的主题文件不对：' + JSON.stringify(th).slice(0, 300));
+        function HBTheme_ok(x) { return typeof x.tokens === 'object' && !Array.isArray(x.tokens); }
+        want((await J(`return HBTheme.validate(${JSON.stringify(th)}, themeCtx()).ok`)) === true, '导出的主题应该能被主题校验接受（旧版本的读法）');
+        // C. 导入自己导出的组件：直接加，没有对话框
+        let c0 = await count('clock');
+        await feed('importNode', comp); await until(`${c0} < (() => { let c = 0; walk(root, n => { if (n.type === 'clock') c++; }); return c; })()`);
+        want(await count('clock') === c0 + 1 && !(await dlg()), '导入自己导出的组件应该直接加上');
+        // D. 旧格式的模块文件、直接是节点的文件
+        let n0 = await count('note');
+        await feed('importNode', { app: 'Homebase', kind: 'module', v: 4, node: { type: 'note', text: '旧格式' } }); await sleep2(500);
+        await feed('importNode', { type: 'note', text: '更旧' }); await sleep2(500);
+        want(await count('note') === n0 + 2 && !(await dlg()), '旧格式的模块文件应该照样导入：' + (await count('note')) + ' vs ' + n0);
+        // E. 不认识的模块、要求新版本、要权限和网站：先列出来
+        const odd = { app: 'Homebase', kind: 'component', tpl: 1, v: 4, meta: { name: '花哨的卡片', author: 'Ada', license: 'CC0' }, requires: { app: '9.9.0' },
+          node: { type: 'box', kids: [{ type: 'hologram' }, { type: 'note', text: '留下' }, { type: 'box', kids: [{ type: 'hologram' }, { type: 'pet' }] }, { type: 'search', history: true }, { type: 'rss', feeds: 'https://feeds.example.org/rss' }] } };
+        n0 = await count('note');
+        await feed('importNode', odd); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);
+        let d = await dlg();
+        want(d?.title === '导入模块' && /花哨的卡片/.test(d.who) && /Ada/.test(d.who) && /CC0/.test(d.who), '对话框应该写出名字、作者、许可：' + JSON.stringify(d));
+        want(d && d.items.length === 4 && /2 种模块.*hologram ×2、pet/.test(d.items[0]) && /9\.9\.0/.test(d.items[1]) && /浏览记录/.test(d.items[2]) && /feeds\.example\.org/.test(d.items[3]), '对话框里要列出不认识的模块、版本、权限、网站：' + JSON.stringify(d?.items));
+        want(d && d.focus === '导入' && !d.unnamed.length && !d.low.length, '焦点应该在「导入」，没有无名控件：' + JSON.stringify(d && [d.focus, d.unnamed, d.low]));
+        await press('取消'); await sleep2(400);
+        want(await count('note') === n0 && !(await dlg()), '取消后什么都不该加');
+        await clearT();
+        await feed('importNode', odd); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);
+        await press('导入'); await until(`/去掉了/.test(${toasts})`);
+        const after = await J(`let h = 0, n = 0; walk(root, x => { if (x.type === 'hologram' || x.type === 'pet') h++; if (x.type === 'note' && x.text === '留下') n++; }); return { h, n, t: ${toasts}, perm: chrome.history ? 1 : 0 }`);
+        want(after.h === 0 && after.n === 1 && /去掉了 3 个/.test(after.t), '导入后去掉不认识的模块、留下其他的并提示：' + JSON.stringify(after));
+        want(!(await a.eval(`window.__hbMock.granted.includes('perm:history') || 0`)), '导入不应该自己去申请权限');
+        // F. 不能导入的
+        // 提示条一次只显示一条：每个文件分别等它的提示
+        const says = async (fn, obj, re) => { await clearT(); await feed(fn, obj); return await until(`${re}.test(${toasts})`) || (await a.eval(toasts)) + ' ≠ ' + re; };
+        c0 = await count('clock');
+        for (const [obj, re] of [[{ ...comp, tpl: 2 }, '/更新版本/'], [th, '/这是主题文件/'], [{ kind: 'component', tpl: 1, v: 4, node: { type: 'hologram' } }, '/不认识文件里的模块：hologram/']]) {
+          const ok = await says('importNode', obj, re); want(ok === true, '从文件导入模块要说清楚原因：' + ok);
+        }
+        want(await count('clock') === c0, '不能导入的文件不该加任何东西');
+        // G. 导入配置：布局模板先列出不认识的模块和 CSS 加载的网站
+        await clearT();
+        const before = await a.eval(`JSON.stringify(root).length`);
+        const lay = { app: 'Homebase', kind: 'layout', tpl: 1, v: 4, meta: { name: '研究' }, page: { mode: 'dark', css: '.x{background:url(https://cdn.example.net/a.png)}' }, root: { id: 'root', type: 'box', role: 'root', kids: [{ type: 'note', text: '布局模板' }, { type: 'pet' }] } };
+        await feed('importCfg', lay); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);
+        d = await dlg();
+        want(d?.title === '导入配置' && d.items.some(x => /pet/.test(x)) && d.items.some(x => /cdn\.example\.net/.test(x)), '导入布局模板前应该列出不认识的模块和 CSS 加载的网站：' + JSON.stringify(d));
+        await press('取消'); await sleep2(400);
+        want(await a.eval(`JSON.stringify(root).length`) === before, '取消后布局不该变');
+        await feed('importCfg', lay); await until(`document.querySelector('.overlay:not([inert]) .gcard')`); await press('导入');
+        want(await until(`(() => { let ok = false; walk(root, n => { if (n.text === '布局模板') ok = true; }); return ok; })() && /已导入/.test(${toasts})`), '确认后应该换成布局模板');
+        await a.eval(`undoImport()`); await sleep2(500);
+        // 自己的完整备份：有新闻源、要权限也不问（恢复自己的数据）；有不认识的模块才问
+        await clearT();
+        const own = await grab(`exportCfg()`);
+        own.root.kids.push({ type: 'rss', feeds: 'https://own.example/rss' }, { type: 'search', history: true });
+        await feed('importCfg', own); await sleep2(600);
+        want(!(await dlg()) && await until(`/已导入/.test(${toasts})`), '导入自己的备份不该因为权限或网站先问');
+        await a.eval(`undoImport()`); await sleep2(500); await clearT();
+        own.root.kids.push({ type: 'pet' });
+        await feed('importCfg', own); await until(`document.querySelector('.overlay:not([inert]) .gcard')`);
+        d = await dlg();
+        want(d && d.items.length === 1 && /pet/.test(d.items[0]), '备份里有不认识的模块时要先说（只说这一条）：' + JSON.stringify(d?.items));
+        await press('取消'); await sleep2(300);
+        // H. 导入配置：组件、主题放错地方；更新版本的布局模板
+        for (const [obj, re] of [[comp, '/单个模块的文件/'], [th, '/这是主题文件/'], [{ ...lay, tpl: 2 }, '/更新版本/']]) {
+          const ok = await says('importCfg', obj, re); want(ok === true, '导入配置要认出组件、主题和更新版本：' + ok);
+        }
+        // I. 主题导入：组件文件、更新版本的主题
+        await J(`setEditing(true); tab = 'theme'; renderSide(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        for (const [obj, re] of [[comp, '/单个模块的文件/'], [{ ...th, tpl: 2 }, '/更新版本/']]) {
+          const ok = await says('importTheme', obj, re); want(ok === true, '主题导入要认出组件和更新版本：' + ok);
+        }
+        await feed('importTheme', th); await until(`document.querySelector('#themePv')`);
+        const pv = await J(`const r = document.querySelector('#themePv b')?.textContent; endThemePreview(); setEditing(false); return r`);
+        want(pv === 'My Night', '导出的主题应该能导入预览：' + pv);
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'shelf',
     desc: '继续工作（HB-033）：加模块、空的说明、没有无名控件；「保存这个窗口」拒绝权限时只提示；允许后列出这个窗口的网页（跳过新标签页自己、设置页、重复的），可以勾掉、起名字，保存不打开也不关闭标签页；打开会话先确认、超过 20 个先只勾 20 个、多勾不能打开；改名、删除撤销；会话属于空间（另一个空间看不到，「所有空间」能看到）；稍后读：粘贴网址（补 https、焦点留着）、重复提示、固定、已读、隐藏已读、备注、删除撤销；命令面板；工具栏弹窗加入和移除、主页马上更新；备份导出带上、导入换掉、撤销导入换回；刷新还在',
     async run(b, origin) {
@@ -3076,6 +3182,9 @@ export const SCENARIOS = [
         L = await J(a, `return [...document.querySelectorAll('.shelf .sh-row.later')].map(r => (r.classList.contains('pinned') ? '^' : '') + (r.classList.contains('done') ? 'x' : '') + r.querySelector('.sh-t').textContent + ':' + r.querySelectorAll('.mini')[0].getAttribute('aria-pressed') + r.querySelectorAll('.mini')[1].getAttribute('aria-pressed'))`);
         want(JSON.stringify(L) === '["^news.example.com:truefalse","B:falsefalse","xC:falsetrue"]', '固定的在前、已读的在后，aria-pressed 跟着变：' + JSON.stringify(L));
         await a.eval(`${rowBtn('B', 2)}.click()`); await until(a, `document.querySelector('.overlay:not([inert]) .gcard textarea')`);
+        const wrap = await J(a, `const c = document.querySelector('.overlay:not([inert]) .gcard'), bs = c.querySelectorAll('.row button'); bs[bs.length - 1].focus();
+          c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); return document.activeElement.tagName`);
+        want(wrap === 'TEXTAREA', '备注对话框里 Tab 应该从最后一个按钮回到备注框：' + wrap);
         await a.eval(`document.querySelector('.overlay:not([inert]) .gcard textarea').value = '周末看'; ${goBtn}.click()`);
         want(await until(a, `[...document.querySelectorAll('.shelf .sh-row.later small')].some(x => /周末看/.test(x.textContent))`), '备注应该显示出来');
         L = await J(a, `let m; walk(root, n => { if (n.type === 'shelf') m = n; }); m.hideDone = true; save(); render(); await new Promise(r => setTimeout(r, 300)); const t = [...document.querySelectorAll('.shelf .sh-row.later .sh-t')].map(x => x.textContent); m.hideDone = false; save(); render(); await new Promise(r => setTimeout(r, 300)); return t`);

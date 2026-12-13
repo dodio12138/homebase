@@ -55,7 +55,9 @@
    * - 文件里没写的图片、模板、主题是 undefined，调用方应保留当前的，不要清空（旧备份没有 myThemes，导入后我的主题不变）。 */
   function parseBackup(d) {
     if (!isObj(d)) return { ok: false, error: 'not-object' };
-    if (d.kind === 'module') return { ok: false, error: 'is-module' };
+    if (d.kind === 'module' || d.kind === 'component') return { ok: false, error: 'is-module' }; // component：HB-034 的组件模板
+    if (d.kind === 'theme') return { ok: false, error: 'is-theme' };
+    if (d.kind === 'layout' && typeof d.tpl === 'number' && d.tpl > 1) return { ok: false, error: 'too-new' };
     if (d.app != null && d.app !== 'Homebase') return { ok: false, error: 'not-homebase' };
     const hasLayout = isObj(d.root) || Array.isArray(d.blocks);
     if (!hasLayout) return { ok: false, error: 'no-layout' };

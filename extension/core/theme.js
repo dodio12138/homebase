@@ -156,8 +156,8 @@
   /* 导入的文件是什么：'theme' 主题文件；'too-new' 更新版本的主题文件；'backup' 完整备份；'module' 单个模块；'other' 别的 */
   function classify(d) {
     if (!d || typeof d !== 'object' || Array.isArray(d)) return 'other';
-    if (d.kind === 'theme') return typeof d.v === 'number' && d.v > 1 ? 'too-new' : 'theme';
-    if (d.kind === 'module') return 'module';
+    if (d.kind === 'theme') return (typeof d.v === 'number' && d.v > 1) || (typeof d.tpl === 'number' && d.tpl > 1) ? 'too-new' : 'theme';
+    if (d.kind === 'module' || d.kind === 'component') return 'module'; // component：HB-034 的组件模板
     if (d.kind === 'backup' || (d.root && typeof d.root === 'object') || Array.isArray(d.blocks)) return 'backup';
     return 'other';
   }
