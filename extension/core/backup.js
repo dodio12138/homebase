@@ -9,7 +9,8 @@
  *   myThemes      我的主题（HB-016；每一项由页面用 HBTheme.cleanLibrary 再校验一遍）
  *   shelf         继续工作：保存的会话和稍后读（HB-033；由页面用 HBShelf.clean 再校验一遍）
  * 不包含：
- *   iconStore、wxCache、rssCache       缓存，会自动重新获取
+ *   iconStore、wxCache、rssCache、dataCache   缓存，会自动重新获取
+ *   dataSecrets                        数据卡的本机密钥（HB-047）：只留在这台电脑
  *   searchHist、searchHidden           搜索记录：隐私数据，备份文件容易被转发，默认不放进去
  *   layoutBroken、layoutBackup、layoutConflicts、importBackup   这台电脑上的恢复数据
  *   syncPushedAt、localStorage 里的 boot / hbTabs / hbLang      这台电脑的状态（界面语言已经在 page.lang 里）

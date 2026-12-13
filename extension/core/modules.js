@@ -43,7 +43,7 @@
       if (f.t === 'range' && !(Number.isFinite(f.min) && Number.isFinite(f.max) && f.min < f.max)) errs.push(at + ': range 要有 min < max');
     });
     if (typeof spec.render !== 'function') errs.push('render: 不是函数');
-    for (const k of ['update', 'dispose']) if (spec[k] !== undefined && typeof spec[k] !== 'function') errs.push(k + ': 不是函数');
+    for (const k of ['update', 'dispose', 'edit']) if (spec[k] !== undefined && typeof spec[k] !== 'function') errs.push(k + ': 不是函数'); // edit(n, ch)：编辑面板里字段后面多放的东西（HB-047）
     return errs;
   }
 

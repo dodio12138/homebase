@@ -380,12 +380,12 @@ const TYPES = {
     def: { align: 'left', url: '', as: 'json', refresh: '30', meta: true, spec: dataDemo() },
     fields: [
       { k: 'url', label: i18n('数据地址'), t: 'text', ph: 'https://…' },
-      { k: 'as', label: i18n('内容格式'), t: 'seg', opts: [['json', 'JSON'], ['text', i18n('文字')]] },
+      { k: 'as', label: i18n('内容格式'), t: 'seg', opts: [['json', 'JSON'], ['text', i18n('文字')], ['ics', i18n('日程（ICS）')]] },
       { k: 'refresh', label: i18n('多久更新一次'), t: 'select', opts: [['5', i18n('5 分钟')], ['15', i18n('15 分钟')], ['30', i18n('30 分钟')], ['60', i18n('1 小时')], ['180', i18n('3 小时')], ['360', i18n('6 小时')], ['1440', i18n('1 天')]] },
       { k: 'meta', label: i18n('显示更新时间'), t: 'toggle' },
       { k: 'spec', label: i18n('怎么显示（JSON，用 src 读数据）'), t: 'textarea', mono: true, ph: '{ "view": { "text": "{{ src.title }}" } }' },
     ],
-    render: (b, ctx) => dataEl(b, ctx), update: dataUpdate,
+    render: (b, ctx) => dataEl(b, ctx), update: dataUpdate, edit: dataEdit,
   }),
   calendar: {
     name: i18n('日历'), desc: i18n('月历，可以标出重要的日子'),
@@ -2338,15 +2338,73 @@ function dataDemo() {
     { text: '{{ src.description || src.summary || (src.lines | first) }}', tone: 'muted', size: 's', lines: 3 },
   ], gap: 6 } }, null, 2);
 }
+/* 示例（HB-047）：GitHub 仓库（公开接口，不用登录）、JSON 数值、日程（ICS） */
+const DATA_SAMPLES = {
+  github: () => ({ as: 'json', refresh: '30', spec: JSON.stringify({ view: { col: [
+    { row: [{ link: '{{ src.html_url }}', label: '{{ src.full_name }}', weight: 'bold' }, { text: '★ {{ src.stargazers_count | num }}', tone: 'muted' }], justify: 'between' },
+    { text: '{{ src.description }}', size: 's', tone: 'muted', lines: 2, when: 'src.description' },
+    { row: [{ text: i18nf('{0} 个未关闭', '{{ src.open_issues_count | num }}'), size: 'xs', tone: 'muted' }, { text: i18nf('{0} 个复刻', '{{ src.forks_count | num }}'), size: 'xs', tone: 'muted' },
+      { text: i18nf('最近提交 {0}', '{{ src.pushed_at | rel }}'), size: 'xs', tone: 'muted' }], gap: 12, wrap: true },
+  ], gap: 6 } }, null, 2) }),
+  number: () => ({ as: 'json', spec: JSON.stringify({ view: { col: [
+    { text: "{{ src.label || src.name | default:'" + i18n('数值') + "' }}", size: 's', tone: 'muted' },
+    { big: '{{ src.value | num }}' },
+    { text: '{{ src.unit }}', size: 's', tone: 'muted', when: 'src.unit' },
+  ], gap: 2 } }, null, 2) }),
+  ics: () => ({ as: 'ics', refresh: '60', spec: JSON.stringify({ view: { col: [
+    { text: i18n('接下来'), weight: 'bold', size: 's' },
+    { list: 'src.events', max: 5, empty: i18n('最近没有日程'), item: { row: [
+      { text: "{{ it.start | date:'M/D' }}{{ it.allDay ? '' : ' ' + (it.start | time) }}", size: 's', tone: 'muted' },
+      { text: '{{ it.title }}', size: 's', lines: 1 }], gap: 8, align: 'baseline' } },
+  ], gap: 6 } }, null, 2) }),
+};
+/* 本机密钥（HB-047）：地址里的 {key} 用它代替。存在 storage.local 的 dataSecrets（按模块 id），不在布局里，所以不同步、不导出、不进备份和截图 */
+let dataSecrets = null;
+async function dataSecretsGet() { return dataSecrets = dataSecrets || (await chrome.storage.local.get('dataSecrets')).dataSecrets || {}; }
+async function dataSecretSet(id, v) {
+  const s = { ...(await dataSecretsGet()) };
+  if (v && v.trim()) s[id] = v.trim().slice(0, 2000); else delete s[id];
+  dataSecrets = s; await chrome.storage.local.set({ dataSecrets: s });
+}
+/* 删掉的数据卡留下的密钥：打开页面几秒后清掉。只要卡片 id 还出现在当前布局或任何空间里就保留（宁可多留，不误删） */
+async function dataSecretsPrune() {
+  const s = await dataSecretsGet(), ids = Object.keys(s);
+  if (!ids.length) return;
+  const all = JSON.stringify(root) + JSON.stringify(spaces);
+  const gone = ids.filter(id => !all.includes(JSON.stringify(id)));
+  if (!gone.length) return;
+  const keep = { ...s }; for (const id of gone) delete keep[id];
+  dataSecrets = keep; await chrome.storage.local.set({ dataSecrets: keep });
+}
+function dataEdit(n, ch) {
+  const repo = el('input', { type: 'text', placeholder: i18n('作者/仓库，例如 octocat/Hello-World'), ariaLabel: i18n('GitHub 仓库'), className: 'dc-repo' });
+  const use = (k, extra) => { Object.assign(n, DATA_SAMPLES[k](), extra || {}); ch({}, false); };
+  const gh = el('button', { className: 'b', textContent: i18n('GitHub 仓库'), onclick: () => {
+    const v = repo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(v)) { toast(i18n('请填「作者/仓库」，例如 octocat/Hello-World')); repo.focus(); return; }
+    use('github', { url: 'https://api.github.com/repos/' + v });
+  } });
+  const sec = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: i18n('没有就空着'), ariaLabel: i18n('本机密钥') });
+  dataSecretsGet().then(s => { sec.value = s[n.id] || ''; });
+  sec.addEventListener('change', async () => { await dataSecretSet(n.id, sec.value); renderNodeSoon(n.id); });
+  return [
+    el('div', { className: 'f wide dc-key' }, el('span', { textContent: i18n('本机密钥') }), sec,
+      el('small', { className: 'hint', textContent: i18n('私密日历地址、API key 这类东西填在这里，地址里写 {key} 代替它。只存在这台电脑：不同步、不导出、不进备份。') })),
+    el('h5', { textContent: i18n('从示例开始') }),
+    el('div', { className: 'btns dc-samples' }, repo, gh,
+      el('button', { className: 'b', textContent: i18n('JSON 数值'), onclick: () => use('number') }),
+      el('button', { className: 'b', textContent: i18n('日程（ICS）'), onclick: () => use('ics') })),
+    el('p', { className: 'hint', textContent: i18n('示例会换掉「怎么显示」，可以撤销。GitHub 用公开接口，不用登录（每小时最多 60 次，默认 30 分钟读一次）。') }),
+  ];
+}
 let dataStore = null;
 const dataLoading = {};
 async function dataCache() { return dataStore = dataStore || (await chrome.storage.local.get('dataCache')).dataCache || {}; }
-async function dataLoad(url, as) {
-  const k = HBData.key(url, as);
+async function dataLoad(url, as, k = HBData.key(url, as)) {
   if (!dataLoading[k]) dataLoading[k] = (async () => {
     try {
-      const raw = await HBNet.fetchChecked(url, { ...HBData.FETCH, as: as === 'text' ? 'text' : 'json', maxBytes: HBData.MAX_BYTES, timeout: HBData.TIMEOUT });
-      const rec = { at: Date.now(), data: HBData.shape(raw, as) };
+      const raw = await HBNet.fetchChecked(url, { ...HBData.FETCH, as: as === 'json' ? 'json' : 'text', maxBytes: HBData.MAX_BYTES, timeout: HBData.TIMEOUT });
+      const rec = { at: Date.now(), data: HBData.shape(raw, as, Date.now()) };
       dataStore = HBData.put(await dataCache(), k, rec, Date.now());
       chrome.storage.local.set({ dataCache: dataStore });
       return rec;
@@ -2363,7 +2421,7 @@ function dataDraw(box, b, rec, note) {
     const r = HBWidget.render(c.spec, { now: Date.now(), src: rec ? rec.data : null }, { lang: LANG === 'en' ? 'en' : 'zh-CN' });
     kids.push(r.ok ? (r.tree ? widgetDom(r.tree) : el('span')) : widgetErr(r.errors));
   }
-  if (b.meta && rec) kids.push(el('small', { className: 'dc-meta', textContent: i18nf('更新于 {0}', ago(rec.at)) }));
+  if (b.meta && rec) kids.push(el('small', { className: 'dc-meta', textContent: i18nf('更新于 {0}', LANG === 'en' ? ago(rec.at).replace(/^Just/, 'just') : ago(rec.at)) })); // 英文句中小写：Updated just now
   const sig = JSON.stringify([rec && rec.at, note ? note.textContent : '', kids.map(k => k.outerHTML)]);
   if (sig === box.__dsig) return;
   box.__dsig = sig; box.__drec = rec; box.__dnow = c.ok && c.usesNow;
@@ -2372,7 +2430,7 @@ function dataDraw(box, b, rec, note) {
 async function dataFetchInto(box, b, url, ctx, old) {
   box.__dtry = Date.now();
   try {
-    const rec = await dataLoad(url, b.as);
+    const rec = await dataLoad(url, b.as, box.__dkey);
     if (ctx && !ctx.alive()) return;
     dataDraw(box, b, rec, null);
   } catch (err) {
@@ -2383,8 +2441,16 @@ async function dataFetchInto(box, b, url, ctx, old) {
 }
 const dataEl = async (b, ctx) => {
   const box = el('div', { className: 'wg dcard' }); // wg：卡片的样式（大小、颜色、粗细）都挂在 .wg 下面
-  const url = HBData.cleanUrl(b.url);
-  if (!url) { box.append(el('div', { className: 'empty', textContent: String(b.url || '').trim() ? i18n('数据地址只能是 http:// 或 https:// 开头的网址') : i18n('在右侧填写数据地址（https://…）') })); return box; }
+  const raw = String(b.url || '').trim();
+  if (!raw) { box.append(el('div', { className: 'empty', textContent: i18n('在右侧填写数据地址（https://…）') })); return box; }
+  const f = HBData.fill(raw, raw.includes('{key}') ? (await dataSecretsGet())[b.id] : '');
+  if (!f.url) {
+    const why = { 'secret': i18nf('地址里像是有密钥（{0}）。地址会随布局同步和分享，所以不读：请把密钥填到「本机密钥」里，地址里写 {key}。', f.arg === 'private' ? i18n('私密日历地址') : f.arg + '=…'),
+      'need-key': i18n('这个地址要用本机密钥：在右侧「本机密钥」里填上。'), 'key-in-host': i18n('{key} 只能放在网址的路径或参数里，不能放在网站名里。') }[f.error] || i18n('数据地址只能是 http:// 或 https:// 开头的网址');
+    box.append(el('div', { className: 'empty', textContent: why })); return box;
+  }
+  const url = f.url;
+  box.__dkey = HBData.key(raw, b.as); // 缓存按地址模板记，不把密钥写进缓存的键
   const origins = [HBData.originOf(url)];
   const allowed = chrome.permissions ? await chrome.permissions.contains({ origins }).catch(() => false) : true;
   if (!allowed) {
@@ -2398,7 +2464,7 @@ const dataEl = async (b, ctx) => {
     return box;
   }
   box.__durl = url; box.__dctx = ctx;
-  const old = (await dataCache())[HBData.key(url, b.as)];
+  const old = (await dataCache())[box.__dkey];
   if (old) dataDraw(box, b, old, null);
   else box.append(el('div', { className: 'wx-loading', textContent: i18n('正在读取数据…') }));
   if (!HBData.isFresh(old, HBData.refreshMs(b.refresh), Date.now())) dataFetchInto(box, b, url, ctx, old);
@@ -2408,7 +2474,7 @@ const dataEl = async (b, ctx) => {
 function dataUpdate(box, n) {
   if (!box.__durl) return;
   const rec = box.__drec, now = Date.now();
-  if (!HBData.isFresh(rec, HBData.refreshMs(n.refresh), now) && !dataLoading[HBData.key(box.__durl, n.as)] && now - (box.__dtry || 0) > 60e3) dataFetchInto(box, n, box.__durl, box.__dctx, rec);
+  if (!HBData.isFresh(rec, HBData.refreshMs(n.refresh), now) && !dataLoading[box.__dkey] && now - (box.__dtry || 0) > 60e3) dataFetchInto(box, n, box.__durl, box.__dctx, rec);
   else if (box.__dnow && rec) dataDraw(box, n, rec, null);
 }
 
@@ -4201,6 +4267,7 @@ function renderSideBody() {
       const cAdv = (s) => isAdvContent(n.type, s.k);
       const cBasic = content.filter(s => !cAdv(s)), cMore = content.filter(cAdv);
       if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
+      if (T.edit) put(...T.edit(n, ch)); // 模块自己在字段后面放的东西（HB-047：数据卡的示例和本机密钥）
       if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { if (lockStop('into', n.id)) return; const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
       if (n.type === 'shortcuts' && (n.source || 'list') === 'list') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('新建入口组'), title: i18n('一次打开几个网页，比如「开始工作」'), onclick: () => openGroupEdit(n) })));
@@ -5724,5 +5791,6 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   else { if (extLocal && !(extLocal.savedAt > savedAt)) extLocal = null; settleExternal(); }
   if (syncWhileBoot) { syncWhileBoot = false; chrome.storage.sync?.get('syncMeta').then(({ syncMeta: m }) => m && onSyncMeta(m)).catch(() => {}); }
   setTimeout(() => { spPullLater = false; pullSpaces(); }, 1200); // 其他空间的同步（HB-026）：打开时看一遍，顺便推送上次没推出去的
+  setTimeout(() => dataSecretsPrune().catch(() => {}), 5000); // 删掉的数据卡留下的本机密钥（HB-047）
   if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => setEditing(true), 150); }
 }).catch(bootFailed);

@@ -1438,6 +1438,90 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'data-samples',
+    desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      const base = a.fakes; const F = {};
+      const fake = (u) => { for (const [k, v] of Object.entries(F)) if (u.startsWith(k)) return v; return base(u); };
+      a.fakes = fake;
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        const card = `document.querySelector('#page .node[data-id="DS1"] .dcard')`;
+        const txt = () => J(`return ${card}?.textContent || ''`);
+        const side = (q) => `document.querySelector('#side ${q}')`;
+        const btn = (t) => `[...document.querySelectorAll('#side .dc-samples button')].find(x => x.textContent === '${t}')`;
+        F['https://api.github.com/repos/octocat/Hello-World'] = { type: 'application/json', body: JSON.stringify({ full_name: 'octocat/Hello-World', html_url: 'https://github.com/octocat/Hello-World', description: 'My first repository', stargazers_count: 2345, forks_count: 12, open_issues_count: 3, pushed_at: new Date(Date.now() - 2 * 86400e3).toISOString() }) };
+        await J(`await chrome.permissions.request({ origins: ['https://api.github.com/*', 'https://cal.example.com/*', 'https://api.example.com/*'] });
+          const d = mk('data', {}); d.id = 'DS1'; root.kids.splice(2, 0, d); save(); await render(); setEditing(true); select('DS1'); return 1`);
+        await wait(400);
+        // A. GitHub 示例：仓库名不对时提示、对了就换成示例
+        want(await J(`return !!${side('.dc-samples')} && !!${side('.dc-key input[type=password]')}`), '编辑面板里有示例和本机密钥');
+        await J(`const r = ${side('.dc-repo')}; r.value = 'not a repo'; ${btn('GitHub 仓库')}.click(); return 1`);
+        want((await J(`return locate('DS1').n.url`)) === '', '仓库名不对时不改');
+        await J(`const r = ${side('.dc-repo')}; r.value = 'https://github.com/octocat/Hello-World/'; ${btn('GitHub 仓库')}.click(); return 1`);
+        await wait(1200);
+        const g = await J(`const n = locate('DS1').n; return { url: n.url, as: n.as, refresh: n.refresh }`);
+        want(g.url === 'https://api.github.com/repos/octocat/Hello-World' && g.as === 'json' && g.refresh === '30', 'GitHub 示例的设置：' + JSON.stringify(g));
+        const tg = await txt();
+        want(/octocat\/Hello-World/.test(tg) && /★ 2,345/.test(tg) && /3 个未关闭/.test(tg) && /最近提交 (前天|2 ?天前)/.test(tg) && await J(`return ${card}.querySelector('a')?.getAttribute('href')`) === 'https://github.com/octocat/Hello-World', 'GitHub 示例显示：' + tg);
+        // B. 撤销回到空的
+        await J(`undo(); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want((await J(`return locate('DS1').n.url`)) === '' && /填写数据地址/.test(await txt()), '示例能撤销');
+        // C. JSON 数值
+        F['https://api.example.com/temp'] = { type: 'application/json', body: JSON.stringify({ label: 'Office', value: 21.5, unit: '°C' }) };
+        await J(`select('DS1'); await new Promise(r => setTimeout(r, 200)); ${btn('JSON 数值')}.click(); const n = locate('DS1').n; n.url = 'https://api.example.com/temp'; save(); await render(); return 1`);
+        await wait(1200);
+        const tn = await txt();
+        want(/Office/.test(tn) && /21\.5/.test(tn) && /°C/.test(tn), 'JSON 数值示例：' + tn);
+        // D. 日程：地址里直接写了私密地址 → 不读
+        const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'SUMMARY:Team sync', 'DTSTART:' + (() => { const d = new Date(Date.now() + 86400e3); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + 'T093000'; })(), 'RRULE:FREQ=WEEKLY;COUNT=3', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+        const SECRET = 'private-0123456789abcdef';
+        F['https://cal.example.com/ical/' + SECRET + '/basic.ics'] = { type: 'text/calendar', body: ics };
+        await J(`select('DS1'); await new Promise(r => setTimeout(r, 200)); ${btn('日程（ICS）')}.click(); const n = locate('DS1').n; n.url = 'https://cal.example.com/ical/${SECRET}/basic.ics'; save(); await render(); return 1`);
+        await wait(800);
+        const before = a.external.filter(u => u.includes('cal.example.com')).length;
+        want(/像是有密钥（私密日历地址）/.test(await txt()) && before === 0, '地址里直接写密钥：不读、说明原因：' + JSON.stringify([await txt(), before]));
+        // E. {key} 但没填密钥
+        await J(`const n = locate('DS1').n; n.url = 'https://cal.example.com/ical/{key}/basic.ics'; save(); await render(); return 1`);
+        await wait(500);
+        want(/要用本机密钥/.test(await txt()), '{key} 没填密钥时说明：' + await txt());
+        // F. 填上本机密钥：读到日程
+        await J(`select('DS1'); await new Promise(r => setTimeout(r, 200)); const i = ${side('.dc-key input')}; i.value = '${SECRET}'; i.dispatchEvent(new Event('change')); return 1`);
+        await wait(1500);
+        const tc = await txt();
+        want(/接下来/.test(tc) && (tc.match(/Team sync/g) || []).length === 3, '填上本机密钥后读到日程（重复 3 次）：' + tc);
+        // G. 密钥不进布局、导出、同步和缓存的键
+        const where = await J(`flushSave(); await new Promise(r => setTimeout(r, 300)); const st = window.__hbMock;
+          return { inLayout: JSON.stringify(root).includes('${SECRET}'), inSync: JSON.stringify(st.sync).includes('${SECRET}'),
+            inCacheKeys: Object.keys(st.local.dataCache || {}).some(k => k.includes('${SECRET}')), cacheKey: Object.keys(st.local.dataCache || {}).some(k => k.includes('{key}')),
+            stored: (st.local.dataSecrets || {}).DS1 }`);
+        want(!where.inLayout && !where.inSync && !where.inCacheKeys && where.cacheKey && where.stored === SECRET, '密钥只在 dataSecrets 里：' + JSON.stringify(where));
+        const exp = await J(`return JSON.stringify(HBBackup.buildBackup({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces: HBSpaces.forBackup(spaces), shelf }, { app: 'test' }))`);
+        want(typeof exp === 'string' && !exp.includes(SECRET) && exp.includes('{key}'), '备份里没有密钥');
+        // H. 密钥清空：又回到说明
+        await J(`select('DS1'); await new Promise(r => setTimeout(r, 200)); const i = ${side('.dc-key input')}; i.value = ''; i.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(/要用本机密钥/.test(await txt()) && !(await J(`return 'DS1' in (window.__hbMock.local.dataSecrets || {})`)), '清空密钥后不读、也不存');
+        // I. {key} 放在网站名里
+        await J(`const n = locate('DS1').n; n.url = 'https://{key}.example.com/a'; save(); await render(); return 1`);
+        await wait(400);
+        want(/不能放在网站名里/.test(await txt()), '{key} 在网站名里：' + await txt());
+        // J. 删掉的卡片留下的密钥：重开页面后清掉；还在的卡片的密钥保留
+        await J(`const d = mk('data', { url: 'https://cal.example.com/{key}' }); d.id = 'DS2'; root.kids.push(d); save(); await dataSecretSet('DS2', 'keep-me'); await dataSecretSet('GONE1', 'old'); flushSave(); return 1`);
+        await wait(300);
+        await openHomebase(b, origin, { page: a }); a.fakes = fake;
+        await wait(6000);
+        const left = await J(`return window.__hbMock.local.dataSecrets`);
+        want(left && left.DS2 === 'keep-me' && !('GONE1' in left), '删掉的卡片的密钥清掉、还在的保留：' + JSON.stringify(left));
+        want(!(await J(`return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'custom-widget',
     desc: '受限声明式自定义卡片（HB-045）：新加的卡片画出示例（天数、进度条），只有白名单里的标签和样式；写进去的 HTML、事件、javascript: 链接、__proto__ 都不起作用；编辑面板里 JSON 写错时卡片指出哪一行、改对后只重画这张卡片并存下；用到时间的每秒更新、不用的不重画；隐私模式藏起来；导入有问题的卡片先提示；浅色深色对比度和名称；没有报错',
     async run(b, origin) {

@@ -93,3 +93,8 @@ test('update 出错：不影响别的实例，连续 3 次后不再调；dispose
     assert.deepEqual(M.stats().byType, { good: 1 });
   } finally { console.warn = warn; }
 });
+
+test('check：edit（编辑面板里多放的东西，HB-047）只能是函数', () => {
+  assert.deepEqual(M.check('t', ok({ edit: () => [] })), []);
+  assert.deepEqual(M.check('t', ok({ edit: 'x' })), ['edit: 不是函数']);
+});
