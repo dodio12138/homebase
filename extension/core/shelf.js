@@ -4,7 +4,7 @@
  * 存储（chrome.storage.local 的 shelf，只在这台电脑上，不跟着同步；跟着完整备份走）：
  *   { v: 1,
  *     sessions: [{ id, name, space, at, links: [{ title, url }] }],   手动保存的一组网页，属于保存时的工作空间
- *     later:    [{ id, url, title, at, pinned, done, note }] }       稍后读，所有空间共用
+ *     later:    [{ id, url, title, at, pinned, done, note, doneAt? }] }   稍后读，所有空间共用；doneAt：标为已读的时间（HB-050，阅读台算「本周读完」，以前标的没有）
  * 只存网址、标题和自己写的备注；不读网页正文，也不发到任何地方。只收 http(s) 网址。 */
 (function (g) {
   const V = 1, MAX_SESSIONS = 60, MAX_SESSION_LINKS = 50, MAX_LATER = 300, MAX_NAME = 60, MAX_TITLE = 200, MAX_NOTE = 300, MAX_URL = 2048;
@@ -44,6 +44,7 @@
       seen.add(norm(x.url));
       out.later.push({ id: idOf(x, 'l'), url: x.url, title: str(x.title, MAX_TITLE), at: Number.isFinite(x.at) && x.at > 0 ? x.at : 0,
         pinned: x.pinned === true, done: x.done === true, note: str(x.note, MAX_NOTE) });
+      if (x.done === true && Number.isFinite(x.doneAt) && x.doneAt > 0) out.later[out.later.length - 1].doneAt = x.doneAt;
     }
     if (raw.later != null && !Array.isArray(raw.later)) fixes.push('later-list');
     return { shelf: out, fixes };
@@ -110,7 +111,10 @@
     const s = C(shelf), x = s.later.find(y => y.id === id);
     if (!x) return null;
     if (typeof patch.pinned === 'boolean') x.pinned = patch.pinned;
-    if (typeof patch.done === 'boolean') x.done = patch.done;
+    if (typeof patch.done === 'boolean' && patch.done !== x.done) {
+      x.done = patch.done;
+      if (x.done) x.doneAt = Number.isFinite(patch.now) ? patch.now : Date.now(); else delete x.doneAt;
+    }
     if (typeof patch.note === 'string') x.note = patch.note.trim().slice(0, MAX_NOTE);
     if (typeof patch.title === 'string') x.title = patch.title.trim().slice(0, MAX_TITLE);
     return s;

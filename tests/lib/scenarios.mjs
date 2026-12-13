@@ -1651,6 +1651,135 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'desk-modules',
+    desc: '阅读台、项目卡、专注计时（HB-050）：阅读台一次一篇、备注能改、读完了记时间能撤销、下一篇、粘贴网址加入、本周读完；项目卡名字 / 下一步 / 步骤 / 链接都在卡片上改、进度、截止日期、完成状态、撤销、分享时去掉；专注计时按时间戳算、暂停继续、到时间计一次、重开页面接着走、两个标签页同步、标题提示默认关、没有弹窗',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      let c = null;
+      try {
+        const J = async (js, p = a) => JSON.parse(await p.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms, p = a) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`, p);
+        const q = (id, sel) => `document.querySelector('#page .node[data-id="${id}"] ${sel}')`;
+        const txt = (id, p = a) => J(`return ${q(id, '')}?.textContent || ''`, p);
+        const typeIn = (sel, v) => J(`const e = ${sel}; e.focus(); e.textContent = ${JSON.stringify(v)}; e.blur(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const enter = (sel, v) => J(`const e = ${sel}; e.focus(); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const trap = () => J(`window.__pops = 0; for (const k of ['alert', 'confirm', 'prompt']) window[k] = () => { __pops++; };
+          window.Notification = class { constructor() { __pops++; } static requestPermission() { __pops++; return Promise.resolve('denied'); } }; return 1`);
+        await trap();
+        // ---------- 阅读台 ----------
+        await J(`let sh = HBShelf.empty(); for (const [u, t, at] of [['https://a.example.com/1', 'Article One', 1000], ['https://b.example.com/2', 'Second', 3000], ['https://c.example.com/3', 'Pinned Read', 2000]]) sh = HBShelf.addLater(sh, { url: u, title: t, now: at }).shelf || HBShelf.addLater(sh, { url: u, title: t, now: at });
+          sh = HBShelf.updateLater(sh, sh.later.find(x => x.title === 'Pinned Read').id, { pinned: true }); await chrome.storage.local.set({ shelf: sh }); shelf = sh;
+          const d = mk('reading', {}); d.id = 'RD1'; root.kids.splice(2, 0, d); save(); await render(); return 1`);
+        await wait(400);
+        const r0 = await J(`const a = ${q('RD1', '.rd-title')}; return [a?.textContent, a?.getAttribute('href'), ${q('RD1', '.rd-foot')}?.textContent]`);
+        want(r0[0] === 'Pinned Read' && r0[1] === 'https://c.example.com/3' && /还有 3 篇没读/.test(r0[2]), '阅读台先显示固定的：' + JSON.stringify(r0));
+        await typeIn(q('RD1', '.rd-note'), '看第三节');
+        want((await J(`return shelf.later.find(x => x.title === 'Pinned Read').note`)) === '看第三节', '备注能改、存进稍后读');
+        await J(`${q('RD1', '.rd-acts .b:not(.primary)')}.click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want((await J(`return ${q('RD1', '.rd-title')}.textContent`)) === 'Second', '下一篇');
+        await J(`[...document.querySelectorAll('.toast')].forEach(t => t.remove()); ${q('RD1', '.rd-acts .primary')}.click(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        const r1 = await J(`const x = shelf.later.find(y => y.title === 'Second'); return [x.done, typeof x.doneAt, ${q('RD1', '.rd-foot')}.textContent, [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')]`);
+        want(r1[0] === true && r1[1] === 'number' && /还有 2 篇没读 · 本周读完 1 篇/.test(r1[2]) && /标为已读/.test(r1[3]), '读完了：记时间、计数、有撤销：' + JSON.stringify(r1));
+        await J(`[...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        want(await J(`const x = shelf.later.find(y => y.title === 'Second'); return !x.done && !('doneAt' in x)`), '撤销后变回没读');
+        await enter(q('RD1', '.rd-add'), 'ftp://x.com/a');
+        want(await J(`return shelf.later.length === 3 && /只能加入 http/.test([...document.querySelectorAll('.toast')].map(t => t.textContent).join('|'))`), '只收 http(s)');
+        await enter(q('RD1', '.rd-add'), 'https://d.example.com/new');
+        want(await J(`return shelf.later.length === 4 && document.activeElement === ${q('RD1', '.rd-add')}`), '粘贴网址加入，输入框还在焦点上');
+        await J(`let sh = HBShelf.clean((await chrome.storage.local.get('shelf')).shelf).shelf; const r = HBShelf.addLater(sh, { url: 'https://e.example.com/other-tab', title: 'From Other Tab', now: Date.now() + 5000 }); sh = r.shelf || r;
+          sh = HBShelf.updateLater(sh, sh.later.find(x => x.title === 'From Other Tab').id, { pinned: true }); await chrome.storage.local.set({ shelf: sh }); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(/还有 5 篇没读/.test(await txt('RD1')), '别处改了稍后读，阅读台马上跟着变：' + await txt('RD1'));
+        await J(`setPrivacy(true, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await J(`return !${q('RD1', '.rd-item')} && !/example\.com|From Other Tab|篇没读/.test(${q('RD1', '')}.textContent)`), '隐私模式不显示阅读台的内容：' + await txt('RD1'));
+        await J(`setPrivacy(false, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        // ---------- 项目卡 ----------
+        await J(`const d = mk('project', {}); d.id = 'PJ1'; root.kids.splice(2, 0, d); save(); await render(); return 1`);
+        await wait(300);
+        await typeIn(q('PJ1', '.pj-name'), 'Homebase 3.0');
+        await typeIn(q('PJ1', '.pj-next-t'), '写发布说明');
+        await enter(q('PJ1', '.pj-add'), '写文档');
+        want(await J(`return document.activeElement === ${q('PJ1', '.pj-add')}`), '加一步后输入框还在焦点上');
+        await enter(q('PJ1', '.pj-add'), '跑测试');
+        await J(`${q('PJ1', '.pj-step .todo-cb')}.click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const p1 = await J(`const n = locate('PJ1').n; return { n: [n.pname, n.next, n.steps.map(s => s.t + (s.done ? '✓' : ''))], prog: ${q('PJ1', '.pj-prog')}?.textContent, aria: ${q('PJ1', '.pj-prog')}?.getAttribute('aria-valuenow') }`);
+        want(JSON.stringify(p1.n) === '["Homebase 3.0","写发布说明",["写文档✓","跑测试"]]' && p1.prog === '1/2' && p1.aria === '50', '项目卡：名字、下一步、步骤、进度：' + JSON.stringify(p1));
+        await typeIn(q('PJ1', '.pj-step:nth-child(2) .pj-step-t'), '');
+        want((await J(`return locate('PJ1').n.steps.length`)) === 1, '步骤清空就删掉');
+        await enter(q('PJ1', '.pj-ladd'), 'ftp://example.com/file');
+        want((await J(`return locate('PJ1').n.links.length`)) === 0, '链接只收 http(s)');
+        await enter(q('PJ1', '.pj-ladd'), 'https://github.com/dodio/homebase');
+        const l1 = await J(`return [...document.querySelectorAll('#page .node[data-id="PJ1"] .pj-link a')].map(a => [a.textContent, a.getAttribute('href')])`);
+        want(JSON.stringify(l1) === '[["github.com","https://github.com/dodio/homebase"]]', '链接：' + JSON.stringify(l1));
+        await wait(600);
+        want(await J(`const all = JSON.stringify(await chrome.storage.local.get(null)); return all.includes('写发布说明') && all.includes('https://github.com/dodio/homebase')`), '项目卡改完就存（不靠别的改动顺带存）');
+        await openHomebase(b, origin, { page: a }); await a.front(); await trap(); await wait(400);
+        const pr = await J(`const n = locate('PJ1')?.n; return n && [n.pname, n.next, n.steps.length, n.links.length]`);
+        want(JSON.stringify(pr) === '["Homebase 3.0","写发布说明",1,1]', '项目卡改的内容存下来了（重开页面还在）：' + JSON.stringify(pr));
+        await J(`const d = new Date(Date.now() - 2 * 86400e3); const n = locate('PJ1').n; n.due = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); save(); await render(); return 1`);
+        want(await J(`const e = ${q('PJ1', '.pj-due')}; return !!e && e.classList.contains('late') && /过了 2 天/.test(e.textContent)`), '过了截止日期：标红');
+        await J(`const n = locate('PJ1').n; n.status = 'done'; save(); await render(); return 1`);
+        want(await J(`return ${q('PJ1', '.project')}.classList.contains('is-done') && !${q('PJ1', '.pj-due')}.classList.contains('late')`), '完成的项目：划掉、截止不再标红');
+        await J(`undo(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want((await J(`return locate('PJ1').n.status`)) === 'active', '能撤销');
+        const sh = await J(`const r = HBBackup.shareLayout({ page, root }, { defaults: Object.fromEntries(Object.entries(TYPES).map(([k, t]) => [k, t.def])) }); const n = HBTree.locate(r.root, 'PJ1')?.n; return n && [n.pname, n.next, n.steps.length, n.links.length]`);
+        want(JSON.stringify(sh) === '["","",0,0]', '分享时去掉项目内容和链接：' + JSON.stringify(sh));
+        // ---------- 专注计时 ----------
+        await J(`const d = mk('timer', {}); d.id = 'TM1'; const d2 = mk('timer', {}); d2.id = 'TM2'; root.kids.splice(2, 0, d, d2); save(); await render();
+          await timersGet(); timers = { ...timers, TM2: HBDesk.start(null, Date.now(), 50, 'work'), GONE: HBDesk.start(null, Date.now(), 5, 'work') }; await chrome.storage.local.set({ timers }); return 1`);
+        await wait(400);
+        const title0 = await J(`return document.title`);
+        want(/专注 25 分钟/.test(await txt('TM1')) && /25:00/.test(await txt('TM1')), '计时：开始前：' + await txt('TM1'));
+        await J(`${q('TM1', '.tm-acts .primary')}.click(); return 1`);
+        await wait(2500); // 显示向上取整：开始后第一秒还是 25:00
+        const t1 = await J(`return [timers.TM1.phase, timers.TM1.endsAt - Date.now(), ${q('TM1', '.tm-time')}.textContent, document.title]`);
+        want(t1[0] === 'run' && t1[1] > 23 * 60e3 && /^24:5\d$/.test(t1[2]) && t1[3] === title0, '开始后按时间戳走、标题不变（默认关）：' + JSON.stringify(t1));
+        want(await J(`return !JSON.stringify(locate('TM1').n).includes('endsAt')`), '计时状态不在布局里（不同步）');
+        const keep = await J(`const s = (await chrome.storage.local.get('timers')).timers; return [!!s.TM1, s.TM2?.phase, 'GONE' in s]`);
+        want(JSON.stringify(keep) === '[true,"run",false]', '别的计时不受影响，删掉的模块的状态清掉：' + JSON.stringify(keep));
+        // 两个标签页
+        ({ page: c } = await openHomebase(b, origin, { context: a.ctx }));
+        await wait(1200, c);
+        const t2 = await J(`return [timers?.TM1?.phase, document.querySelector('#page .node[data-id="TM1"] .tm-time')?.textContent]`, c);
+        want(t2[0] === 'run' && /^24:5\d$/.test(t2[1] || ''), '另一个标签页也在走：' + JSON.stringify(t2));
+        await J(`${q('TM1', '.tm-acts .primary')}.click(); return 1`); // 暂停
+        await wait(1600);
+        const t3 = await J(`return [timers.TM1.phase, ${q('TM1', '.tm-time')}.textContent]`), t3c = await J(`return [timers?.TM1?.phase, document.querySelector('#page .node[data-id="TM1"] .tm-time')?.textContent]`, c);
+        await wait(1200);
+        want(t3[0] === 'pause' && (await J(`return ${q('TM1', '.tm-time')}.textContent`)) === t3[1] && t3c[0] === 'pause', '暂停：不走，另一个标签页也停：' + JSON.stringify([t3, t3c]));
+        await c.close(); c = null;
+        await J(`${q('TM1', '.tm-acts .primary')}.click(); await new Promise(r => setTimeout(r, 300)); return 1`); // 继续
+        // 重开页面接着走
+        await J(`timerPut('TM1', { ...timers.TM1, endsAt: Date.now() + 10 * 60e3 }); flushSave(); return 1`);
+        await openHomebase(b, origin, { page: a }); await wait(1500);
+        const t4 = await J(`return ${q('TM1', '.tm-time')}?.textContent`);
+        want(/^(9:5\d|10:00)$/.test(t4 || ''), '重开页面接着走：' + t4);
+        await trap();
+        const slept = await J(`const real = Date.now; Date.now = () => real() + 300e3; try { HBModules.tick(new Date(Date.now())); return ${q('TM1', '.tm-time')}.textContent; } finally { Date.now = real; }`);
+        want(/^4:5\d$/.test(slept), '电脑睡了 5 分钟回来：剩余时间按当前时间算，不是数了几次：' + slept);
+        await J(`HBModules.tick(new Date()); return 1`);
+        // 到时间：计一次，没有弹窗
+        await J(`window.__pops = 0; timerPut('TM1', { ...timers.TM1, endsAt: Date.now() - 1000 }); return 1`);
+        await wait(1600);
+        const t5 = await J(`return [timers.TM1.phase, timers.TM1.count, ${q('TM1', '')}.textContent, window.__pops, document.querySelectorAll('.toast').length]`);
+        want(t5[0] === 'done' && t5[1] === 1 && /时间到/.test(t5[2]) && /今天专注了 1 次/.test(t5[2]) && /休息 5 分钟/.test(t5[2]) && t5[3] === 0 && t5[4] === 0, '到时间：计一次、只在卡片上显示、没有弹窗：' + JSON.stringify(t5));
+        await wait(1200);
+        want((await J(`return timers.TM1.count`)) === 1, '只计一次');
+        // 标题提示（可选）
+        await J(`locate('TM1').n.titleCue = true; save(); ${q('TM1', '.tm-acts .primary')}.click(); await new Promise(r => setTimeout(r, 1400)); return 1`);
+        const t6 = await J(`return document.title`);
+        want(/^\d+:\d\d · /.test(t6), '打开标题提示后显示剩余时间：' + t6);
+        await J(`locate('TM1').n.titleCue = false; save(); await new Promise(r => setTimeout(r, 1400)); return 1`);
+        want((await J(`return document.title`)) === title0, '关掉后标题换回来');
+        await J(`${q('TM1', '.tm-acts .b:not(.primary)')}.click(); await new Promise(r => setTimeout(r, 300)); return 1`); // 放弃
+        want((await J(`return timers.TM1.phase`)) === 'idle', '放弃后回到开始前');
+        want((await J(`return window.__pops`)) === 0 && !(await J(`return (window.__hbErrors || []).length`)), '没有弹窗、没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { if (c) await c.close(); await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'data-samples',
     desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
     async run(b, origin) {
@@ -1944,7 +2073,7 @@ export const SCENARIOS = [
         // A. 注册了哪些、和 TYPES 一致、所有模块的说明都合格
         const reg = await J(`return { types: HBModules.types(), same: HBModules.types().every(t => TYPES[t] === HBModules.get(t) && typeof R[t] === 'function'),
           bad: Object.entries(TYPES).filter(([t, T]) => !T.container).map(([t, T]) => [t, HBModules.check(t, { render: () => 0, ...T })]).filter(([, e]) => e.length) }`);
-        want(JSON.stringify(reg.types) === '["clock","text","widget","data","rss"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、数据卡、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
+        want(JSON.stringify(reg.types) === '["clock","text","widget","data","rss","reading","project","timer"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、数据卡、新闻、阅读台、项目卡、专注计时，和 TYPES / R 一致：' + JSON.stringify(reg.types));
         want(!reg.bad.length, '所有模块的说明都要合格（字段有默认值、类型认识）：' + JSON.stringify(reg.bad));
         // B. 实例数和页面上的一样；时钟每秒更新
         let c = await J(`return ${counts}`);

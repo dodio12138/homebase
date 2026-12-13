@@ -101,9 +101,11 @@
   const SHARE_CATS = {
     content: {                              // 自己写的内容
       note: ['text'], todo: ['items'], focus: ['focus'], calendar: ['events'], countdown: ['title', 'date'], text: ['text'], quote: ['custom'],
+      project: ['pname', 'next', 'due', 'steps'],  // 项目卡（HB-050）
     },
     links: {                                // 自己的网站、书签、入口组（HB-031）、自定义搜索地址
       shortcuts: ['links', 'folder', 'groups'], bmcards: ['folders'], folders: ['exclude'], link: ['url', 'text'], avatar: ['href'], search: ['custom'],
+      project: ['links'],
     },
     place: { weather: ['city'] },           // 所在城市
     avatar: { avatar: ['avatarUrl', 'letter'] }, // 头像地址、名字首字母

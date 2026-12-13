@@ -154,6 +154,9 @@ const ICONS = {
   worldmod: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/>',
   target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
   shelf: '<path d="M4 13.5 6.5 5h11l2.5 8.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13.5h4.5a3.5 3.5 0 0 0 7 0H20"/>',
+  readmod: '<path d="M3.5 5.5c2.8-.9 5.6-.6 8.5 1 2.9-1.6 5.7-1.9 8.5-1v12.5c-2.8-.9-5.6-.6-8.5 1-2.9-1.6-5.7-1.9-8.5-1z"/><path d="M12 6.5v12.5"/>',
+  projmod: '<rect x="4" y="4.5" width="16" height="15" rx="2.5"/><path d="m7.5 10 1.6 1.6 3-3M7.5 15.5h9M14.5 10h2"/>',
+  timermod: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 3.5h5"/>',
   tabsmod: '<path d="M3.5 9V6.5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2V9"/><rect x="3.5" y="9" width="17" height="11" rx="2.5"/><path d="M11.5 6.5h4a2 2 0 0 1 2 2V9"/>',
   star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>',
@@ -164,7 +167,7 @@ const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICO_TPL = new Map();
 function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
 const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod', data: 'datamod' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod', data: 'datamod', reading: 'readmod', project: 'projmod', timer: 'timermod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
@@ -223,6 +226,7 @@ const LAY_DEF = {
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
   calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true }, widget: { span: 4, card: true }, data: { span: 4, card: true },
+  reading: { span: 6, card: true }, project: { span: 6, card: true }, timer: { span: 4, card: true },
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
@@ -447,6 +451,37 @@ const TYPES = {
       { k: 'size', label: i18n('字号'), t: 'range', min: 14, max: 48, unit: 'px' },
     ],
   },
+  /* 阅读台、项目卡、专注计时（HB-050） */
+  reading: defMod('reading', {
+    name: i18n('阅读台'), desc: i18n('稍后读里一次只看一篇'),
+    def: { align: 'left', title: i18n('阅读台'), order: 'pinned', showNote: true },
+    fields: [
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'order', label: i18n('先读哪篇'), t: 'select', opts: [['pinned', i18n('固定的、新加的先读')], ['oldest', i18n('最早加的先读')], ['newest', i18n('最新加的先读')]] },
+      { k: 'showNote', label: i18n('显示备注'), t: 'toggle' },
+    ],
+    render: (b) => readingEl(b),
+  }),
+  project: defMod('project', {
+    name: i18n('项目卡'), desc: i18n('一个项目的下一步、清单和链接'),
+    def: { align: 'left', pname: '', status: 'active', next: '', due: '', steps: [], links: [], showLinks: true },
+    fields: [
+      { k: 'status', label: i18n('状态'), t: 'seg', opts: [['active', i18n('进行中')], ['paused', i18n('已暂停')], ['done', i18n('完成')]] },
+      { k: 'due', label: i18n('截止日期'), t: 'date' },
+      { k: 'showLinks', label: i18n('显示链接'), t: 'toggle' },
+    ],
+    render: (b) => projectEl(b),
+  }),
+  timer: defMod('timer', {
+    name: i18n('专注计时'), desc: i18n('专注一段时间，再休息一会儿'),
+    def: { align: 'center', work: 25, rest: 5, titleCue: false },
+    fields: [
+      { k: 'work', label: i18n('专注'), t: 'range', min: 5, max: 90, step: 5, unit: i18n(' 分钟') },
+      { k: 'rest', label: i18n('休息'), t: 'range', min: 1, max: 30, unit: i18n(' 分钟') },
+      { k: 'titleCue', label: i18n('在标签页标题上显示剩余时间'), t: 'toggle' },
+    ],
+    render: (b) => timerEl(b), update: timerUpdate, dispose: timerDispose,
+  }),
   tabs: {
     name: i18n('分页'), desc: i18n('几页内容，点标签切换'), container: true,
     def: { name: '', look: 'pill', place: 'top', tabAlign: 'center' },
@@ -820,7 +855,8 @@ let syncWhileBoot = false;
 chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'local') return;
   // 继续工作（HB-033）：工具栏弹窗、别的标签页改了会话或稍后读
-  if (ch.shelf && booted) { shelf = HBShelf.clean(ch.shelf.newValue).shelf; let has = false; walk(root, n => { if (n.type === 'shelf') has = true; }); if (has) renderSoon(); }
+  if (ch.shelf && booted) { shelf = HBShelf.clean(ch.shelf.newValue).shelf; let has = false; walk(root, n => { if (n.type === 'shelf' || n.type === 'reading') has = true; }); if (has) renderSoon(); }
+  if (ch.timers && booted) timers = ch.timers.newValue || {}; // 别的标签页开始、暂停了计时（HB-050）：下一秒的 update 跟上
   // 工作空间索引（HB-025）：别的标签页新建、改名、换了空间。启动期间先记下，启动完成后再用（启动时读到的可能已经旧了）
   const SP = ch.spaces?.newValue;
   if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; scheduleAuto(); } } }
@@ -2158,6 +2194,161 @@ R.todo = (b) => {
     done ? el('button', { textContent: i18nf("清除已完成（{0}）", done), onclick: (e) => { e.stopPropagation(); b.items = b.items.filter(x => !x.done); save(); renderSoon(); } }) : null));
   return box;
 };
+
+/* ---------- 阅读台（HB-050）：「继续工作」的稍后读，一次只看一篇 ---------- */
+const readingSkip = {}; // 模块 id → 跳过了几篇（只在这个页面里，重开从头）
+function readingEl(b) {
+  const box = el('div', { className: 'reading' }, b.title ? el('h4', { textContent: b.title }) : null);
+  const q = HBDesk.queue(shelf.later, b.order), now = Date.now();
+  const stop = (e) => e.stopPropagation();
+  const add = el('input', { className: 'rd-add', placeholder: i18n('粘贴网址，回车加入稍后读'), ariaLabel: i18n('加入稍后读'), onclick: stop,
+    onkeydown: async (e) => {
+      if (e.key !== 'Enter' || imeBusy(e)) return;
+      const u = add.value.trim();
+      if (!u) return;
+      if (!HBShelf.isWeb(u)) return toast(i18n('只能加入 http / https 网址'));
+      const r = await putShelf(s => HBShelf.addLater(s, { url: u, title: HBLinks.hostOf(u) }));
+      if (r) { add.value = ''; readingFocus = b.id; }
+    } });
+  if (readingFocus === b.id) { readingFocus = null; focusWhenShown(add); }
+  if (!q.length) {
+    box.append(el('div', { className: 'empty', textContent: shelf.later.length ? i18n('都读完了。') : i18n('稍后读是空的。在网页上点工具栏的 Homebase 图标，或者在下面粘贴网址。') }), add);
+  } else {
+    const i = (readingSkip[b.id] || 0) % q.length, x = q[i], host = HBLinks.hostOf(x.url);
+    const note = b.showNote ? el('div', { className: 'rd-note', textContent: x.note || '', contentEditable: 'plaintext-only', spellcheck: false, ariaLabel: i18n('备注'),
+      dataset: { ph: i18n('写点备注…') }, onclick: stop,
+      onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !imeBusy(e)) { e.preventDefault(); note.blur(); } },
+      onblur: () => { const t = note.textContent.trim(); if (t !== (x.note || '')) putShelf(s => HBShelf.updateLater(s, x.id, { note: t })); } }) : null;
+    const done = el('button', { type: 'button', className: 'b primary', textContent: i18n('读完了'), onclick: async (e) => {
+      e.stopPropagation();
+      if (await putShelf(s => HBShelf.updateLater(s, x.id, { done: true }))) toast(i18nf('「{0}」标为已读', x.title || host), { t: i18n('撤销'), run: () => putShelf(s => HBShelf.updateLater(s, x.id, { done: false })) }, 6000);
+    } });
+    const skip = q.length > 1 ? el('button', { type: 'button', className: 'b', textContent: i18n('下一篇'), onclick: (e) => { e.stopPropagation(); readingSkip[b.id] = i + 1; renderNodeSoon(b.id); } }) : null;
+    box.append(el('article', { className: 'rd-item' },
+      el('a', { className: 'rd-title', href: x.url, textContent: x.title || host, title: x.url }),
+      el('div', { className: 'rd-meta' }, el('img', { src: siteIcon(x.url), alt: '', width: 16, height: 16 }), el('span', { textContent: host }),
+        x.pinned ? el('span', { className: 'rd-pin', textContent: i18n('已固定') }) : null, x.at ? el('span', { textContent: i18nf('{0}加入', ago(x.at)) }) : null),
+      note,
+      el('div', { className: 'btns rd-acts' }, done, skip)), add);
+  }
+  const wk = HBDesk.weekDone(shelf.later, now);
+  box.append(el('div', { className: 'rd-foot', textContent: [q.length ? i18nf('还有 {0} 篇没读', q.length) : '', wk ? i18nf('本周读完 {0} 篇', wk) : ''].filter(Boolean).join(' · ') }));
+  return box;
+}
+let readingFocus = null;
+
+/* ---------- 项目卡（HB-050）：内容存在模块里（pname、status、next、due、steps、links），在卡片上直接改 ---------- */
+let projFocus = null; // { id, k: 'step' | 'link' }
+const projOf = (b) => HBDesk.project({ name: b.pname, status: b.status, next: b.next, due: b.due, steps: b.steps, links: b.links });
+function projSet(b, p, keep) {
+  if (!p) return false;
+  Object.assign(b, { pname: p.name, status: p.status, next: p.next, due: p.due, steps: p.steps, links: p.links });
+  if (keep) projFocus = { id: b.id, k: keep };
+  save(); renderNodeSoon(b.id); return true;
+}
+function projectEl(b) {
+  const p = projOf(b), pr = HBDesk.progress(p), stop = (e) => e.stopPropagation();
+  const edit = (cls, val, ph, label, max, put) => {
+    const e = el('div', { className: cls, textContent: val, contentEditable: 'plaintext-only', spellcheck: false, ariaLabel: label, dataset: { ph }, onclick: stop,
+      onkeydown: (ev) => { if (ev.key === 'Enter' && !imeBusy(ev)) { ev.preventDefault(); e.blur(); } },
+      onblur: () => { const t = e.textContent.trim().slice(0, max); if (t !== val) projSet(b, put(t)); } });
+    return e;
+  };
+  const due = HBDesk.dueIn(p, Date.now());
+  const dueTx = due == null ? '' : due > 0 ? i18nf('还有 {0} 天', due) : due === 0 ? i18n('今天截止') : i18nf('过了 {0} 天', -due);
+  const ST = { active: i18n('进行中'), paused: i18n('已暂停'), done: i18n('完成') };
+  const head = el('div', { className: 'pj-head' },
+    edit('pj-name', p.name, i18n('项目名称'), i18n('项目名称'), HBDesk.MAX_NAME, (t) => ({ ...p, name: t })),
+    el('span', { className: 'pj-st st-' + p.status, textContent: ST[p.status] }),
+    dueTx ? el('span', { className: 'pj-due' + (due < 0 && p.status !== 'done' ? ' late' : ''), textContent: dueTx, title: p.due }) : null);
+  const next = el('div', { className: 'pj-next' }, el('span', { className: 'pj-lbl', textContent: i18n('下一步') }),
+    edit('pj-next-t', p.next, i18n('写下下一步要做的事'), i18n('下一步'), HBDesk.MAX_NEXT, (t) => ({ ...p, next: t })));
+  const bar = pr.total ? el('div', { className: 'pj-prog', role: 'progressbar', ariaValueNow: String(pr.pct), ariaValueMin: '0', ariaValueMax: '100', ariaLabel: i18n('进度') },
+    el('div', { className: 'pj-bar' }, el('i', { style: `width:${pr.pct}%` })), el('span', { textContent: `${pr.done}/${pr.total}` })) : null;
+  const steps = el('div', { className: 'pj-steps' }, p.steps.map(s => el('div', { className: 'pj-step' + (s.done ? ' done' : '') },
+    el('button', { type: 'button', className: 'todo-cb' + (s.done ? ' on' : ''), innerHTML: ico('check'), title: s.done ? i18n('标为未完成') : i18n('完成'), ariaPressed: String(s.done),
+      onclick: (e) => { e.stopPropagation(); projSet(b, HBDesk.toggleStep(p, s.id)); } }),
+    edit('pj-step-t', s.t, '', i18n('步骤'), HBDesk.MAX_STEP, (t) => t ? { ...p, steps: p.steps.map(y => y.id === s.id ? { ...y, t } : y) } : HBDesk.removeStep(p, s.id)),
+    el('button', { type: 'button', className: 'todo-x', innerHTML: ico('x'), title: i18n('删除'), onclick: (e) => { e.stopPropagation(); projSet(b, HBDesk.removeStep(p, s.id)); } }))));
+  const addStep = p.steps.length < HBDesk.MAX_STEPS ? el('input', { className: 'todo-add pj-add', placeholder: i18n('＋ 加一步，回车确认'), ariaLabel: i18n('加一步'), onclick: stop,
+    onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && e.target.value.trim()) projSet(b, HBDesk.addStep(p, e.target.value), 'step'); } }) : null;
+  const box = el('div', { className: 'project' + (p.status === 'done' ? ' is-done' : '') }, head, next, bar, steps, addStep);
+  if (b.showLinks) {
+    const links = el('div', { className: 'pj-links' }, p.links.map((l, i) => el('span', { className: 'pj-link' },
+      el('a', { href: l.u, textContent: l.t || HBLinks.hostOf(l.u), title: l.u }),
+      el('button', { type: 'button', className: 'pj-lx', innerHTML: ico('x'), title: i18n('去掉这个链接'), onclick: (e) => { e.stopPropagation(); projSet(b, HBDesk.removeLink(p, i)); } }))));
+    const addLink = p.links.length < HBDesk.MAX_LINKS ? el('input', { className: 'pj-ladd', placeholder: i18n('＋ 粘贴链接'), ariaLabel: i18n('加一个链接'), onclick: stop,
+      onkeydown: (e) => {
+        if (e.key !== 'Enter' || imeBusy(e) || !e.target.value.trim()) return;
+        const q = HBDesk.addLink(p, { u: e.target.value });
+        if (!q) return toast(i18n('只能加入 http / https 网址'));
+        projSet(b, q, 'link');
+      } }) : null;
+    links.append(addLink || '');
+    box.append(links);
+  }
+  if (projFocus?.id === b.id) { const k = projFocus.k; projFocus = null; const t = k === 'link' ? box.querySelector('.pj-ladd') : addStep; if (t) focusWhenShown(t); }
+  return box;
+}
+
+/* ---------- 专注计时（HB-050）：状态按模块 id 存在这台电脑的 storage.local.timers，只记时间戳；不弹窗、不出声 ---------- */
+let timers = null;
+async function timersGet() { if (!timers) timers = (await chrome.storage.local.get('timers')).timers || {}; return timers; }
+function timerPut(id, st) {
+  timers = { ...(timers || {}), [id]: st };
+  for (const k of Object.keys(timers)) if (!findNodeAnywhere(k)) delete timers[k]; // 删掉的模块的状态顺手清掉
+  chrome.storage.local.set({ timers }).catch(() => {});
+}
+const findNodeAnywhere = (id) => !!locate(id) || JSON.stringify(spaces).includes(JSON.stringify(id));
+const mmss = (ms) => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0'); };
+async function timerEl(b) {
+  await timersGet();
+  const box = el('div', { className: 'timer' });
+  box.__tid = b.id; box.__tphase = '';
+  timerUpdate(box, b);
+  return box;
+}
+function timerDo(b, fn) { const now = Date.now(); timerPut(b.id, fn(timers?.[b.id], now)); }
+function timerUpdate(box, n) {
+  if (!timers) return;
+  const now = Date.now(), raw = timers[n.id], v = HBDesk.timerView(raw, now);
+  if (v.phase === 'done' && raw?.phase === 'run') { timerPut(n.id, HBDesk.settle(raw, now)); } // 到时间：记一次（几个标签页都写也是同一个结果）
+  const sig = v.phase + v.kind + v.count + n.work + n.rest;
+  if (box.__tphase !== sig) { box.__tphase = sig; timerBuild(box, n, v); }
+  const t = box.querySelector('.tm-time'), bar = box.querySelector('.tm-bar i');
+  if (t) t.textContent = v.phase === 'done' ? i18n('时间到') : mmss(v.left);
+  if (bar) bar.style.transform = `scaleX(${(v.phase === 'idle' ? 0 : 1 - v.left / v.total).toFixed(4)})`; // 只改 transform：不重新排版
+  if (n.titleCue) timerTitle(v.phase === 'run' || v.phase === 'pause' ? (v.phase === 'pause' ? '⏸ ' : '') + mmss(v.left) : v.phase === 'done' ? i18n('时间到') : '', n.id);
+  else if (timerTitleBy === n.id) timerTitle('', n.id); // 关掉了这个设置：标题换回来
+}
+function timerBuild(box, n, v) {
+  const go = (fn) => (e) => { e.stopPropagation(); timerDo(n, fn); timerUpdate(box, n); };
+  const btn = (tx, fn, primary) => el('button', { type: 'button', className: 'b' + (primary ? ' primary' : ''), textContent: tx, onclick: go(fn) });
+  const work = (s, now) => HBDesk.start(s, now, n.work, 'work'), rest = (s, now) => HBDesk.start(s, now, n.rest, 'break');
+  const acts = v.phase === 'idle' ? [btn(i18nf('专注 {0} 分钟', n.work), work, true), btn(i18nf('休息 {0} 分钟', n.rest), rest)]
+    : v.phase === 'run' ? [btn(i18n('暂停'), HBDesk.pause, true), btn(i18n('放弃'), HBDesk.reset)]
+    : v.phase === 'pause' ? [btn(i18n('继续'), HBDesk.resume, true), btn(i18n('放弃'), HBDesk.reset)]
+    : v.kind === 'work' ? [btn(i18nf('休息 {0} 分钟', n.rest), rest, true), btn(i18n('再专注一次'), work), btn(i18n('好'), HBDesk.reset)]
+    : [btn(i18nf('专注 {0} 分钟', n.work), work, true), btn(i18n('好'), HBDesk.reset)];
+  const label = v.phase === 'idle' ? i18n('准备好了就开始') : v.phase === 'done' ? (v.kind === 'work' ? i18n('专注完成，休息一下？') : i18n('休息好了')) : v.kind === 'work' ? i18n('专注中') : i18n('休息中');
+  box.className = 'timer ph-' + v.phase + ' k-' + v.kind;
+  box.replaceChildren(
+    el('div', { className: 'tm-label', textContent: label }),
+    el('div', { className: 'tm-time', role: 'timer', ariaLive: 'off' }),
+    el('div', { className: 'tm-bar', ariaHidden: 'true' }, el('i')),
+    el('div', { className: 'btns tm-acts' }, ...acts),
+    el('div', { className: 'tm-foot', textContent: v.count ? i18nf('今天专注了 {0} 次', v.count) : '' }));
+}
+/* 标签页标题上的剩余时间（可选，默认关）：只有一个计时模块管标题 */
+let timerTitleBy = null;
+function timerTitle(text, id) {
+  if (timerTitleBy && timerTitleBy !== id && text) return;
+  const base = (!HBPrivacy.hides('title', privacy) && page.title) || i18n('新标签页');
+  timerTitleBy = text ? id : null;
+  const want = text ? text + ' · ' + base : base;
+  if (document.title !== want) document.title = want;
+}
+function timerDispose(box) { if (timerTitleBy === box.__tid) timerTitle('', box.__tid); }
 
 /* ---------- 倒计时 ---------- */
 R.countdown = (b) => {

@@ -37,8 +37,10 @@
   "sessions": [{ "id": "s…", "name": "写代码", "space": "default", "at": 1765600000000,
                  "links": [{ "title": "GitHub", "url": "https://github.com/" }] }],
   "later": [{ "id": "l…", "url": "https://…", "title": "…", "at": 1765600000000,
-              "pinned": false, "done": false, "note": "" }] }
+              "pinned": false, "done": false, "note": "", "doneAt": 1765600000000 }] }
 ```
+
+- `doneAt`（HB-050）：标为已读的时间，阅读台用它算「本周读完」。只有已读的才有，标回没读时去掉；以前标的没有，照常读。见 [DESK.md](DESK.md)。
 
 - 读进来时 `HBShelf.clean` 校验：不是 http / https 的网址、没有网页的会话、重复的 id、重复的稍后读网址都去掉；名字 60 字、标题 200 字、备注 300 字、网址 2048 字以内；超过上限的去掉。去掉了东西时导入会计入「有 N 处数据读不懂」。
 - 每次改动先重新读一遍存储再写（`putShelf`），工具栏弹窗和别的标签页刚改的不会被盖掉；别的标签页改了，开着的主页马上重画这个模块。
