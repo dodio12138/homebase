@@ -52,7 +52,7 @@
 | 倒数 `countdown` | `title`、`date` |
 | 天气 `weather` | `city` |
 | 头像 `avatar` | `avatarUrl`、`letter`、`href` |
-| 网站 `shortcuts` | `links`、`folder` |
+| 网站 `shortcuts` | `links`、`folder`、`groups`（入口组） |
 | 书签卡片 `bmcards` | `folders` |
 | 书签文件夹 `folders` | `exclude` |
 | 搜索 `search` | `custom`（自定义搜索引擎地址） |

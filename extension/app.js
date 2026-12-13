@@ -1496,6 +1496,8 @@ R.shortcuts = async (b) => {
     }
     grid.append(a);
   }
+  // 入口组（HB-031）：只在来源是「快捷方式」的模块里，排在网站后面
+  if (src.meta && Array.isArray(b.groups)) for (const g of b.groups) grid.append(groupTile(b, g, iconCss, editable));
   if (editable) {
     grid.append(el('a', { className: 'tile add', href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openTileModal(i18n('添加网站'), '', '', (t, u, x) => src.add(t, u, x), src.meta ? {} : null); } },
       el('div', { className: 'icon', style: iconCss }, '+'), b.names ? el('span', { className: 'name', textContent: i18n('添加') }) : null));
@@ -1512,6 +1514,132 @@ R.shortcuts = async (b) => {
   box.append(grid);
   return box;
 };
+
+/* ================= 入口组（HB-031）：一次打开几个网页 =================
+   打开前列出要打开的网页，可以逐个取消；最多 HBSchema.MAX_GROUP_LINKS 个；只开新标签页（或新窗口），不关任何标签页。 */
+let grpDlg = null;
+function groupTile(b, g, iconCss, editable) {
+  // 前 4 个网页的小图标拼在一起；拿不到图标时和网站图标一样退回首字母
+  const minis = g.links.slice(0, 4).map(l => smartIcon(l.url, 32, () => letterBadge(l.title, l.url, 'lb')));
+  const own = g.icon ? (g.icon.startsWith('data:') ? el('img', { alt: '', className: 'fv ok own', src: g.icon }) : el('span', { className: 'tl own', textContent: g.icon })) : el('span', { className: 'gminis n' + Math.min(4, minis.length) }, minis);
+  const ink = g.color ? HBLinks.inkOn(g.color) : '';
+  const tip = [g.title || i18n('入口组'), ...g.links.map(l => '· ' + (l.title || HBLinks.hostOf(l.url)))].join('\n');
+  const name = b.names ? el('span', { className: 'name', textContent: g.title || i18n('入口组'), title: tip,
+    onclick: (e) => { if (!editable) return; e.preventDefault(); e.stopPropagation(); openGroupEdit(b, g); } }) : null;
+  const del = editable ? el('button', { className: 'del', textContent: '×', title: i18n('删除这个入口组'), ariaLabel: i18n('删除这个入口组') + ' ' + (g.title || ''),
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); b.groups = b.groups.filter(x => x !== g); save(); renderSoon(); toast(i18nf('已删除入口组「{0}」', g.title || i18n('入口组')), { t: i18n('撤销'), run: undo }); } }) : null;
+  const t = el('a', { className: 'tile group', href: '#', title: tip, role: 'button', ariaLabel: i18nf('{0}：打开 {1} 个网页', g.title || i18n('入口组'), g.links.length),
+    onclick: (e) => { e.preventDefault(); if (editing) { if (editable) { e.stopPropagation(); openGroupEdit(b, g); } return; } openGroup(g); } },
+    el('div', { className: 'icon ' + b.style + (g.color ? ' tinted' : ''), style: g.color ? { ...iconCss, background: g.color, color: ink } : iconCss }, own, el('span', { className: 'gcount', textContent: String(g.links.length), ariaHidden: 'true' })),
+    name, del);
+  t.dataset.group = g.id;
+  return t;
+}
+function closeGroupDlg() {
+  if (!grpDlg) return;
+  const d = grpDlg; grpDlg = null; hideAnim(d.el); setTimeout(() => d.el.remove(), 200);
+  d.back?.focus?.();
+}
+function groupOverlay(title, body, foot) {
+  closeGroupDlg();
+  const h = el('h3', { id: 'grpTitle', textContent: title });
+  const card = el('div', { className: 'card gcard', role: 'dialog', ariaModal: 'true', ariaLabelledby: 'grpTitle' }, h, body, foot);
+  const ov = el('div', { className: 'overlay', onclick: (e) => { if (e.target === ov) closeGroupDlg(); } }, card);
+  // Esc 由页面上的 Escape 处理统一管（焦点不在对话框里时也要先关它，不能退出编辑）
+  ov.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') { // 焦点留在对话框里
+      const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select')].filter(x => x.offsetParent);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+  document.body.append(ov);
+  grpDlg = { el: ov, back: document.activeElement };
+  return card;
+}
+/* 打开前确认：勾掉不想开的；可以选在新窗口里开 */
+function openGroup(g) {
+  const plan = HBLinks.groupPlan(g, null, HBSchema.MAX_GROUP_LINKS);
+  const rows = g.links.map((l, i) => {
+    const ok = HBLinks.groupPlan({ links: [l] }).open.length > 0;
+    const cb = el('input', { type: 'checkbox', checked: ok, disabled: !ok, onchange: count });
+    cb.dataset.i = i;
+    return el('li', {}, el('label', { className: ok ? '' : 'off' }, cb, ok ? smartIcon(l.url, 32, () => letterBadge(l.title, l.url, 'lb')) : el('span', { className: 'lb' }),
+      el('span', { className: 'gt', textContent: l.title || HBLinks.hostOf(l.url) || l.url }),
+      el('small', { textContent: ok ? HBLinks.hostOf(l.url) : i18n('不能从这里打开') })));
+  });
+  const win = el('input', { type: 'checkbox' });
+  const go = el('button', { className: 'primary', onclick: () => run() });
+  const body = el('div', {}, el('p', { className: 'ghint', textContent: i18n('打开下面勾选的网页。不会关闭任何标签页。') }), el('ul', { className: 'glist' }, rows),
+    el('label', { className: 'gwin' }, win, i18n('在新窗口里打开')));
+  const foot = el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go);
+  const card = groupOverlay(i18nf('打开「{0}」', g.title || i18n('入口组')), body, foot);
+  function picked() { return [...card.querySelectorAll('.glist input:checked')].map(x => +x.dataset.i); }
+  function count() { const n = HBLinks.groupPlan(g, picked(), HBSchema.MAX_GROUP_LINKS).open.length; go.textContent = i18nf('打开 {0} 个', n); go.disabled = !n; }
+  async function run() {
+    const { open } = HBLinks.groupPlan(g, picked(), HBSchema.MAX_GROUP_LINKS);
+    if (!open.length) return;
+    closeGroupDlg();
+    await openGroupTabs(open.map(x => x.url), win.checked);
+    toast(i18nf('已打开 {0} 个网页', open.length));
+  }
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !imeBusy(e) && e.target.tagName !== 'BUTTON') { e.preventDefault(); run(); } });
+  count();
+  setTimeout(() => (plan.open.length ? go : card.querySelector('button'))?.focus(), 30);
+}
+/* 第一个网页在前台，其余在后台；新窗口时一次开好。window 上可替换（测试用） */
+window.openGroupTabs = async (urls, newWindow) => {
+  if (newWindow && chrome.windows?.create) { await chrome.windows.create({ url: urls, focused: true }); return; }
+  for (let i = 0; i < urls.length; i++) await chrome.tabs.create({ url: urls[i], active: i === 0 });
+};
+/* 编辑入口组：名字、网页（最多 12 个）、从这个模块的网站里加 */
+function openGroupEdit(b, g = null) {
+  const isNew = !g;
+  const work = g ? JSON.parse(JSON.stringify(g)) : { id: 'g' + uid(), title: '', links: [] };
+  const name = el('input', { value: work.title, maxLength: 60, placeholder: i18n('比如：开始工作'), ariaLabel: i18n('名称') });
+  const list = el('ol', { className: 'gedit' });
+  const addBtn = el('button', { type: 'button', textContent: i18n('＋ 添加网页'), onclick: () => { work.links.push({ title: '', url: '' }); draw(); list.querySelector('li:last-child input:last-of-type')?.focus(); } });
+  const pick = el('select', { ariaLabel: i18n('从这个模块的网站里加'), onchange: () => { const l = (b.links || [])[+pick.value]; pick.value = ''; if (l && work.links.length < HBSchema.MAX_GROUP_LINKS) { work.links.push({ title: l.title, url: l.url }); draw(); } } },
+    el('option', { value: '', textContent: i18n('从这个模块的网站里加…') }), (b.links || []).map((l, i) => el('option', { value: String(i), textContent: l.title || l.url })));
+  const msg = el('p', { className: 'ghint', role: 'status' });
+  function sync() { list.querySelectorAll('li').forEach((li, i) => { work.links[i].title = li.querySelector('.gti').value; work.links[i].url = li.querySelector('.gur').value; }); }
+  function draw() {
+    list.textContent = '';
+    work.links.forEach((l, i) => {
+      const mv = (d) => { sync(); const j = i + d; if (j < 0 || j >= work.links.length) return; [work.links[i], work.links[j]] = [work.links[j], work.links[i]]; draw(); };
+      list.append(el('li', {},
+        el('input', { className: 'gti', value: l.title, placeholder: i18n('名称'), ariaLabel: i18nf('第 {0} 个网页的名称', i + 1) }),
+        el('input', { className: 'gur', value: l.url, placeholder: 'https://', ariaLabel: i18nf('第 {0} 个网页的网址', i + 1) }),
+        el('button', { type: 'button', className: 'gb', textContent: '↑', title: i18n('上移'), ariaLabel: i18n('上移'), disabled: i === 0, onclick: () => mv(-1) }),
+        el('button', { type: 'button', className: 'gb', textContent: '↓', title: i18n('下移'), ariaLabel: i18n('下移'), disabled: i === work.links.length - 1, onclick: () => mv(1) }),
+        el('button', { type: 'button', className: 'gb', textContent: '×', title: i18n('去掉'), ariaLabel: i18n('去掉'), onclick: () => { sync(); work.links.splice(i, 1); draw(); } })));
+    });
+    const full = work.links.length >= HBSchema.MAX_GROUP_LINKS;
+    addBtn.disabled = full; pick.disabled = full;
+    msg.textContent = full ? i18nf('一个入口组最多 {0} 个网页', HBSchema.MAX_GROUP_LINKS) : '';
+  }
+  const save2 = () => {
+    sync();
+    const links = work.links.map(l => ({ title: l.title.trim(), url: l.url.trim() })).filter(l => l.url).map(l => ({ ...l, url: /^[a-z][a-z0-9+.-]*:/i.test(l.url) ? l.url : 'https://' + l.url }));
+    if (!links.length) { msg.textContent = i18n('至少要有一个网页'); return; }
+    const next = HBSchema.cleanGroups([{ ...work, title: name.value.trim(), links }])[0];
+    b.groups = Array.isArray(b.groups) ? b.groups : [];
+    if (isNew) { if (b.groups.length >= HBSchema.MAX_GROUPS) { msg.textContent = i18nf('一个模块最多 {0} 个入口组', HBSchema.MAX_GROUPS); return; } b.groups.push(next); }
+    else b.groups = b.groups.map(x => x.id === g.id ? next : x);
+    closeGroupDlg(); save(); renderSoon();
+  };
+  const body = el('div', {}, el('label', { className: 'glabel' }, i18n('名称'), name), list, el('div', { className: 'gadd' }, addBtn, pick), msg);
+  const foot = el('div', { className: 'row' },
+    isNew ? null : el('button', { type: 'button', className: 'gdel', textContent: i18n('删除这个入口组'), onclick: () => { b.groups = b.groups.filter(x => x.id !== g.id); closeGroupDlg(); save(); renderSoon(); } }),
+    el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }),
+    el('button', { type: 'button', className: 'primary', textContent: i18n('保存'), onclick: save2 }));
+  const card = groupOverlay(isNew ? i18n('新建入口组') : i18n('修改入口组'), body, foot);
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !imeBusy(e) && e.target.tagName === 'INPUT') { e.preventDefault(); save2(); } });
+  if (isNew && !(b.links || []).length) work.links.push({ title: '', url: '' });
+  draw();
+  setTimeout(() => name.focus(), 30);
+}
 
 R.folders = async (b) => {
   const ex = b.exclude.split(/[,，、\s]+/).filter(Boolean);
@@ -3496,6 +3624,7 @@ function renderSideBody() {
       if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
       if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { if (lockStop('into', n.id)) return; const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
+      if (n.type === 'shortcuts' && (n.source || 'list') === 'list') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('新建入口组'), title: i18n('一次打开几个网页，比如「开始工作」'), onclick: () => openGroupEdit(n) })));
       if (n.type === 'shortcuts') put(el('p', { className: 'hint', textContent: n.source === 'top' ? i18n('「最常访问」由 Chrome 根据浏览记录自动生成，不能手动编辑。') : n.source === 'bookmarks' ? i18n('这里的网站就是 Chrome 书签：在页面上拖动排序、点 × 删除、点名字改名、点「+」添加，都会改动这个书签文件夹里真正的书签。') : n.source === 'smart' ? i18n('「智能收藏」按标签和网站自动列出主页上的快捷方式（也可以包括 Chrome 书签，书签上有小标记）。标签在快捷方式的「修改网站」里加。') : i18n('「快捷方式」是主页自己的列表，跟书签互不影响。在页面上拖动排序、点 × 删除、点名字改名（还能加标签、描述、图标和颜色）、点「+」添加。') }));
       const lay = splitTier(layFields(n, par), s => ADV_LAY.has(s.k));
       const layOut = (list) => list.map(s => s.h ? el('h5', { textContent: s.h }) : field(s, n.lay, ch));
@@ -4042,6 +4171,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (grpDlg) { closeGroupDlg(); return; }
   if (pal) { closePalette(); return; }
   if (menus.length) { closeMenus(0); return; }
   if (themePv) { endThemePreview(); toast(i18n('已取消预览，外观没有改')); return; }
@@ -4088,6 +4218,8 @@ function palCommands() {
     { id: 'reset', t: i18n('恢复默认（当前空间）'), k: 'reset default factory 重置 默认', i: 'reset', danger: true, run: () => { resetPage(); toast(i18n('已恢复默认。原来的布局存在「以前的版本」里'), { t: i18n('查看'), run: openSnapshots }, 8000); } },
     { id: 'clear-recent', t: i18n('清除命令面板的最近使用'), k: 'clear recent history 清除 最近 记录', i: 'x', danger: true, when: palRecent.length > 0, run: () => { palRecent = []; chrome.storage.local.remove('palRecent'); toast(i18n('已清除命令面板的最近使用')); } },
   ];
+  // 入口组（HB-031）：当前空间里所有来源是「快捷方式」的网站图标里的组，选了先弹出打开前的确认
+  walk(root, n => { if (n.type === 'shortcuts' && (n.source || 'list') === 'list' && Array.isArray(n.groups)) for (const g of n.groups) L.push({ id: 'grp-' + g.id, t: i18nf('打开入口组「{0}」', g.title || i18n('入口组')), k: 'group open tabs 入口组 批量 ' + g.links.map(l => (l.title || '') + ' ' + HBLinks.hostOf(l.url)).join(' '), i: 'grid', run: () => openGroup(g) }); });
   return L.filter(c => c.when !== false).map(c => ({ ...c, title: c.t, url: '', keys: c.k, rk: HBPalette.recentKey.cmd(c.id) }));
 }
 function palMode(m) { page.mode = m; save(); applyPage(); if (editing) renderSide(); }

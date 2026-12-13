@@ -96,7 +96,20 @@
     return (L + 0.05) / 0.05 >= 1.05 / (L + 0.05) ? '#111111' : '#ffffff';
   }
 
-  const HBLinks = { parseTags, parseHosts, hostOf, normUrl, spec, collectLocal, flattenBookmarks, matches, smart, visitMap, inkOn };
+  /* 入口组（HB-031）：要打开哪些。只开 http(s) 网页（别的协议从扩展页打开会失败或有风险），最多 max 个；
+   * picked：勾选的序号（没给就是全部）。返回 { open: [{title,url}], skipped: [{title,url,why}] } */
+  function groupPlan(group, picked = null, max = 12) {
+    const open = [], skipped = [];
+    (group?.links || []).forEach((l, i) => {
+      if (picked && !picked.includes(i)) return;
+      if (!isWeb(l.url)) skipped.push({ ...l, why: 'scheme' });
+      else if (open.length >= max) skipped.push({ ...l, why: 'limit' });
+      else open.push({ title: l.title || hostOf(l.url), url: l.url });
+    });
+    return { open, skipped };
+  }
+
+  const HBLinks = { groupPlan, parseTags, parseHosts, hostOf, normUrl, spec, collectLocal, flattenBookmarks, matches, smart, visitMap, inkOn };
   g.HBLinks = HBLinks;
   if (typeof module === 'object' && module.exports) module.exports = HBLinks;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

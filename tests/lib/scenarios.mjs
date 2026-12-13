@@ -2759,6 +2759,103 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'link-groups',
+    desc: '入口组（HB-031）：编辑面板「新建入口组」，从模块的网站里加、手动加、上移、去掉，最多 12 个；打开前列出、可以勾掉、数字跟着变，只开勾选的、不关标签页，第一个在前台；新窗口；Esc、点外面关；Tab 留在对话框里；不能打开的网址勾不上；命令面板能找到；删除可以撤销；刷新还在',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const ev = (js) => a.eval(`(async () => { ${js} })()`);
+      const key = async (k, code, vk, mods = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }); await sleep2(120); };
+      const mod = `(() => { let f; walk(root, n => { if (n.type === 'shortcuts' && !f) f = n; }); return f; })()`;
+      const dlg = () => ev(`const c = document.querySelector('.gcard'); if (!c) return null; return { title: c.querySelector('h3').textContent, rows: [...c.querySelectorAll('.glist li')].map(li => (li.querySelector('input').checked ? '+' : '-') + (li.querySelector('input').disabled ? '!' : '') + li.querySelector('.gt').textContent),
+        go: [...c.querySelectorAll('.row button')].pop().textContent, goOff: [...c.querySelectorAll('.row button')].pop().disabled, inDlg: c.contains(document.activeElement), modal: c.getAttribute('aria-modal'), role: c.getAttribute('role') }`);
+      try {
+        await a.front();
+        const id = await ev(`const f = ${mod}; f.source = 'list'; f.names = true; f.groups = undefined; delete f.groups;
+          f.links = [{ title: 'GH', url: 'https://github.com/' }, { title: 'Mail', url: 'https://mail.example.com/' }, { title: 'Docs', url: 'https://docs.example.org/' }];
+          save(); flushSave(); setEditing(true); await new Promise(r => setTimeout(r, 300)); selId = null; select(f.id); await new Promise(r => setTimeout(r, 400)); return f.id;`);
+        // ① 编辑面板里「新建入口组」
+        const opened = await ev(`const btn = [...document.querySelectorAll('#side button')].find(x => x.textContent === '新建入口组'); if (!btn) return 'no button'; btn.click(); await new Promise(r => setTimeout(r, 200));
+          return { title: document.querySelector('.gcard h3')?.textContent, focus: document.activeElement?.placeholder, unnamed: __hbA11y.unnamed().filter(x => !/#side|tile|\.del/.test(x)) }`);
+        want(opened.title === '新建入口组' && opened.focus === '比如：开始工作', '应该打开「新建入口组」，焦点在名称：' + JSON.stringify(opened));
+        want(!opened.unnamed?.length, '对话框里有没有名字的控件：' + JSON.stringify(opened.unnamed));
+        await ev(`const c = document.querySelector('.gcard'); c.querySelector('.glabel input').value = '开始工作';
+          const sel = c.querySelector('.gadd select'); for (const v of ['0', '1']) { sel.value = v; sel.dispatchEvent(new Event('change')); }
+          [...c.querySelectorAll('.gadd button')][0].click(); const rows = c.querySelectorAll('.gedit li'); const last = rows[rows.length - 1];
+          last.querySelector('.gti').value = 'Board'; last.querySelector('.gur').value = 'board.example.org';
+          last.querySelectorAll('.gb')[0].click(); await new Promise(r => setTimeout(r, 50));`);
+        // 空行：加一行不填，保存时去掉
+        await ev(`const c = document.querySelector('.gcard'); [...c.querySelectorAll('.gadd button')][0].click(); [...c.querySelectorAll('.row button')].pop().click(); await new Promise(r => setTimeout(r, 400));`);
+        let G = await ev(`return ${mod}.groups`);
+        want(G?.length === 1 && G[0].title === '开始工作' && JSON.stringify(G[0].links) === JSON.stringify([{ title: 'GH', url: 'https://github.com/' }, { title: 'Board', url: 'https://board.example.org' }, { title: 'Mail', url: 'https://mail.example.com/' }]),
+          '存下来的入口组不对（从模块里加、手动加补 https、上移、空行去掉）：' + JSON.stringify(G));
+        // ② 最多 12 个
+        // 编辑时点对话框里的文字（焦点回到页面）再按 Esc：只关对话框，不退出编辑
+        await ev(`openGroupEdit(${mod}, ${mod}.groups[0]); await new Promise(r => setTimeout(r, 100)); document.querySelector('.gcard h3').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); document.activeElement.blur();`);
+        await key('Escape', 'Escape', 27); await sleep2(300);
+        const esc1 = await ev(`return { dlg: !!document.querySelector('.gcard'), editing }`);
+        want(!esc1.dlg && esc1.editing, '编辑时按 Esc 应该只关对话框：' + JSON.stringify(esc1));
+        const cap = await ev(`openGroupEdit(${mod}, ${mod}.groups[0]); await new Promise(r => setTimeout(r, 100)); const c = document.querySelector('.gcard'); const add = [...c.querySelectorAll('.gadd button')][0];
+          for (let i = 0; i < 15; i++) add.click(); const out = { rows: c.querySelectorAll('.gedit li').length, off: add.disabled, msg: c.querySelector('[role=status]').textContent }; closeGroupDlg(); return out;`);
+        want(cap.rows === 12 && cap.off && /最多 12 个/.test(cap.msg), '一个入口组最多 12 个网页：' + JSON.stringify(cap));
+        want(JSON.stringify(await ev(`return ${mod}.groups[0].links.length`)) === '3', '取消编辑不该改动');
+
+        // ③ 不在编辑时：点入口组 → 打开前确认
+        await ev(`setEditing(false); await new Promise(r => setTimeout(r, 400)); window.__hbOpened = [];`);
+        const tile = await ev(`const t = document.querySelector('.tile.group'); return t ? { label: t.getAttribute('aria-label'), n: t.querySelector('.gcount').textContent, role: t.getAttribute('role') } : null`);
+        want(tile?.n === '3' && tile.role === 'button' && /开始工作：打开 3 个网页/.test(tile.label), '入口组的图标不对：' + JSON.stringify(tile));
+        await ev(`document.querySelector('.tile.group').focus(); document.querySelector('.tile.group').click(); await new Promise(r => setTimeout(r, 200));`);
+        let d = await dlg();
+        want(d && d.title === '打开「开始工作」' && JSON.stringify(d.rows) === '["+GH","+Board","+Mail"]' && d.go === '打开 3 个' && d.modal === 'true' && d.role === 'dialog', '打开前应该列出要开的网页：' + JSON.stringify(d));
+        // Tab 留在对话框里
+        for (let i = 0; i < 8; i++) await key('Tab', 'Tab', 9);
+        d = await dlg(); want(d.inDlg, '按 Tab 焦点跑出了对话框');
+        // 勾掉 Mail，数字跟着变；点打开：只开勾选的，第一个在前台
+        await ev(`const cb = [...document.querySelectorAll('.glist li')].find(li => li.textContent.includes('Mail')).querySelector('input'); cb.click(); await new Promise(r => setTimeout(r, 50));`);
+        d = await dlg(); want(d.go === '打开 2 个', '勾掉一个后应该是「打开 2 个」：' + d.go);
+        const tabs0 = await ev(`window.__act = []; const orig = chrome.tabs.create; chrome.tabs.create = (o) => { __act.push(o.active); return orig(o); }; [...document.querySelectorAll('.gcard .row button')].pop().click(); await new Promise(r => setTimeout(r, 400));
+          chrome.tabs.create = orig; return { opened: window.__hbOpened, act: __act, dlg: !!document.querySelector('.gcard'), toast: H.toast(), focusBack: document.activeElement?.classList.contains('group') }`.replace('H.toast()', `[...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`));
+        want(JSON.stringify(tabs0.opened) === '["https://github.com/","https://board.example.org"]' && JSON.stringify(tabs0.act) === '[true,false]', '应该只开勾选的两个，第一个在前台：' + JSON.stringify(tabs0));
+        want(!tabs0.dlg && /已打开 2 个网页/.test(tabs0.toast), '打开后对话框关掉、提示：' + JSON.stringify(tabs0));
+        want(tabs0.focusBack, '关掉后焦点应该回到入口组');
+        // ④ 新窗口；Enter 直接打开
+        await ev(`window.__hbOpened = []; window.__hbWindows = []; document.querySelector('.tile.group').click(); await new Promise(r => setTimeout(r, 200)); document.querySelector('.gwin input').click();`);
+        await ev(`document.querySelector('.gwin input').focus();`); await key('Enter', 'Enter', 13); await sleep2(300);
+        const w = await ev(`return { win: window.__hbWindows, tabs: window.__hbOpened, dlg: !!document.querySelector('.gcard') }`);
+        want(JSON.stringify(w.win) === '[["https://github.com/","https://board.example.org","https://mail.example.com/"]]' && !w.tabs.length && !w.dlg, '在新窗口里打开（Enter）：' + JSON.stringify(w));
+        // ⑤ Esc、点外面关掉，什么都不开
+        await ev(`window.__hbOpened = []; document.querySelector('.tile.group').click(); await new Promise(r => setTimeout(r, 200));`);
+        await key('Escape', 'Escape', 27); await sleep2(300);
+        let closed = await ev(`return { dlg: !!document.querySelector('.gcard'), opened: window.__hbOpened.length, editing }`);
+        want(!closed.dlg && !closed.opened && !closed.editing, 'Esc 应该只关对话框：' + JSON.stringify(closed));
+        await ev(`document.querySelector('.tile.group').click(); await new Promise(r => setTimeout(r, 200)); document.querySelector('.gcard').parentNode.click(); await new Promise(r => setTimeout(r, 300));`);
+        closed = await ev(`return { dlg: !!document.querySelector('.gcard'), opened: window.__hbOpened.length }`);
+        want(!closed.dlg && !closed.opened, '点对话框外面应该关掉：' + JSON.stringify(closed));
+        // ⑥ 不能打开的网址：勾不上
+        await ev(`${mod}.groups[0].links.push({ title: 'Local', url: 'file:///tmp/x' }); save(); render(); await new Promise(r => setTimeout(r, 300)); document.querySelector('.tile.group').click(); await new Promise(r => setTimeout(r, 200));`);
+        d = await dlg(); want(d.rows[3] === '-!Local' && d.go === '打开 3 个', 'file:// 应该勾不上：' + JSON.stringify(d));
+        await key('Escape', 'Escape', 27);
+        // ⑦ 命令面板
+        const pal = await ev(`closeGroupDlg(); openPalette(); await new Promise(r => setTimeout(r, 200)); const i = document.querySelector('.pal-in'); i.value = '开始工作'; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 400));
+          const rows = [...document.querySelectorAll('.pal .sg')].map(x => x.textContent); return rows`);
+        want(pal.some(r => r.includes('打开入口组「开始工作」')), '命令面板应该能找到入口组：' + JSON.stringify(pal));
+        await ev(`[...document.querySelectorAll('.pal .sg')].find(x => x.textContent.includes('打开入口组「开始工作」')).click(); await new Promise(r => setTimeout(r, 300));`);
+        d = await dlg(); want(d?.title === '打开「开始工作」', '命令面板里选了应该弹出打开前的确认：' + JSON.stringify(d));
+        await key('Escape', 'Escape', 27);
+        // ⑧ 刷新还在；编辑时删除，可以撤销
+        await ev(`flushSave(); location.reload();`).catch(() => {}); await sleep2(1500); await a.eval(`__hbWaitReady(15000)`);
+        G = await ev(`return ${mod}.groups`);
+        want(G?.[0]?.title === '开始工作' && G[0].links.length === 4, '刷新后入口组应该还在：' + JSON.stringify(G));
+        const del = await ev(`setEditing(true); await new Promise(r => setTimeout(r, 400)); document.querySelector('.tile.group .del').click(); await new Promise(r => setTimeout(r, 300));
+          const after = (${mod}.groups || []).length; undo(); await new Promise(r => setTimeout(r, 300)); return { after, back: (${mod}.groups || []).length }`);
+        want(del.after === 0 && del.back === 1, '删除入口组应该能撤销：' + JSON.stringify(del));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'popup-target',
     desc: '工具栏弹窗加到指定空间和模块（HB-029）：已加过的说出在哪里；加到另一个空间时开着的主页不会盖掉它，换过去能看到；记住上一次的目标；改名、移除；当前空间加了主页马上显示；没有可加的模块时说明怎么办',
     async run(b, origin) {

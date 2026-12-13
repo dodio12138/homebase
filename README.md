@@ -32,6 +32,7 @@
 - **Colors.** Tinted, light, dark or auto themes. Background image, gradient or solid color. Per-component color overrides.
 - **Icons that don't go missing.** When Chrome has no cached favicon, Homebase tries other pages you've visited on the same site, then the site's own `/favicon.ico`, and finally shows a colored letter.
 - **Tags, icons and smart favorites.** Give a shortcut tags, a description, its own icon (text, emoji or a small uploaded image) and a color. A site-icons module can list “smart favorites” by tag, domain or bookmark folder, sorted by recently added or most visited. Tiles that are real Chrome bookmarks are marked, so deleting one is never a surprise.
+- **Groups.** Put a few pages in a group (e.g. “Start work”). Clicking it first lists the pages so you can uncheck any, then opens them together — up to 12, and no tabs are ever closed.
 - **Toolbar popup.** Add the current page to your shortcuts in one click: pick which workspace and which site-icons module it goes into (the last choice is remembered), and see where it's already been added. Or jump straight into edit mode.
 - **Sync and backup.** Layout and settings sync through your Chrome account (optional), with a size meter and automatic retries. Export and import a JSON backup at any time.
 - **Safe mode and earlier versions.** If custom CSS hides the page or it fails to load, open safe mode from the toolbar popup. Homebase also keeps the last 10 versions of your layout (when opened, before applying a template, resetting or importing) under Edit → More.
@@ -121,6 +122,7 @@ Homebase 是一个可以「所见即所得」编辑的 Chrome 新标签页扩展
 - 编辑器默认只显示常用属性（内容、尺寸、对齐、间距、颜色），其余收在「高级设置」里，并提示改过几项。
 - 网站没有图标时，会依次尝试同站其他页面的图标、网站自己的 `/favicon.ico`，最后显示彩色字母。
 - 快捷方式可以加标签、描述、自己的图标（字、emoji 或上传的小图）和颜色；「网站图标」可以选「智能收藏」，按标签、网站或书签文件夹自动列出，按最近添加或最常访问排序。来自 Chrome 书签的网站有小标记，删之前就知道删的是真书签。
+- 入口组：把几个网页放成一组（比如「开始工作」），点一下先列出要打开哪些、可以逐个勾掉，再一起打开；最多 12 个，不会关闭任何标签页。
 - 点工具栏上的图标，可以一键把当前网页加到主页：能选加到哪个工作空间的哪个网站图标模块（记住上一次的选择），已经加过的会说出加在哪里。
 - 布局可以跟随 Chrome 账号同步，也可以导出 / 导入备份。
 - 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开；「编辑 → 更多 → 以前的版本」里保留最近 10 份布局（打开时、套用模板 / 恢复默认 / 导入之前自动保存）。

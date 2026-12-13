@@ -105,3 +105,48 @@ test('inkOn：深色背景白字，浅色背景黑字', () => {
   assert.equal(K.inkOn('#1a73e8'), '#111111', '黑字 4.66 比白字 4.51 高');
   assert.equal(K.inkOn('bad'), '');
 });
+
+// ---------- 入口组（HB-031） ----------
+test('cleanGroups：去掉坏的组和危险网址，限制数量，补上重复或缺的 id，报告修正', () => {
+  const fixes = [];
+  const many = Array.from({ length: 20 }, (_, i) => ({ title: 'p' + i, url: `https://p${i}.example/` }));
+  const g = S.cleanGroups([
+    { id: 'dev', title: '开发', color: '#123456', links: [{ title: 'GH', url: 'https://github.com/' }, { title: 'bad', url: 'javascript:alert(1)' }, { url: 5 }, 'x'] },
+    'garbage',
+    { id: 'dev', title: 'x'.repeat(80), links: many },
+    { title: 7, links: 'nope', icon: 'https://evil.example/i.png' },
+  ], (m, lv) => fixes.push(lv));
+  assert.equal(g.length, 3, '不是对象的组去掉');
+  assert.deepEqual(g[0].links, [{ title: 'GH', url: 'https://github.com/' }], '危险和读不懂的网址去掉');
+  assert.equal(g[0].color, '#123456');
+  assert.notEqual(g[1].id, 'dev', '重复的 id 换掉');
+  assert.equal(g[1].title.length, 60);
+  assert.equal(g[1].links.length, S.MAX_GROUP_LINKS, '最多 12 个网页');
+  assert.equal(g[2].title, '7'); assert.deepEqual(g[2].links, []); assert.equal('icon' in g[2], false, '远程图标去掉');
+  assert.ok(fixes.length >= 4 && fixes.every(f => f === 'lossy'), JSON.stringify(fixes));
+  assert.equal(S.cleanGroups(Array.from({ length: 30 }, (_, i) => ({ id: 'g' + i, title: '', links: [] }))).length, S.MAX_GROUPS, '最多 24 组');
+  const ok = [{ id: 'a', title: 'A', links: [{ title: 'x', url: 'https://x.example/' }] }];
+  const quiet = []; assert.deepEqual(S.cleanGroups(ok, (m) => quiet.push(m)), ok); assert.deepEqual(quiet, [], '没问题的不报告');
+});
+
+test('fixUrls：网站图标的 groups 也清理（导入、启动时都走这里），没有 groups 时不加', () => {
+  const f = [];
+  const n = S.fixUrls({ type: 'shortcuts', links: [], groups: [{ id: 'a', title: 'A', links: [{ title: 'j', url: 'javascript:x' }] }] }, (m, lv) => f.push(lv));
+  assert.deepEqual(n.groups, [{ id: 'a', title: 'A', links: [] }]);
+  assert.ok(f.includes('lossy'));
+  assert.equal('groups' in S.fixUrls({ type: 'shortcuts', links: [] }), false);
+  const bad = S.fixUrls({ type: 'shortcuts', links: [], groups: 'x' }, () => {});
+  assert.deepEqual(bad.groups, []);
+});
+
+test('groupPlan：只开 http(s)，按勾选，最多 max 个', () => {
+  const g = { links: [{ title: 'A', url: 'https://a.example/' }, { title: '', url: 'https://www.b.example/x' }, { title: 'F', url: 'file:///etc/passwd' }, { title: 'C', url: 'https://c.example/' }] };
+  let p = K.groupPlan(g);
+  assert.deepEqual(p.open.map(x => x.title), ['A', 'b.example', 'C'], '没名字的用域名');
+  assert.deepEqual(p.skipped.map(x => x.why), ['scheme']);
+  p = K.groupPlan(g, [0, 3]);
+  assert.deepEqual(p.open.map(x => x.url), ['https://a.example/', 'https://c.example/']);
+  p = K.groupPlan(g, null, 2);
+  assert.deepEqual(p.open.length, 2); assert.deepEqual(p.skipped.map(x => x.why), ['scheme', 'limit']);
+  assert.deepEqual(K.groupPlan(null).open, []);
+});

@@ -179,3 +179,11 @@ test('工作空间（HB-024）：完整备份带上 spaces（副本）；导入�
   const bad = B.parseBackup({ app: 'Homebase', v: 4, page: {}, root: { id: 'root', type: 'box', kids: [] }, spaces: 'x' });
   assert.equal(bad.spaces, undefined); assert.ok(bad.warnings.includes('spaces'));
 });
+
+test('shareable：入口组也算个人内容，去掉（HB-031）', () => {
+  const s = { page: {}, root: { id: 'root', type: 'col', kids: [{ id: 'sc', type: 'shortcuts', cols: 4, links: [], groups: [{ id: 'g', title: '我的工作', links: [{ title: 'x', url: 'https://intranet.example/' }] }] }] } };
+  const out = B.shareable(s);
+  const json = JSON.stringify(out);
+  assert.ok(!json.includes('intranet.example') && !json.includes('我的工作'), json);
+  assert.equal(out.root.kids[0].cols, 4);
+});

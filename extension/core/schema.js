@@ -107,6 +107,33 @@
     return out || l;
   }
 
+  /* ---------- 入口组（HB-031） ----------
+   * 网站图标模块（来源是「快捷方式」）的 groups：[{ id, title, icon?, color?, links: [{ title, url }] }]，一次打开几个网页。
+   * 存在已有模块的字段里，不是新的模块类型：旧版本不认识这个字段会原样保留，不会丢。
+   * 最多 MAX_GROUPS 组，每组最多 MAX_GROUP_LINKS 个网页；网址和快捷方式一样过 isSafeUrl；读不懂的去掉并报告。 */
+  const MAX_GROUPS = 24, MAX_GROUP_LINKS = 12, MAX_GROUP_TITLE = 60;
+  function cleanGroups(v, onFix = noop, where = '') {
+    if (!Array.isArray(v)) { onFix(`${where}groups: 不是列表 ${short(v)}`, 'lossy'); return []; }
+    const out = [], ids = new Set();
+    v.forEach((g, gi) => {
+      if (!isObj(g) || out.length >= MAX_GROUPS) { onFix(`${where}groups[${gi}]: 去掉`, 'lossy'); return; }
+      let changed = false;
+      const title = (typeof g.title === 'string' ? g.title : String(g.title ?? '')).slice(0, MAX_GROUP_TITLE);
+      if (title !== g.title) changed = true;
+      let id = typeof g.id === 'string' && /^[\w-]{1,40}$/.test(g.id) && !ids.has(g.id) ? g.id : null;
+      if (!id) { id = 'g' + gi + '-' + out.length; while (ids.has(id)) id += 'x'; changed = true; }
+      ids.add(id);
+      const links = (Array.isArray(g.links) ? g.links : []).filter(l => isObj(l) && typeof l.url === 'string' && l.url && isSafeUrl(l.url))
+        .slice(0, MAX_GROUP_LINKS).map(l => ({ title: typeof l.title === 'string' ? l.title.slice(0, 200) : '', url: l.url }));
+      if (!Array.isArray(g.links) || links.length !== g.links.length || links.some((l, i) => l.title !== g.links[i].title || Object.keys(g.links[i]).length !== 2)) changed = true;
+      const ng = { ...g, id, title, links };
+      const meta = cleanLinkMeta(ng, (m) => { changed = true; onFix(`${where}groups[${gi}].${m}`, 'lossy'); });
+      if (changed) onFix(`${where}groups[${gi}]: 修正`, 'lossy');
+      out.push(meta);
+    });
+    return out;
+  }
+
   /* 各模块里存的 URL：{ 类型: 字段 }，以及 shortcuts.links 里每一项的 url */
   const URL_FIELDS = { link: ['url'], avatar: ['href', 'avatarUrl'] };
   function fixUrls(n, onFix = noop, where = '') {
@@ -124,6 +151,12 @@
       if (n.links.length !== before) onFix(`${where}links: 去掉 ${before - n.links.length} 个无效项`, 'lossy');
       n.links.forEach((l, i) => { if (!isSafeUrl(l.url)) { onFix(`${where}links[${i}].url: 不安全的地址已清空 ${short(l.url)}`, 'lossy'); l.url = ''; } });
       n.links = n.links.map((l, i) => cleanLinkMeta(l, onFix, `${where}links[${i}].`));
+    }
+    if (n.type === 'shortcuts' && n.groups !== undefined) {
+      const before = JSON.stringify(n.groups);
+      let lossy = false;
+      const g = cleanGroups(n.groups, (m, lv) => { lossy = true; onFix(m, lv); }, where);
+      if (lossy || JSON.stringify(g) !== before) n.groups = g;
     }
     return n;
   }
@@ -164,7 +197,7 @@
     return o;
   }
 
-  const HBSchema = { MAX_DEPTH, depthOf, checkDepth, coerceFields, isSafeUrl, URL_FIELDS, fixUrls, LINK_META, MAX_TAGS, MAX_ICON_DATA, cleanTags, cleanIcon, cleanLinkMeta, fixIds, migrateTheme, OLD_THEME, NEW_THEME };
+  const HBSchema = { MAX_DEPTH, depthOf, checkDepth, coerceFields, isSafeUrl, URL_FIELDS, fixUrls, LINK_META, MAX_TAGS, MAX_ICON_DATA, cleanTags, cleanIcon, cleanLinkMeta, MAX_GROUPS, MAX_GROUP_LINKS, cleanGroups, fixIds, migrateTheme, OLD_THEME, NEW_THEME };
   g.HBSchema = HBSchema;
   if (typeof module === 'object' && module.exports) module.exports = HBSchema;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

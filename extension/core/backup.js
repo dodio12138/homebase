@@ -97,7 +97,7 @@
     countdown: ['title', 'date'],           // 倒数的事情和日期
     weather: ['city'],                      // 所在城市
     avatar: ['avatarUrl', 'letter', 'href'],// 头像地址、名字首字母、账号链接
-    shortcuts: ['links', 'folder'],         // 自己的网站列表、书签文件夹名
+    shortcuts: ['links', 'folder', 'groups'], // 自己的网站列表、书签文件夹名、入口组（HB-031）
     bmcards: ['folders'],                   // 书签文件夹
     folders: ['exclude'],
     search: ['custom'],                     // 自定义搜索引擎地址

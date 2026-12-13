@@ -902,3 +902,41 @@ html[data-mode=dark] .sp-go small.warn{color:#ff9e97}
 .fprev.empty{color:var(--ui-muted)}
 .fprev img{width:70%;height:70%;object-fit:cover;border-radius:18%}
 body.editing .tile.ro .name{outline:0;cursor:inherit;padding:0}
+
+/* 入口组（HB-031） */
+.tile.group .icon{position:relative}
+.gminis{display:grid;gap:3px;width:62%;height:62%}
+.gminis.n2,.gminis.n3,.gminis.n4{grid-template-columns:1fr 1fr}
+.gminis>*{width:100%;height:100%;min-width:0;object-fit:contain;border-radius:3px}
+.gminis .lb{display:grid;place-items:center;font:700 9px/1 var(--ui-font);background:color-mix(in srgb,currentColor 14%,transparent);color:inherit}
+.gminis.n1>*{width:80%;height:80%;margin:auto}
+.gminis.n1 .lb{font-size:16px}
+.tile.group .gcount{position:absolute;right:-5px;bottom:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--ui-accent-strong,#1a73e8);color:#fff;font:600 11px/18px var(--ui-font);text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.overlay .card.gcard{width:min(460px,92vw);max-height:86vh;display:flex;flex-direction:column}
+.gcard .ghint{margin:-8px 0 10px;font-size:12px;color:var(--ui-muted)}
+.gcard .glist{list-style:none;margin:0;padding:0;overflow:auto;max-height:46vh;border:1px solid var(--ui-line);border-radius:10px}
+.gcard .glist li+li{border-top:1px solid var(--ui-line)}
+.overlay .gcard .glist label{display:flex;align-items:center;gap:10px;margin:0;padding:8px 10px;color:var(--ui-fg);font-size:13px;cursor:pointer}
+.overlay .gcard .glist label.off{color:var(--ui-muted);cursor:default}
+.overlay .gcard input[type=checkbox]{display:inline-block;width:16px;height:16px;margin:0;flex:none;accent-color:var(--ui-accent-strong)}
+.gcard .glist label>img,.gcard .glist label>.lb{width:16px;height:16px;flex:none;border-radius:4px}
+.gcard .glist label>.lb{display:grid;place-items:center;font:700 10px/1 var(--ui-font);background:var(--ui-soft);color:var(--ui-fg)}
+.gcard .glist .gt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gcard .glist small{color:var(--ui-muted);font-size:11.5px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.overlay .gcard .gwin{display:flex;align-items:center;gap:8px;margin:12px 0 0;color:var(--ui-fg);font-size:12.5px;cursor:pointer}
+.overlay .gcard .glabel input{margin-bottom:4px}
+.gcard .gedit{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;overflow:auto;max-height:40vh}
+.gcard .gedit li{display:flex;gap:6px;align-items:center}
+.overlay .gcard .gedit input{margin:0;height:32px}
+.overlay .gcard .gedit .gti{flex:0 0 32%}
+.overlay .gcard .gedit .gur{flex:1;min-width:0}
+.gcard .gb{width:28px;height:32px;flex:none;border:0;border-radius:7px;background:var(--ui-soft);color:var(--ui-fg);cursor:pointer;font:inherit}
+.gcard .gb:hover:not(:disabled){background:var(--ui-hover)}
+.gcard .gb:disabled{visibility:hidden}
+.gcard .gadd{display:flex;gap:8px;margin-top:10px}
+.gcard .gadd button,.gcard .gadd select{height:32px;border:0;border-radius:8px;background:var(--ui-soft);color:var(--ui-fg);font:inherit;font-size:12.5px;padding:0 10px;cursor:pointer}
+.gcard .gadd select{flex:1;min-width:0;border:1px solid var(--ui-line);background:var(--ui-bg2)}
+.gcard .gadd :disabled{opacity:.5;cursor:default}
+.overlay .row .gdel{margin-right:auto;background:transparent;color:#b3261e}
+html[data-mode=dark] .overlay .row .gdel{color:#ff9e97}
+.overlay .row button:disabled{opacity:.5;cursor:default}
