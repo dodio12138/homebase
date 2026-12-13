@@ -1052,3 +1052,32 @@ html.shooting *,html.shooting *::before,html.shooting *::after{animation:none!im
 .gcard .shot-err{color:var(--ui-danger)}
 html[data-mode=dark] .gcard .shot-err{color:#ff9e97}
 .priv-ph.sk{border-style:solid;font-weight:600;color:var(--fg)}
+
+/* 自定义卡片（HB-045）：只有这些固定的样式，卡片 JSON 里只能选名字（size、tone、weight、align…），不能写 CSS */
+.wg{display:flex;flex-direction:column;min-width:0;line-height:1.35;color:var(--fg)}
+.wg-row,.wg-col{display:flex;min-width:0;gap:8px}
+.wg-row{flex-direction:row;align-items:center}
+.wg-col{flex-direction:column}
+.wg-row.wrap,.wg-col.wrap{flex-wrap:wrap}
+.wg-row.a-start,.wg-col.a-start{align-items:flex-start}.wg-row.a-center,.wg-col.a-center{align-items:center}
+.wg-row.a-end,.wg-col.a-end{align-items:flex-end}.wg-row.a-stretch,.wg-col.a-stretch{align-items:stretch}.wg-row.a-baseline,.wg-col.a-baseline{align-items:baseline}
+.wg-row.j-start,.wg-col.j-start{justify-content:flex-start}.wg-row.j-center,.wg-col.j-center{justify-content:center}.wg-row.j-end,.wg-col.j-end{justify-content:flex-end}
+.wg-row.j-between,.wg-col.j-between{justify-content:space-between}.wg-row.j-around,.wg-col.j-around{justify-content:space-around}
+.wg-text,.wg-big,.wg-link{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px}
+.wg-big{font-size:40px;font-weight:600;line-height:1.05;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.wg .s-xs{font-size:11px}.wg .s-s{font-size:13px}.wg .s-m{font-size:15px}.wg .s-l{font-size:20px}.wg .s-xl{font-size:32px}.wg .s-xxl{font-size:52px}
+.wg-big.s-xs{font-size:16px}.wg-big.s-s{font-size:22px}.wg-big.s-m{font-size:30px}.wg-big.s-l{font-size:40px}.wg-big.s-xl{font-size:52px}.wg-big.s-xxl{font-size:72px}
+.wg .t-muted{color:var(--muted)}.wg .t-accent{color:var(--accent-ink)}
+.wg .t-good{color:color-mix(in srgb,#1a9a4a 70%,var(--fg))}.wg .t-warn{color:color-mix(in srgb,#c27803 70%,var(--fg))}.wg .t-bad{color:color-mix(in srgb,#d93025 70%,var(--fg))}
+.wg .w-bold{font-weight:600}.wg .w-normal{font-weight:400}
+.wg-text.a-start{text-align:start}.wg-text.a-center,.wg-big.a-center{text-align:center}.wg-text.a-end,.wg-big.a-end{text-align:end}
+.wg .clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.wg-icon{font-size:20px;line-height:1}.wg-icon.s-xs{font-size:12px}.wg-icon.s-s{font-size:16px}.wg-icon.s-l{font-size:28px}.wg-icon.s-xl{font-size:40px}.wg-icon.s-xxl{font-size:56px}
+.wg-bar{height:8px;border-radius:99px;background:color-mix(in srgb,var(--fg) 12%,transparent);overflow:hidden;min-width:40px;flex:1 1 auto}
+.wg-bar>i{display:block;height:100%;border-radius:inherit;background:var(--fg);opacity:.75;transition:width .4s var(--ease)}
+.wg-bar.t-accent>i{background:var(--accent);opacity:1}.wg-bar.t-good>i{background:#1a9a4a;opacity:1}.wg-bar.t-warn>i{background:#e08a00;opacity:1}.wg-bar.t-bad>i{background:#d93025;opacity:1}.wg-bar.t-muted>i{background:var(--muted)}
+.wg-barw{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wg-link{color:var(--accent-ink);text-decoration:none}.wg-link:hover{text-decoration:underline}
+.wg-hr{border:0;border-top:1px solid var(--line);margin:2px 0;align-self:stretch}
+.wg-err{font-size:12.5px;color:var(--fg);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;line-height:1.5}
+.wg-err ul{margin:4px 0 0;padding-left:18px}.wg-err small{color:var(--muted)}

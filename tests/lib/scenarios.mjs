@@ -1340,6 +1340,97 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'custom-widget',
+    desc: '受限声明式自定义卡片（HB-045）：新加的卡片画出示例（天数、进度条），只有白名单里的标签和样式；写进去的 HTML、事件、javascript: 链接、__proto__ 都不起作用；编辑面板里 JSON 写错时卡片指出哪一行、改对后只重画这张卡片并存下；用到时间的每秒更新、不用的不重画；隐私模式藏起来；导入有问题的卡片先提示；浅色深色对比度和名称；没有报错',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const put = (id, spec) => J(`const n = locate('${id}').n; n.spec = ${JSON.stringify(spec)}; save(); await render(); await new Promise(r => setTimeout(r, 200)); return 1`);
+        const box = (id) => `document.querySelector('#page .node[data-id="${id}"] .wg')`;
+        const ALLOWED = ['DIV', 'SPAN', 'A', 'HR', 'I', 'B', 'UL', 'LI', 'SMALL'];
+        const audit = (id) => J(`const w = ${box(id)}; const all = [...w.querySelectorAll('*')];
+          return { tags: [...new Set(all.map(x => x.tagName))].filter(t => !${JSON.stringify(ALLOWED)}.includes(t)),
+            attrs: [...new Set(all.flatMap(x => [...x.attributes].map(a => a.name)))].filter(n => !['class', 'style', 'href', 'rel', 'title', 'role', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-label', 'aria-hidden'].includes(n)),
+            styles: [...new Set(all.flatMap(x => [...x.style]))].filter(p => !['gap', 'row-gap', 'column-gap', 'height', 'width', '-webkit-line-clamp'].includes(p)),
+            hrefs: [...w.querySelectorAll('a')].map(x => x.getAttribute('href')) }`);
+        // A. 新加的卡片：示例内容
+        await J(`const w = mk('widget'); w.id = 'WG1'; const w2 = mk('widget'); w2.id = 'WG2'; root.kids.splice(2, 0, w, w2); save(); await render(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const demo = await J(`const w = ${box('WG1')}; const t = new Date(); const d = Math.round((new Date(2027, 1, 6) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5);
+          return { big: w.querySelector('.wg-big')?.textContent, want: String(d), bar: w.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'), txt: w.textContent, card: w.closest('.node').classList.contains('boxed') }`);
+        want(demo.big === demo.want && demo.bar === '42' && /读书 5 \/ 12 本/.test(demo.txt) && demo.card, '新加的卡片画出示例：' + JSON.stringify(demo));
+        const a0 = await audit('WG1');
+        want(!a0.tags.length && !a0.attrs.length && !a0.styles.length, '示例只有白名单里的标签、属性、样式：' + JSON.stringify(a0));
+        // B. 写进去的 HTML、事件、javascript: 链接都不起作用
+        await put('WG1', JSON.stringify({ data: { u: 'javascript:window.__pwn=1', h: '<img src=x onerror="window.__pwn=2">' }, view: { col: [
+          { text: '<img src=x onerror="window.__pwn=3"><script>window.__pwn=4</script>' }, { icon: '<svg onload="window.__pwn=5">' }, { text: '{{ data.h }}' },
+          { link: '{{ data.u }}', label: '<b>bad</b>' }, { link: 'https://example.com/ok', label: 'OK' }] } }));
+        await J(`await new Promise(r => setTimeout(r, 500)); return 1`);
+        const xs = await audit('WG1');
+        const pwn = await J(`return window.__pwn ?? null`);
+        const shown = await J(`return ${box('WG1')}.textContent`);
+        want(pwn === null && !xs.tags.length && !xs.attrs.length && JSON.stringify(xs.hrefs) === '["https://example.com/ok"]' && shown.includes('<img src=x') && shown.includes('<b>bad</b>'),
+          '写进去的 HTML 当文字显示、事件不执行、javascript: 不成链接：' + JSON.stringify([pwn, xs, shown.slice(0, 80)]));
+        const rel = await J(`return ${box('WG1')}.querySelector('a').rel`);
+        want(rel === 'noopener noreferrer', '链接带 noopener noreferrer：' + rel);
+        // C. __proto__、constructor：报错，不污染
+        await put('WG1', '{"data": {"__proto__": {"polluted": 1}}, "view": {"text": "{{ data.polluted }}"}}');
+        const pr = await J(`return { err: !!${box('WG1')}.querySelector('.wg-err'), txt: ${box('WG1')}.textContent, pol: ({}).polluted ?? null }`);
+        want(pr.err && /data/.test(pr.txt) && pr.pol === null, '数据里的 __proto__ 报错、不污染：' + JSON.stringify(pr));
+        await put('WG1', '{"view": {"text": "{{ data.constructor.constructor }}"}}');
+        want(/不能用这个名字：constructor/.test(await J(`return ${box('WG1')}.textContent`)), '表达式里的 constructor 报错');
+        // D. 编辑面板：JSON 写错时指出哪一行，改对后只重画这张卡片并存下
+        await J(`setEditing(true); await new Promise(r => setTimeout(r, 300)); select('WG1'); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const hasTa = await J(`const t = document.querySelector('#side textarea.mono'); return !!t && t.closest('.f')?.dataset.k === 'spec'`);
+        want(hasTa, '编辑面板有等宽的 JSON 输入框');
+        const typeSpec = (v) => J(`const t = document.querySelector('#side textarea.mono'); t.value = ${JSON.stringify(v)}; t.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        await typeSpec('{\n  "view": {\n    "text": "hi",\n  }\n}');
+        const bad = await J(`return ${box('WG1')}.textContent`);
+        want(/第 4 行/.test(bad) && /卡片内容有问题/.test(bad), 'JSON 写错时指出哪一行：' + bad);
+        await J(`for (const x of document.querySelectorAll('#page .node')) x.__m = 1; return 1`);
+        await typeSpec('{ "data": { "n": 3 }, "view": { "big": "{{ data.n * 2 }} OK-EDIT" } }');
+        const ed = await J(`return { txt: ${box('WG1')}.textContent, fresh: [...document.querySelectorAll('#page .node')].filter(x => !x.__m).map(x => x.dataset.id), sel: document.querySelector('#page .node[data-id=WG1]').classList.contains('sel') }`);
+        await J(`flushSave(); return 1`);
+        const saved = await J(`return JSON.stringify(__hbMock.local.layout.root).includes('OK-EDIT')`);
+        want(ed.txt === '6 OK-EDIT' && JSON.stringify(ed.fresh) === '["WG1"]' && ed.sel && saved, '改对后只重画这张卡片、还选中、存下：' + JSON.stringify([ed, saved]));
+        await J(`setEditing(false); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // E. 用到时间的每秒更新，不用的不重画
+        await put('WG1', `{ "view": { "text": "{{ now | date:'ss' }}" } }`);
+        await put('WG2', '{ "view": { "text": "STATIC" } }');
+        await put('WG2', `{ "view": { "text": "{{ now | date:'YYYY' }} STATIC" } }`); // 用到时间、但结果一分钟内不变
+        await J(`${box('WG2')}.firstChild.__m = 1; return 1`);
+        const s1 = await J(`return ${box('WG1')}.textContent`);
+        await J(`await new Promise(r => setTimeout(r, 2300)); return 1`);
+        const s2 = await J(`return ${box('WG1')}.textContent`);
+        const same = await J(`return !!${box('WG2')}.firstChild.__m`);
+        want(/^\d\d$/.test(s1) && s1 !== s2 && same, '用到时间的每秒更新、不用的不重画：' + JSON.stringify([s1, s2, same]));
+        // F. 隐私模式藏起来
+        await put('WG2', '{ "data": { "x": "SECRET-WIDGET" }, "view": { "text": "{{ data.x }}" } }');
+        await J(`privacy = HBPrivacy.clean({ on: true }); privApply(); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(!(await J(`return document.body.outerHTML.includes('SECRET-WIDGET')`)), '隐私模式下卡片内容藏起来');
+        await J(`privacy = HBPrivacy.clean({ on: false }); privApply(); await new Promise(r => setTimeout(r, 600)); return 1`);
+        want(await J(`return document.body.outerHTML.includes('SECRET-WIDGET')`), '退出隐私模式后显示');
+        // G. 导入有问题的卡片：先提示
+        const notes = await J(`const r = HBTpl.inspect({ app: 'Homebase', kind: 'component', tpl: 1, v: 1, node: { type: 'box', kids: [{ type: 'widget', spec: '{' }, { type: 'widget', spec: widgetDemo() }] } }, tplCtx()); return tplNotes(r)`);
+        want(Array.isArray(notes) && notes.some(t => /1 张自定义卡片的内容有问题/.test(t)), '导入有问题的卡片先提示：' + JSON.stringify(notes));
+        // H. 对比度和名称（浅色、深色）
+        await J(`const n = locate('WG1').n; n.spec = widgetDemo(); save(); await render(); return 1`);
+        await put('WG2', JSON.stringify({ data: { s: 0.8 }, view: { col: [{ row: [{ icon: '📊' }, { text: 'T', weight: 'bold', size: 'l' }, { text: 'm', tone: 'muted', size: 'xs' }] }, { link: 'https://example.com', label: 'L' },
+          { text: 'g', tone: 'good' }, { text: 'w', tone: 'warn' }, { text: 'b', tone: 'bad' }, { text: 'a', tone: 'accent' }, { bar: 'data.s', label: 'x', tone: 'good' }, { hr: true }, { space: 8 }] } }));
+        for (const mode of ['light', 'dark']) {
+          await J(`page.mode = '${mode}'; applyPage(); await new Promise(r => setTimeout(r, 500)); return 1`);
+          const q = await J(`const ws = [...document.querySelectorAll('#page .node[data-type=widget]')]; return { low: ws.flatMap(w => __hbA11y.lowContrast(w)), un: ws.flatMap(w => __hbA11y.unnamed(w)) }`);
+          want(!q.low.length && !q.un.length, mode + ' 对比度和名称：' + JSON.stringify(q));
+        }
+        await J(`page.mode = 'light'; applyPage(); return 1`);
+        want(!(await J(`return window.__hbErrors || []`)).length, '不该有报错：' + JSON.stringify(await J(`return window.__hbErrors || []`)));
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
     name: 'partial-render',
     desc: '局部渲染和异步占位（HB-044）：编辑面板改一个模块的设置只重画这个模块（别的元素不变）、选中框还在、存下；找不到旧元素、根节点、整页重画已经排上、局部重画中途又要整页重画时退回整页且不重复；同一层的模块一起画（两个慢模块不叠加）、顺序照旧；一直不返回的模块先放占位、别的照常；撤销；实例不泄漏',
     async run(b, origin) {
@@ -1458,7 +1549,7 @@ export const SCENARIOS = [
         // A. 注册了哪些、和 TYPES 一致、所有模块的说明都合格
         const reg = await J(`return { types: HBModules.types(), same: HBModules.types().every(t => TYPES[t] === HBModules.get(t) && typeof R[t] === 'function'),
           bad: Object.entries(TYPES).filter(([t, T]) => !T.container).map(([t, T]) => [t, HBModules.check(t, { render: () => 0, ...T })]).filter(([, e]) => e.length) }`);
-        want(JSON.stringify(reg.types) === '["clock","text","rss"]' && reg.same, '注册表里应该是时钟、文字、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
+        want(JSON.stringify(reg.types) === '["clock","text","widget","rss"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、新闻，和 TYPES / R 一致：' + JSON.stringify(reg.types));
         want(!reg.bad.length, '所有模块的说明都要合格（字段有默认值、类型认识）：' + JSON.stringify(reg.bad));
         // B. 实例数和页面上的一样；时钟每秒更新
         let c = await J(`return ${counts}`);

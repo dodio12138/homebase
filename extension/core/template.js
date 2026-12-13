@@ -88,6 +88,20 @@
     return { permissions: [...perms].sort(), hosts: [...hosts].sort().slice(0, MAX_LIST) };
   }
 
+  /* 自定义卡片（HB-045）里内容有问题的有几张：导入照样导入（卡片自己显示哪里不对），导入前先提示 */
+  function badWidgets(root) {
+    const W = g.HBWidget || (typeof require === 'function' ? (() => { try { return require('./widget.js'); } catch (_) { return null; } })() : null);
+    if (!W) return 0;
+    let bad = 0; const stack = isObj(root) ? [root] : [];
+    while (stack.length) {
+      const n = stack.pop();
+      if (!isObj(n)) continue;
+      if (n.type === 'widget' && n.spec !== undefined && !W.compile(typeof n.spec === 'string' ? n.spec : '').ok) bad++;
+      if (Array.isArray(n.kids)) stack.push(...n.kids);
+    }
+    return bad;
+  }
+
   /* 自定义 CSS 里从网上加载的东西（@import、url(http…)）：会在每次打开主页时请求那些网站 */
   function cssRemote(css) {
     if (typeof css !== 'string' || !css) return [];
@@ -156,6 +170,7 @@
     if (kind === 'layout' && !known.has(tree.type) && known.size) return fail('no-body', { kind, unknown: out.unknown });
     if (kind === 'component' && out.unknown.includes(tree.type)) return fail('unknown-root', { kind, unknown: out.unknown });
     Object.assign(out, needs(tree));
+    out.widgetErrors = badWidgets(tree);
     if (kind === 'layout' && isObj(d.page)) {
       const T = Theme();
       if (T) { const r = T.validate(T.toFile(d.page), { fonts: ctx.fonts, cssVars: ctx.cssVars }); out.styleErrors = r.ok ? r.errors : r.errors.filter(e => e !== '主题是空的'); }

@@ -97,6 +97,7 @@ function resolveColor(name, scope) {
 }
 /* 线条图标 */
 const ICONS = {
+  widgetmod: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l-2.5 3 2.5 3M14 9l2.5 3-2.5 3"/>',
   grip: '<circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/>',
   sliders: '<path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.5"/><circle cx="10" cy="17" r="2.5"/>',
   spaces: '<path d="m12 4 8 4-8 4-8-4 8-4z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/>',
@@ -162,7 +163,7 @@ const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICO_TPL = new Map();
 function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
 const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf' };
+const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
@@ -220,7 +221,7 @@ const LAY_DEF = {
 /* 新建模块时的布局默认值 */
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
-  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true },
+  calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true }, widget: { span: 4, card: true },
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
@@ -364,6 +365,14 @@ const TYPES = {
       { k: 'color', label: i18n('颜色'), t: 'color', clear: true },
     ],
     render: (b) => textEl(b),
+  }),
+  widget: defMod('widget', {
+    name: i18n('自定义卡片'), desc: i18n('用 JSON 写一张卡片：文字、数字、进度条、链接，可以用日期和自己的数据计算'),
+    def: { align: 'left', spec: widgetDemo() },
+    fields: [
+      { k: 'spec', label: i18n('卡片内容（JSON）'), t: 'textarea', mono: true, ph: '{ "view": { "text": "…" } }' },
+    ],
+    render: (b) => widgetEl(b), update: widgetUpdate,
   }),
   calendar: {
     name: i18n('日历'), desc: i18n('月历，可以标出重要的日子'),
@@ -1985,6 +1994,105 @@ R.logo = (b) => {
 
 const textEl = (b) => el('div', { className: 'txt', textContent: b.text, style: { fontSize: b.size + 'px', fontWeight: b.weight, color: b.color || '' } });
 
+/* ================= 自定义卡片（HB-045，core/widget.js） =================
+   卡片内容是 JSON 文字，HBWidget 只认白名单里的元素、属性、表达式和格式；这里把它画出的小树变成元素：
+   每种元素对应固定的标签和类名，文字一律 textContent，链接只有 http / https（点开和别的链接一样按「点击网站」的设置），
+   没有 innerHTML、没有用户写的样式。用到 now 或日期计算的卡片每秒算一遍，结果变了才换内容 */
+function widgetDemo() {
+  return JSON.stringify({
+    v: 1,
+    data: { goal: 12, done: 5, trip: '2027-02-06' },
+    view: { col: [
+      { text: LANG === 'en' ? "{{ now | date:'dddd, MMM D' }}" : "{{ now | date:'M月D日 dddd' }}", size: 's', tone: 'muted' },
+      { row: [{ big: '{{ data.trip | until }}' }, { text: i18n('天后出发'), tone: 'muted' }], gap: 6, align: 'baseline' },
+      { text: i18nf('读书 {0} / {1} 本', '{{ data.done }}', '{{ data.goal }}'), size: 's' },
+      { bar: 'data.done', max: 'data.goal', tone: 'accent' },
+    ], gap: 8 },
+  }, null, 2);
+}
+const WG_MSG = {
+  'empty': () => i18n('还没有内容'),
+  'too-big': (a) => i18nf('太长了（最多 {0} 个字符）', a),
+  'json': (a) => a ? i18nf('JSON 写得不对（第 {0} 行第 {1} 个字附近）', ...String(a).split(':')) : i18n('JSON 写得不对'),
+  'not-object': () => i18n('应该是 { … } 对象'),
+  'unknown-key': (a) => i18nf('不认识「{0}」', a),
+  'too-new': () => i18n('卡片格式比这个版本新，请更新 Homebase'),
+  'bad-value': (a) => i18nf('值不对，可以是：{0}', a),
+  'bad-data': () => i18n('data 只能是普通的 JSON 数据'),
+  'bad-name': (a) => i18nf('不能用这个名字：{0}', a),
+  'too-deep': (a) => i18nf('嵌套太深（最多 {0} 层）', a),
+  'too-many': (a) => i18nf('元素太多（最多 {0} 个）', a),
+  'no-view': () => i18n('缺少 view'),
+  'no-kind': () => i18n('不知道这是什么元素（text、big、icon、row、col、bar、link、list、hr、space）'),
+  'two-kinds': (a) => i18nf('一个元素只能是一种：{0}', a),
+  'no-item': () => i18n('list 要有 item'),
+  'bad-url': () => i18n('链接只能是 http:// 或 https:// 开头'),
+  'unknown-name': (a) => i18nf('没有「{0}」，可以用 now、data、src', a),
+  'item-only': (a) => i18nf('「{0}」只能在 list 的 item 里用', a),
+  'too-slow': () => i18n('计算太多了，画不出来'),
+  'runtime': () => i18n('画的时候出错了'),
+  'syn-quote': () => i18n('文字少了结束的引号'),
+  'syn-char': (a) => i18nf('看不懂的符号「{0}」', a),
+  'syn-expect': (a) => i18nf('这里应该是「{0}」', a),
+  'syn-dot': () => i18n('「.」后面应该是名字或序号'),
+  'syn-bad-name': (a) => i18nf('不能用这个名字：{0}', a),
+  'syn-incomplete': () => i18n('表达式没写完'),
+  'syn-unexpected': (a) => i18nf('这里不应该有「{0}」', a),
+  'syn-filter': (a) => i18nf('没有「{0}」这个格式', a),
+  'syn-filter-name': () => i18n('「|」后面应该是格式名'),
+  'syn-filter-args': (a) => i18nf('格式「{0}」的参数个数不对', a),
+  'syn-not-text': () => i18n('应该是文字'),
+  'syn-expr-long': (a) => i18nf('表达式太长（最多 {0} 个字符）', a),
+  'syn-tpl-long': (a) => i18nf('文字太长（最多 {0} 个字符）', a),
+  'syn-braces': () => i18n('「{{」没有配对的「}}」'),
+  'syn-too-many-expr': (a) => i18nf('一段文字里的 {{ }} 太多（最多 {0} 个）', a),
+};
+const wgMsg = (e) => (e.path ? e.path + (LANG === 'en' ? ': ' : '：') : '') + (WG_MSG[e.code] ? WG_MSG[e.code](e.arg) : e.code);
+const wgSpec = (b) => (typeof b.spec === 'string' ? b.spec : '');
+function widgetDom(v) {
+  const cls = (base, o, keys) => base + keys.filter(k => o[k] != null).map(k => ' ' + k[0] + '-' + o[k]).join('');
+  switch (v.k) {
+    case 'row': case 'col': {
+      const w = el('div', { className: cls('wg-' + v.k, v, ['align', 'justify']) + (v.wrap ? ' wrap' : '') }, v.kids.map(widgetDom));
+      if (v.gap != null) w.style.gap = v.gap + 'px';
+      return w;
+    }
+    case 'text': case 'big': {
+      const w = el('div', { className: cls('wg-' + v.k, v, ['size', 'tone', 'weight', 'align']) + (v.lines ? ' clamp' : ''), textContent: v.text });
+      if (v.lines) w.style.webkitLineClamp = String(v.lines);
+      return w;
+    }
+    case 'icon': return el('span', { className: cls('wg-icon', v, ['size']), textContent: v.text, ariaHidden: 'true' });
+    case 'bar': {
+      const pct = Math.round(v.value * 100);
+      const bar = el('div', { className: cls('wg-bar', v, ['tone']), role: 'progressbar', ariaValueNow: String(pct), ariaValueMin: '0', ariaValueMax: '100', ariaLabel: v.label || pct + '%' },
+        el('i', { style: { width: pct + '%' } }));
+      return v.label ? el('div', { className: 'wg-barw' }, el('div', { className: 'wg-text s-s t-muted', textContent: v.label }), bar) : bar;
+    }
+    case 'link': return el('a', { className: cls('wg-link', v, ['size', 'tone', 'weight']), href: v.href, rel: 'noopener noreferrer', textContent: v.text, title: v.href });
+    case 'hr': return el('hr', { className: 'wg-hr' });
+    case 'space': { const s = el('div', { className: 'wg-space' }); s.style.height = v.size + 'px'; return s; }
+  }
+  return el('span');
+}
+function widgetErr(errors) {
+  return el('div', { className: 'wg-err', role: 'alert' }, el('b', { textContent: i18n('卡片内容有问题') }),
+    el('ul', {}, errors.slice(0, 4).map(e => el('li', { textContent: wgMsg(e) }))),
+    errors.length > 4 ? el('small', { textContent: i18nf('还有 {0} 处', errors.length - 4) }) : null);
+}
+function widgetFill(box, b, d) {
+  const c = HBWidget.compile(wgSpec(b));
+  if (!c.ok) { if (box.__wsig !== 'err') { box.replaceChildren(widgetErr(c.errors)); box.__wsig = 'err'; } return; }
+  const r = HBWidget.render(c.spec, { now: +d }, { lang: LANG === 'en' ? 'en' : 'zh-CN' });
+  const sig = r.ok ? JSON.stringify(r.tree) : 'rerr:' + JSON.stringify(r.errors);
+  if (sig === box.__wsig) return;
+  box.__wsig = sig;
+  box.replaceChildren(...(r.ok ? [r.tree ? widgetDom(r.tree) : el('span')] : [widgetErr(r.errors)]));
+  box.__wnow = c.usesNow;
+}
+function widgetEl(b) { const box = el('div', { className: 'wg' }); widgetFill(box, b, new Date()); return box; }
+function widgetUpdate(box, n, d) { if (box.__wnow) widgetFill(box, n, d); }
+
 /* ================= 顶栏（Gmail、图片、应用、头像） ================= */
 let avatarImage = '', folderAnim = null;
 const FOLDER_SVG = '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
@@ -2450,6 +2558,7 @@ function tplNotes(r, { own = false } = {}) {
   if (r.permissions.length) items.push(i18nf('有的模块要你允许才能完整显示：{0}。导入后在模块设置里点「允许」，不允许也能用。', r.permissions.map(p => PERM_NAME[p]?.() || p).join(listSep())));
   if (r.hosts.length) items.push(i18nf('新闻模块要读取这些网站：{0}。导入后在新闻模块里点「允许读取」才会去读。', r.hosts.map(h => h.replace(/^https?:\/\/|\/\*$/g, '')).join(listSep())));
   if (r.cssRemote.length) items.push(i18nf('自定义 CSS 会从这些网站加载内容：{0}', r.cssRemote.join(listSep())));
+  if (r.widgetErrors) items.push(i18nf('{0} 张自定义卡片的内容有问题，导入后卡片上会显示哪里不对。', r.widgetErrors));
   return items.length ? items : null;
 }
 /* 确认对话框：标题、文件里的名字和作者、要知道的事，按「导入」才继续 */
