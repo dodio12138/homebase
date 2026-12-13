@@ -1415,7 +1415,7 @@ R.search = (b) => {
       if (!drop.hidden) { e.preventDefault(); if (sel >= 0 && mode === 'sg') input.value = typed; close(); }
     }
   });
-  if (!editing && !focusedOnce) { focusedOnce = true; setTimeout(() => { autoFocus = true; input.focus(); setTimeout(() => { autoFocus = false; }, 0); }, 0); }
+  if (!editing && !focusedOnce) { focusedOnce = true; focusWhenShown(input, () => { autoFocus = true; input.focus(); setTimeout(() => { autoFocus = false; }, 0); }); }
   return form;
 };
 
@@ -1781,7 +1781,7 @@ function shelfLater(b) {
       if (!r) return toast(i18nf('稍后读最多 {0} 条，先删掉一些', HBShelf.MAX_LATER));
       if (r.dup) toast(i18n('已经在稍后读里了'));
     } });
-  if (shelfFocus === b.id) { shelfFocus = null; setTimeout(() => add.focus(), 0); }
+  if (shelfFocus === b.id) { shelfFocus = null; focusWhenShown(add); }
   const sec = el('section', { className: 'sh-sec' }, el('div', { className: 'sh-head' }, el('h5', { textContent: i18n('稍后读') }),
     left ? el('small', { textContent: i18nf('{0} 条没读', left) }) : null), add);
   if (!shelf.later.length) sec.append(el('p', { className: 'sh-empty', textContent: i18n('稍后读是空的。在上面粘贴网址，或者在工具栏弹窗里点「稍后读」。') }));
@@ -1923,7 +1923,7 @@ R.todo = (b) => {
   }
   const add = el('input', { className: 'todo-add', placeholder: i18n('＋ 添加待办，回车确认'), onclick: stop,
     onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); todoFocus = b.id; save(); renderSoon(); } } });
-  if (todoFocus === b.id) { todoFocus = null; setTimeout(() => add.focus(), 0); }
+  if (todoFocus === b.id) { todoFocus = null; focusWhenShown(add); }
   const left = b.items.filter(x => !x.done).length, done = b.items.length - left;
   box.append(list, add);
   if (b.items.length) box.append(el('div', { className: 'todo-foot' }, el('span', { textContent: left ? i18nf("还剩 {0} 项", left) : i18n('全部完成 🎉') }),
@@ -2491,7 +2491,37 @@ function tabTarget(n, mod) {
 /* ================= 整页渲染：模块树 → DOM ================= */
 let drag = null, hovEl = null;
 let renderT = null, rendering = false, again = false;
-function renderSoon() { clearTimeout(renderT); renderT = setTimeout(render, 30); }
+/* 画的时候就想把焦点放进去的元素（HB-044）：同一层的模块一起画，元素可能比别的模块先画好、要等整页一起放上去，
+   所以等它真的在页面上了再放焦点（最多等 2 秒） */
+function focusWhenShown(e, run) { let n = 0; const go = () => { if (e.isConnected) return run ? run() : e.focus(); if (++n < 120) setTimeout(go, 16); }; setTimeout(go, 0); }
+function renderSoon() { clearTimeout(renderT); renderT = setTimeout(() => { renderT = null; render(); }, 30); }
+/* 只重画改了设置的模块（HB-044）：编辑面板里改一个模块的设置，不用重画整页。
+   找不到旧元素（在没打开的分页里、根节点）、正在整页重画、出错时，退回整页重画 */
+let partIds = new Set(), partT = null;
+function renderNodeSoon(id) {
+  if (renderT) return renderSoon(); // 整页重画已经排上了
+  partIds.add(id); clearTimeout(partT); partT = setTimeout(renderParts, 30);
+}
+async function renderParts() {
+  const ids = [...partIds]; partIds.clear(); partT = null;
+  if (rendering || renderT) return renderSoon();
+  rendering = true;
+  let full = false;
+  try {
+    lockSet = editing ? lockedIds() : new Set();
+    for (const id of ids) {
+      const L = locate(id), old = $(`#page .node[data-id="${CSS.escape(id)}"]`);
+      if (!L || !L.p || !old) { full = true; break; }
+      const nw = await nodeEl(L.n, L.p);
+      if (!nw || !old.isConnected) { full = true; break; }
+      old.replaceWith(nw);
+      if (editing && selId === id) toolsIn(nw);
+    }
+  } catch (err) { console.warn('Homebase: 局部重画失败，整页重画', err); full = true; }
+  hovEl = null;
+  rendering = false;
+  if (full || again) { again = false; render(); } else tick();
+}
 async function render() {
   if (rendering) { again = true; return; }
   rendering = true;
@@ -2613,7 +2643,7 @@ function privacySection() {
 }
 /* 按模块隔离（HB-013）：一个模块报错只影响它自己，显示原因和「重试」；
    一个模块 MOD_SLOW 毫秒还没画完，先放一个占位继续画别的，画完再换上（否则整页都在等它，之后的更新也会卡住） */
-const MOD_SLOW = 3000;
+const MOD_SLOW = 500; // HB-044：同一层的模块一起画，最慢的那个决定整页什么时候放上去；正常的模块 20 ms 以内，超过半秒的先放占位
 async function guardRender(n) {
   const why = HBPrivacy.hideCat(n, privacy);
   if (why) return privPh(n, why); // 隐私模式：整块换成占位，不读内容、不联网
@@ -2663,10 +2693,9 @@ async function nodeEl(n, par) {
     w = el('div', { className: 'node box' + (n.id === 'root' ? ' root' : '') });
     w.classList.add(n.lay.disp === 'grid' ? 'g' : n.lay.dir === 'row' ? 'r' : 'c');
     if (n.lay.stack) w.classList.add('stack');
-    for (const k of n.kids) {
-      try { const c = await nodeEl(k, n); if (c) w.append(c); }
-      catch (err) { w.append(brokenNode(k, n, err)); }
-    }
+    // 同一层的模块一起画（HB-044）：一个模块在等书签、权限之类的异步结果时，不耽误后面的；顺序照旧
+    const kids = await Promise.all(n.kids.map(k => nodeEl(k, n).catch(err => brokenNode(k, n, err))));
+    for (const c of kids) if (c) w.append(c);
     if (!n.kids.length) w.append(el('div', { className: 'box-empty' }, n.id === 'root' ? i18n('页面是空的。点右下角「编辑」，在「结构」里添加模块。') : editing ? i18n('空容器：把模块拖进来') : ''));
   } else {
     const inner = el('div', { className: 'inner' }, await guardRender(n));
@@ -3942,7 +3971,7 @@ function renderSideBody() {
     applyTreeFilter();
     if (multiOn()) put(...multiPanel());
     else if (n) {
-      const ch = (spec, live) => { save(); renderSoon(); if (!live) renderSide(); };
+      const ch = (spec, live) => { save(); renderNodeSoon(n.id); if (!live) renderSide(); }; // 只重画这个模块（HB-044）
       const T = TYPES[n.type];
       const ownLock = HBTree.isLocked(n), lockBy = HBTree.lockOf(root, n.id);
       put(el('div', { className: 'selhead' }, typeIco(n.type), el('strong', { textContent: nodeName(n) }),

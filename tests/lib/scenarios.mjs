@@ -92,6 +92,7 @@ const RICH = `
 async function realDrag(a, from, steps, end = 'drop') {
   await a.send('Input.setInterceptDrags', { enabled: true });
   const got = a.waitEvent('Input.dragIntercepted', 5000);
+  got.catch(() => {}); // 下面几步慢时超时可能先到：先挂上处理，免得没处理的拒绝让整个测试进程退出；结果照样在下面 await 时报出来
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
   await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
   for (let k = 1; k <= 6; k++) await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + k * 4, y: from.y + k * 4, button: 'left', buttons: 1 });
@@ -1334,6 +1335,107 @@ export const SCENARIOS = [
           if (r.low.length) fails.push(`${id}：套用后 ${r.low.length} 处对比度不足，比如 ${r.low.slice(0, 2).join('；')}`);
           if (!r.back || !r.backStored) fails.push(`${id}：撤销一次没有完全回到套用前（内存 ${r.back}，存储 ${r.backStored}）`);
         }
+        return fails;
+      } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'partial-render',
+    desc: '局部渲染和异步占位（HB-044）：编辑面板改一个模块的设置只重画这个模块（别的元素不变）、选中框还在、存下；找不到旧元素、根节点、整页重画已经排上、局部重画中途又要整页重画时退回整页且不重复；同一层的模块一起画（两个慢模块不叠加）、顺序照旧；一直不返回的模块先放占位、别的照常；撤销；实例不泄漏',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const mark = () => J(`for (const x of document.querySelectorAll('#page .node')) x.__m = 1; return document.querySelectorAll('#page .node').length`);
+        const fresh = () => J(`return [...document.querySelectorAll('#page .node')].filter(x => !x.__m).map(x => x.dataset.type)`);
+        const find = (t) => `(() => { let x; walk(root, n => { if (!x && n.type === '${t}') x = n; }); return x; })()`;
+        const wait = (ms) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        // 0. 有模块画得慢时：打开页面的搜索框自动获得焦点、加待办后焦点留在输入框（元素先画好、要等整页放上去）
+        await J(`window.__lg0 = R.logo; R.logo = async (n) => { await new Promise(r => setTimeout(r, 300)); return window.__lg0(n); }; document.activeElement?.blur(); focusedOnce = false; await render(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        want(await J(`return !!document.activeElement?.closest('.search')`), '打开时搜索框自动获得焦点（有模块画得慢时也一样）：' + await J(`return document.activeElement?.className || document.activeElement?.tagName`));
+        await J(`const i = document.querySelector('#page .todo-add'); i.focus(); i.value = 'FOCUS-TODO'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 900)); return 1`);
+        const tf = await J(`return { added: document.querySelector('#page .node[data-type=todo]').textContent.includes('FOCUS-TODO'), focus: document.activeElement?.className }`);
+        want(tf.added && tf.focus === 'todo-add', '加待办后焦点留在输入框（有模块画得慢时也一样）：' + JSON.stringify(tf));
+        await J(`R.logo = window.__lg0; await render(); return 1`);
+        await J(`setEditing(true); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // A. 改文字：只重画文字模块
+        await J(`select(${find('text')}.id); await new Promise(r => setTimeout(r, 300)); return 1`);
+        const total = await mark();
+        await J(`const ta = document.querySelector('#side textarea'); ta.value = 'PARTIAL-1'; ta.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        let f = await fresh();
+        want(JSON.stringify(f) === '["text"]', '改文字时只重画文字模块：' + JSON.stringify(f) + ' / ' + total);
+        const ta = await J(`const t = document.querySelector('#page .node[data-type=text]'); return { txt: t.textContent, sel: t.classList.contains('sel'), tools: !!t.querySelector(':scope > .tools'), saved: JSON.stringify(__hbMock.local.layout.root).includes('PARTIAL-1') }`);
+        await J(`flushSave(); return 1`);
+        want(ta.txt.includes('PARTIAL-1') && ta.sel && ta.tools, '重画后内容对、选中框和工具条还在：' + JSON.stringify(ta));
+        want(await J(`return JSON.stringify(__hbMock.local.layout.root).includes('PARTIAL-1')`), '改动存下了');
+        // B. 改对齐（按钮）：只重画时钟
+        await J(`select(${find('clock')}.id); await new Promise(r => setTimeout(r, 300)); return 1`);
+        await mark();
+        await J(`[...document.querySelectorAll('#side .seg button')].find(x => x.textContent === '右').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        f = await fresh();
+        want(JSON.stringify(f) === '["clock"]' && await J(`return document.querySelector('#page .node[data-type=clock]').classList.contains('al-right')`), '改对齐时只重画时钟，并且换成靠右：' + JSON.stringify(f));
+        // B2. 锁定的模块局部重画后还是锁定的样子（没有拖动手柄）
+        await J(`setLock(${find('clock')}.id, true); await new Promise(r => setTimeout(r, 300)); select(${find('clock')}.id); await new Promise(r => setTimeout(r, 300));
+          [...document.querySelectorAll('#side .seg button')].find(x => x.textContent === '中').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const lk = await J(`const c = document.querySelector('#page .node[data-type=clock]'); return { lkb: !!c.querySelector(':scope > .lkb, :scope > .tools .lkb, .lkb'), handle: !!c.querySelector(':scope > .handle'), al: c.classList.contains('al-center') }`);
+        want(lk.lkb && lk.al, '锁定的模块局部重画后还是锁定的样子：' + JSON.stringify(lk));
+        await J(`setLock(${find('clock')}.id, false); await new Promise(r => setTimeout(r, 300)); return 1`);
+        // C. 退回整页：找不到旧元素（没打开的分页里）、根节点、整页重画已经排上
+        const hiddenId = await J(`const t = ${find('tabs')}; const p = t.kids[1]; let x; walk(p, n => { if (!x && n !== p && !n.kids) x = n; }); return x && x.id`);
+        want(!!hiddenId && !(await J(`return !!document.querySelector('#page .node[data-id="${hiddenId}"]')`)), '（前提）第 2 页里的模块不在页面上');
+        for (const [why, js] of [['没打开的分页里', `renderNodeSoon('${hiddenId}')`], ['根节点', `renderNodeSoon('root')`], ['整页重画已经排上', `renderSoon(); renderNodeSoon(${find('text')}.id)`]]) {
+          await mark(); await J(`${js}; await new Promise(r => setTimeout(r, 400)); return 1`);
+          const n = (await fresh()).length;
+          want(n === await J(`return document.querySelectorAll('#page .node').length`), why + '：要整页重画（' + n + '）');
+        }
+        // D. 局部重画中途又要整页重画：之后整页重画一次，不重复
+        await J(`window.__lg = R.logo; R.logo = async (n) => { await new Promise(r => setTimeout(r, 300)); return window.__lg(n); }; return 1`);
+        await mark();
+        await J(`renderNodeSoon(${find('logo')}.id); await new Promise(r => setTimeout(r, 80)); render(); await new Promise(r => setTimeout(r, 1000)); return 1`);
+        const dup = await J(`return { logo: document.querySelectorAll('#page .node[data-type=logo]').length, ids: (() => { const s = [...document.querySelectorAll('#page .node')].map(x => x.dataset.id); return s.length - new Set(s).size; })() }`);
+        const fr = (await fresh()).length;
+        want(dup.logo === 1 && dup.ids === 0 && fr === await J(`return document.querySelectorAll('#page .node').length`), '局部重画中途要整页重画：之后整页重画一次、没有重复：' + JSON.stringify([dup, fr]));
+        // D2. 整页重画过以后，改设置照样只重画那个模块
+        await J(`R.logo = window.__lg; select(${find('text')}.id); await new Promise(r => setTimeout(r, 300)); return 1`);
+        await mark();
+        await J(`const ta = document.querySelector('#side textarea'); ta.value = 'PARTIAL-2'; ta.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        f = await fresh();
+        want(JSON.stringify(f) === '["text"]', '整页重画过以后，改文字还是只重画文字模块：' + JSON.stringify(f));
+        // D3. 整页重画到一半时改了设置：最后显示的是新的（不被画到一半的旧结果盖掉）
+        await J(`R.logo = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lg(n); }; render(); await new Promise(r => setTimeout(r, 60));
+          ${find('text')}.text = 'PARTIAL-3'; save(); renderNodeSoon(${find('text')}.id); await new Promise(r => setTimeout(r, 1200)); R.logo = window.__lg; return 1`);
+        want(/PARTIAL-3/.test(await J(`return document.querySelector('#page .node[data-type=text]').textContent`)), '整页重画到一半时改的设置，最后要显示出来');
+        // D4. 页面最上面的模块：局部重画后工具条照样放到模块里面（不被顶出页面）
+        const top = await J(`const b = ${find('bmbar')}; select(b.id); await new Promise(r => setTimeout(r, 300)); renderNodeSoon(b.id); await new Promise(r => setTimeout(r, 400));
+          const e = document.querySelector('#page .node[data-id="' + b.id + '"]'); return { top: e.getBoundingClientRect().top, inn: e.querySelector(':scope > .tools')?.classList.contains('in') }`);
+        want(top.top < 72 && top.inn === true, '最上面的模块局部重画后工具条放在里面：' + JSON.stringify(top));
+        // E. 同一层一起画：两个各慢 400 ms 的模块不叠加；顺序照旧
+        await J(`R.logo = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lg(n); }; window.__lq = R.quote; R.quote = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lq(n); }; return 1`);
+        const tm = await J(`const t = performance.now(); await render(); return Math.round(performance.now() - t)`);
+        want(tm < 700, '两个慢模块一起等，不叠加：' + tm + ' ms');
+        const order = await J(`return { dom: [...document.querySelectorAll('#page > .node > .node')].map(x => x.dataset.id), want: root.kids.filter(k => !(k.lay.hide && !editing)).map(k => k.id) }`);
+        want(JSON.stringify(order.dom) === JSON.stringify(order.want), '画出来的顺序和布局里的一样：' + JSON.stringify(order));
+        // E2. 一个模块整个画不出来（不只是内容出错）：它的位置显示原因，别的照常
+        await J(`window.__ap = applyLay; applyLay = (w, n, par) => { if (n.type === 'countdown') throw new Error('LAY-BOOM'); return window.__ap(w, n, par); }; await render(); applyLay = window.__ap; return 1`);
+        const bk = await J(`return { cd: document.querySelector('#page .node[data-type=countdown]')?.textContent || '', clock: !!document.querySelector('#page .node[data-type=clock] .clock'), n: document.querySelectorAll('#page .node').length }`);
+        want(/LAY-BOOM/.test(bk.cd) && bk.clock && bk.n > 10, '一个模块画不出来时只影响它自己：' + JSON.stringify(bk));
+        await J(`await render(); return 1`);
+        // F. 一直不返回的模块：先放占位，别的照常，整页不等它
+        await J(`R.quote = () => new Promise(() => {}); return 1`);
+        const tm2 = await J(`const t = performance.now(); await render(); return Math.round(performance.now() - t)`);
+        const ph = await J(`return { q: document.querySelector('#page .node[data-type=quote]')?.textContent, clock: !!document.querySelector('#page .node[data-type=clock] .clock') }`);
+        want(tm2 < 1200 && /正在加载/.test(ph.q || '') && ph.clock, '一直不返回的模块先放占位，别的照常：' + JSON.stringify([tm2, ph]));
+        await J(`R.logo = window.__lg; R.quote = window.__lq; await render(); return 1`);
+        // G. 撤销：回到改之前的文字
+        const undone = await J(`for (let i = 0; i < 10; i++) { if (!/PARTIAL-/.test(document.querySelector('#page .node[data-type=text]').textContent)) return i; undo(); await new Promise(r => setTimeout(r, 300)); } return -1`);
+        want(undone > 0, '撤销几步后文字回到改之前：' + undone);
+        // H. 实例不泄漏
+        await J(`setEditing(false); await new Promise(r => setTimeout(r, 1300)); return 1`);
+        const c = await J(`return { st: HBModules.stats().byType, clock: document.querySelectorAll('.node[data-type=clock]').length, text: document.querySelectorAll('.node[data-type=text]').length }`);
+        want(c.st.clock === c.clock && c.st.text === c.text, '局部重画后实例数和页面上的一样：' + JSON.stringify(c));
+        want(!(await J(`return window.__hbErrors || []`)).length, '不该有报错');
         return fails;
       } finally { await a.close(); }
     },
