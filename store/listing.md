@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Copy and answers for the store's submission form. Screenshots are in `store/screenshots/` (1280×800) and the store icon is `store/icon-128.png`; regenerate both with `node store/shots.mjs` (sample data only, no personal bookmarks).
+Copy and answers for the store's submission form. Screenshots are in `store/screenshots/` (1280×800, 5 per language; suggested order: tabs, dash, edit, theme, palette) the store icon is `store/icon-128.png`, and the promo tiles are `store/promo-small-440x280.png` (required) and `store/promo-marquee-1400x560.png` (optional); regenerate all of them with `node store/shots.mjs` (sample data only, no personal bookmarks).
 
 ## Basics
 
@@ -33,15 +33,21 @@ Everything is a module, laid out like a web page:
 • A layer tree shows the whole page, so you can drag to reorder, nest and hide.
 • Narrow windows stack modules into one column automatically.
 
+Get around faster:
+• Command palette (⌘K on Mac, Ctrl+K on Windows and Linux): open links, bookmarks, spaces and commands from the keyboard.
+• Workspaces: keep separate start pages for work, study or home, each with its own modules and theme, and switch in one click.
+• Continue: save the tabs of a window as a session to reopen later, and keep a Read later list.
+
 Modules:
 Clock, search box (history and suggestions), site shortcuts, bookmark folders, bookmark cards, bookmarks bar, notes, to-do list, focus of the day, weather, calendar, news (RSS / Atom), quotes, world clock, countdown, text, links, the Google apps menu and your avatar.
 
 Make it yours:
-• Themes, a tint color, fonts, corner radius, frosted cards, background colors, gradients or your own image.
+• Built-in themes (Default, Classic, Night, Paper, Frosted glass, Swiss grid, Terminal), a tint color, fonts, corner radius, frosted cards, background colors, gradients or your own image.
 • Every color can be changed for the whole page or for a single module.
 • Custom CSS for anything else.
 • Save any container as a template, or export it as a file to share.
-• Undo and redo, export and import, and optional sync through your Chrome account.
+• Share layout: export your layout for others with notes, sites, city, avatar and feed addresses left out, and see the list before downloading.
+• Undo and redo, export and import (with a preview of what will change, and one-click undo), and optional sync through your Chrome account.
 
 Safe and accessible:
 • If custom CSS hides the page or it fails to load, open safe mode from the toolbar popup.
@@ -62,15 +68,21 @@ Homebase 把新标签页换成你自己搭的主页，直接在页面上编辑�
 • 结构树显示整页，拖动就能排序、嵌套、隐藏。
 • 窗口变窄时，模块自动排成一列。
 
+更顺手：
+• 命令面板（Mac 按 ⌘K，Windows 和 Linux 按 Ctrl+K）：用键盘打开链接、书签、空间和命令。
+• 工作空间：工作、学习、生活各用一套主页，模块和主题互不影响，一键切换。
+• 继续工作：把一个窗口的标签页存成会话以后再打开，还有稍后读清单。
+
 模块：
 时钟、搜索框（历史和联想）、网站图标、书签文件夹、书签卡片、书签栏、便签、待办、今日专注、天气、日历、新闻（RSS / Atom）、名言、世界时钟、倒计时、文字、链接、Google 应用菜单和头像。
 
 随你打扮：
-• 主题色、字体、圆角、毛玻璃卡片、纯色 / 渐变 / 自己的图片做背景。
+• 内置主题（默认、经典、夜间、纸张、毛玻璃、瑞士网格、终端），主题色、字体、圆角、毛玻璃卡片、纯色 / 渐变 / 自己的图片做背景。
 • 每种颜色都能整页改，也能只改一个模块。
 • 还可以写自定义 CSS。
 • 任何容器都能存成模板，或导出成文件分享。
-• 撤销重做、导出导入，可选通过 Chrome 账号同步。
+• 分享布局：导出给别人用的布局，便签、网站、城市、头像、订阅地址都会去掉，下载前先列出来给你看。
+• 撤销重做、导出导入（导入前先看会改变什么，导入后一键撤销），可选通过 Chrome 账号同步。
 
 稳妥、好用：
 • 自定义 CSS 把页面弄乱、或者主页打不开时，可以从工具栏弹窗用安全模式打开。
@@ -111,7 +123,7 @@ Replaces the new tab page with a customizable start page.
 3. `node tests/install.mjs dist/homebase-<version>.zip`: installs the zip in a real Chrome and upgrades from 1.0.0, 2.1.0 and 2.2.4.
 4. If the UI changed, `node store/shots.mjs` and look at the new screenshots.
 5. Upload the zip in the Chrome Web Store developer dashboard.
-6. Paste the descriptions above for both languages; upload `store/icon-128.png` and `store/screenshots/*.png` (English screenshots for English, Chinese for Chinese).
+6. Paste the descriptions above for both languages; upload `store/icon-128.png`, the two promo tiles and `store/screenshots/*.png` (English screenshots for English, Chinese for Chinese). Category: Productivity. Remote code: No. Data usage: nothing collected.
 7. Fill in permission justifications and data usage from the tables above. Privacy policy URL: the `PRIVACY.md` page on GitHub.
 8. Known issues for this release: `docs/KNOWN_ISSUES.md`.
 9. The same zip should also work for Microsoft Edge Add-ons, but it has not been tested in Edge yet.

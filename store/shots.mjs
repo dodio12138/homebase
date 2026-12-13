@@ -7,7 +7,7 @@
  * 书签、待办、新闻都是这里写死的示例数据，不读取本机的书签和 import.local.json。
  * 网站图标：真实的 Chrome 从本机的图标缓存读，这里事先从 Google 的图标服务下载好（只发送 github.com 这类公开网站的域名），
  * 页面请求时直接回复；下载失败的显示字母图标，和真实 Chrome 缓存里没有图标时一样。 */
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from '../tests/lib/cdp.mjs';
@@ -15,7 +15,7 @@ import { startServer } from '../tests/lib/server.mjs';
 import { openHomebase, fakeNet } from '../tests/lib/hb.mjs';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), 'screenshots');
-const SCENES = ['dash', 'edit', 'tabs'];
+const SCENES = (process.env.SCENES || 'dash,edit,tabs,palette,theme').split(',');
 const LANGS = ['en', 'zh'];
 
 /* ---------- 示例数据 ---------- */
@@ -86,6 +86,8 @@ const BUILD = (lang, scene, feed, sites) => `(async () => {
   }
   save(); flushSave(); await render();
   await new Promise(r => setTimeout(r, 1500));
+  if (scene === 'palette') { openPalette(); await new Promise(r => setTimeout(r, 300)); const i = document.querySelector('.pal-in'); i.value = ''; i.dispatchEvent(new Event('input')); await new Promise(r => setTimeout(r, 500)); }
+  if (scene === 'theme') { setEditing(true); await new Promise(r => setTimeout(r, 300)); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 800)); await render(); await new Promise(r => setTimeout(r, 2000)); }
   if (scene === 'edit') { setEditing(true); await new Promise(r => setTimeout(r, 300)); select(main.id); await new Promise(r => setTimeout(r, 600)); }
   document.activeElement?.blur?.();
   // 截图里不要出现测试环境的提示
@@ -150,5 +152,33 @@ try {
   })()`);
   writeFileSync(join(OUT, '..', 'icon-128.png'), Buffer.from(url.split(',')[1], 'base64'));
   console.log('✓ store/icon-128.png');
+  // 宣传图块（商店要求 JPEG 或不带透明层的 24 位 PNG）：小的 440×280 必填，大的 1400×560 可选。用上面拍好的英文截图和扩展图标
+  const b64 = (f) => 'data:image/png;base64,' + readFileSync(f).toString('base64');
+  const icon = b64(join(OUT, '..', '..', 'extension', 'icons', 'icon128.png'));
+  const shotA = b64(join(OUT, 'en-dash.png')), shotB = b64(join(OUT, 'en-tabs.png'));
+  const TILE = (w, h) => `<!doctype html><meta charset="utf-8"><style>
+    *{margin:0;box-sizing:border-box} html,body{width:${w}px;height:${h}px;overflow:hidden}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:#fff;background:linear-gradient(135deg,#1aa3ae 0%,#127c86 55%,#0b5b63 100%);position:relative}
+    .t{position:absolute;left:${w > 600 ? 90 : 28}px;top:${w > 600 ? 120 : 34}px;width:${w > 600 ? 600 : 230}px}
+    .brand{display:flex;align-items:center;gap:${w > 600 ? 20 : 12}px}
+    .brand img{width:${w > 600 ? 84 : 48}px;height:${w > 600 ? 84 : 48}px;border-radius:${w > 600 ? 20 : 12}px;background:#fff;padding:${w > 600 ? 8 : 5}px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+    h1{font-size:${w > 600 ? 64 : 34}px;font-weight:700;letter-spacing:-.02em}
+    p{margin-top:${w > 600 ? 26 : 16}px;font-size:${w > 600 ? 28 : 17}px;line-height:1.3;font-weight:500;opacity:.97}
+    ul{margin-top:28px;padding:0;list-style:none;font-size:22px;line-height:1.75;opacity:.92} li:before{content:"✓  "}
+    .s{position:absolute;border-radius:${w > 600 ? 14 : 8}px;box-shadow:0 18px 50px rgba(0,0,0,.35);border:${w > 600 ? 3 : 2}px solid rgba(255,255,255,.55)}
+  </style><div class="t"><div class="brand"><img src="${icon}"><h1>Homebase</h1></div>
+    <p>${w > 600 ? 'A new tab page you build and style yourself' : 'Build your own new tab page'}</p>
+    ${w > 600 ? '<ul><li>Drag modules into rows, columns and grids</li><li>Themes, colors and workspaces</li><li>No account, no tracking</li></ul>' : ''}</div>
+    ${w > 600 ? `<img class="s" src="${shotB}" style="width:600px;left:700px;top:200px;transform:rotate(-3deg)"><img class="s" src="${shotA}" style="width:640px;left:740px;top:60px">`
+      : `<img class="s" src="${shotA}" style="width:300px;left:250px;top:120px">`}`;
+  for (const [w, h, name] of [[440, 280, 'promo-small-440x280.png'], [1400, 560, 'promo-marquee-1400x560.png']]) {
+    const q = await b.newPage();
+    await q.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await q.eval(`(async () => { document.open(); document.write(${JSON.stringify(TILE(w, h))}); document.close(); await Promise.all([...document.images].map(i => i.decode())); await document.fonts.ready; })()`);
+    const shot = await q.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: w, height: h, scale: 1 } });
+    writeFileSync(join(OUT, '..', name), Buffer.from(shot.data, 'base64'));
+    console.log('✓ store/' + name);
+    await q.close();
+  }
   await p.close();
 } finally { await b.close(); srv.close(); }

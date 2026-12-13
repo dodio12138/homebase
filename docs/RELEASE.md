@@ -9,7 +9,7 @@
 | `node scripts/check.mjs` | 检查源码：Manifest、引用的文件、语法、翻译、权限说明、敏感信息 | 不到 1 秒 |
 | `./scripts/package.sh` | 打包成 `dist/homebase-<版本>.zip`，然后用 `check.mjs --zip` 检查包的内容 | 1 秒 |
 | `node tests/install.mjs [zip]` | 在真实的 Chrome 里安装 zip，并从 1.0.0、2.1.0、2.2.4 原地升级（HB-010，见下文） | 约 20 秒 |
-| `node store/shots.mjs` | 重新拍商店截图（中英各 3 张，1280×800）和商店图标 | 约 30 秒 |
+| `node store/shots.mjs` | 重新拍商店截图（中英各 5 张，1280×800：dash、edit、tabs、palette、theme；`SCENES=dash,tabs` 只拍其中几张）、商店图标和两张宣传图块（440×280 必填、1400×560 可选，24 位 PNG 没有透明层） | 约 1 分钟 |
 | `.github/workflows/ci.yml` | 每次推送到 main 和每个拉取请求都会运行：发布检查 → 单元测试 → 场景测试（无头 Chrome）→ 打包 → 真实安装和升级，zip 作为构建产物保留 14 天 | 约 4 分钟 |
 
 都不需要安装 npm 依赖，只要 Node 22 及以上。CI 用 Node 24 和 Ubuntu 24.04 自带的 Chrome。
