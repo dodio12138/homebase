@@ -3385,21 +3385,61 @@ function themeThumb(p, nodes = THUMB_SAMPLE()) {
   t.style.background = look.bg || 'var(--base)';
   return t;
 }
-/* 主页配方（Recipe）：一个主题加一套布局模板。套用 = 换主题 + 替换「主体」容器里的模块（顶栏不变），存一份以前的版本，一次撤销全部回来。
-   示例内容不含个人数据。官方配方的完整版（研究、开发、工作）在 HB-037 */
-const RECIPES = [
-  { id: 'focus', name: '专注', desc: '纸张主题，只有时间和搜索', theme: 'paper', layout: '极简' },
-  { id: 'dashboard', name: '仪表盘', desc: '毛玻璃主题，快捷方式、便签和书签分卡片放', theme: 'glass', layout: '卡片仪表盘' },
-  { id: 'dev', name: '开发', desc: '终端主题，左右分栏', theme: 'terminal', layout: '左右分栏' },
-];
+/* 官方主页配方（HB-037）：一个内置主题 + 「主体」容器里的一组模块，数据在 core/recipes.js（扩展自带，离线可用，示例内容不含个人数据）。
+   点卡片先看套用后会变什么（HB-036 的改动清单）：可以不换主题，也可以把自己现在的便签、待办、网站等搬进配方里同类的模块。
+   套用 = 换掉「主体」里的模块（顶栏不变）+ 可选换主题，先存一份以前的版本，一次撤销全部回来 */
+const RECIPES = HBRecipes.LIST;
 const recipeTheme = (r) => HBTheme.BUILTIN.find(t => t.id === r.theme);
-function applyRecipe(r) {
+const RECIPE_FIELDS = (() => {
+  const o = { shortcuts: ['source'], quote: ['source'] }; // 来源跟着内容走：书签文件夹做的网站、自己写的名言
+  for (const c of Object.values(HBBackup.SHARE_CATS)) for (const [t, ks] of Object.entries(c)) o[t] = [...(o[t] || []), ...ks];
+  return o;
+})();
+const recipeKids = (r) => HBRecipes.build(r.id, { tr: i18n }).kids.map(([t, p]) => P(t, p));
+/* 套用后的 { page, root, kids, carried, left }，不改现在的 */
+function recipeResult(r, { theme = true, keep = true } = {}) {
+  let kids = recipeKids(r), carried = 0, left = 0;
+  const host = findRole('main') || root;
+  if (keep) {
+    const defs = Object.fromEntries(Object.entries(TYPES).map(([t, x]) => [t, x.def || {}]));
+    ({ kids, carried, left } = HBRecipes.carry(kids, host, RECIPE_FIELDS, defs));
+  }
+  const p = theme ? HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, themeApplyOpts()) : clone(page);
+  const rt = clone(root);
+  let h = rt; walk(rt, n => { if (n.id === host.id) h = n; });
+  h.kids = kids;
+  if (theme && themeOpt.clearMods) HBTheme.clearModuleColors(rt);
+  return { page: p, root: rt, kids, carried, left };
+}
+function applyRecipe(r, o) {
+  const res = recipeResult(r, o); // 按现在的样子重新算：对话框开着时页面可能又改了
   takeSnapshot('recipe');
-  page = HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, themeApplyOpts());
-  if (themeOpt.clearMods) HBTheme.clearModuleColors(root);
-  const host = findRole('main') || root; host.kids = PRESETS[r.layout](); selId = null;
+  page = res.page; root = res.root; selId = null;
   commit();
   toast(i18n('已套用主页配方：') + i18n(r.name), { t: i18n('撤销'), run: undo }, 6000);
+}
+function recipeDlg(r) {
+  const o = { theme: true, keep: true };
+  const pv = el('div', { className: 'rc-pv' }), changes = el('ul', { className: 'tpl-notes imp-changes' });
+  const opt = (label, k) => el('label', { className: 'gopt' }, el('input', { type: 'checkbox', checked: o[k], onchange: (e) => { o[k] = e.target.checked; paint(); } }), el('span', { textContent: label }));
+  const paint = () => {
+    const res = recipeResult(r, o);
+    pv.replaceChildren(themeThumb(res.page, res.kids));
+    const items = importChanges(HBBackup.importDiff({ page, root }, { page: res.page, root: res.root }));
+    if (o.keep) items.unshift({ t: res.carried ? i18nf('你 {0} 个模块的内容会放进配方里同类的模块', res.carried) : i18n('配方里没有能放你现在内容的模块，会用示例内容') });
+    if (o.keep && res.left) items.push({ t: i18nf('还有 {0} 个模块的内容在配方里没有地方放，套用后不在了（可以撤销）', res.left), warn: true });
+    changes.replaceChildren(...items.map(x => el('li', { className: x.warn ? 'warn' : '', textContent: x.t })));
+  };
+  const go = el('button', { type: 'button', className: 'primary', textContent: i18n('套用'), onclick: () => { closeGroupDlg(); applyRecipe(r, o); } });
+  groupOverlay(i18nf('套用主页配方「{0}」', i18n(r.name)), el('div', {},
+    el('p', { className: 'ghint', textContent: i18n(r.desc) }), pv,
+    opt(i18n('换上配方的主题'), 'theme'),
+    opt(i18n('保留我现在的内容（便签、待办、网站等放进配方里同类的模块）'), 'keep'),
+    el('h4', { className: 'imp-h', textContent: i18n('套用后') }),
+    el('div', { role: 'status' }, changes),
+    el('p', { className: 'ghint rc-foot', textContent: i18n('顶栏不变。套用前会存一份以前的版本，可以撤销。') })),
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
+  paint(); go.focus();
 }
 function themeSection(put) {
   const opts = themeApplyOpts(), mods = HBTheme.moduleColorCount(root);
@@ -3438,8 +3478,8 @@ function themeSection(put) {
     ...dayNightSection(),
     el('h5', { textContent: i18n('主页配方') }),
     el('div', { className: 'tcards recipes', role: 'group', ariaLabel: i18n('主页配方') }, RECIPES.map(r =>
-      card(themeThumb(HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, opts), PRESETS[r.layout]()), i18n(r.name), i18n(r.desc), null, () => applyRecipe(r), true))),
-    el('p', { className: 'hint', textContent: i18n('主页配方 = 主题 + 布局模板：会替换「主体」容器里的模块，顶栏不变。套用前存一份以前的版本，可以撤销。') }));
+      card(themeThumb(HBTheme.apply(page, recipeTheme(r), DEFAULT_PAGE, opts), recipeKids(r)), i18n(r.name), i18n(r.desc), null, () => recipeDlg(r), true))),
+    el('p', { className: 'hint', textContent: i18n('主页配方 = 主题 + 一组模块：会替换「主体」容器里的模块，顶栏不变；可以保留自己的内容。套用前先看会变什么，可以撤销。') }));
 }
 const PAGE_FIELDS = [
   [i18n('外观'), [

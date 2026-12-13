@@ -1002,3 +1002,8 @@ html[data-mode=dark] .overlay .row .gdel{color:#ff9e97}
 html[data-mode=dark] .gcard .imp-changes li.warn{color:#ff9e97}
 .gcard .tpl-notes + .ghint{margin-top:12px}
 .gcard .imp-h:first-child{margin-top:0}
+
+/* 主页配方的套用对话框（HB-037） */
+.gcard .rc-pv{margin:4px 0 10px;border-radius:10px;overflow:hidden;border:1px solid var(--ui-line)}
+.gcard .rc-pv .tp{height:auto;min-height:110px;padding:10px;border-radius:0;font-size:10px}
+.gcard .rc-foot{margin-top:12px}

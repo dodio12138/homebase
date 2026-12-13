@@ -1292,7 +1292,7 @@ export const SCENARIOS = [
       try {
         const fails = [];
         const ids = await inPage(a, `return RECIPES.map(r => r.id)`);
-        if (ids.length < 3) fails.push(`主页配方只有 ${ids.length} 个`);
+        if (ids.join() !== 'research,dev,work,minimal') fails.push(`官方主页配方应该是研究、开发、工作、极简：${ids}`);
         for (const id of ids) {
           const r = await inPage(a, `
             const rc = RECIPES.find(x => x.id === '${id}');
@@ -1303,8 +1303,12 @@ export const SCENARIOS = [
             const card = [...document.querySelectorAll('#side .tcards.recipes button')].find(b => b.querySelector('.tc-n').textContent === i18n(rc.name));
             if (!card) return { err: '没有「' + rc.name + '」的卡片' };
             const thumbCount = card.querySelectorAll('.tp-m').length;
-            card.click(); await new Promise(r => setTimeout(r, 500));
-            const main = findRole('main'), want = PRESETS[rc.layout]().map(n => n.type);
+            card.click(); await new Promise(r => setTimeout(r, 300));
+            // HB-037 起先弹出预览，按「套用」才换
+            const go = [...(document.querySelector('.overlay:not([inert]) .gcard')?.querySelectorAll('.row button') || [])].find(b => b.textContent === i18n('套用'));
+            if (!go) return { err: '点「' + rc.name + '」后没有预览对话框' };
+            go.click(); await new Promise(r => setTimeout(r, 500));
+            const main = findRole('main'), want = recipeKids(rc).map(n => n.type);
             const res = {
               theme: HBTheme.matches(page, HBTheme.BUILTIN.find(t => t.id === rc.theme), DEFAULT_PAGE),
               types: JSON.stringify(main.kids.map(n => n.type)) === JSON.stringify(want), thumbCount, count: main.kids.length,
@@ -1332,6 +1336,86 @@ export const SCENARIOS = [
         }
         return fails;
       } finally { await a.close(); }
+    },
+  },
+  {
+    name: 'recipes-official',
+    desc: '官方主页配方（HB-037）：点卡片先看预览（名字、焦点在「套用」、没有无名控件），列出会变什么；默认换主题并把自己的便签、待办、网站搬进配方的同类模块，放不下的用红字说；可以只换模块不换主题；取消不改；套用后示例内容不含个人数据、离线可用（没有网络请求）、英文界面显示英文示例；一次撤销全部回来',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const sleep2 = (ms) => new Promise(r => setTimeout(r, ms));
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify(await (async () => { ${js} })()))()`));
+      const card = `document.querySelector('.overlay:not([inert]) .gcard')`;
+      const open = (id) => J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); const rc = RECIPES.find(x => x.id === '${id}');
+        [...document.querySelectorAll('#side .tcards.recipes button')].find(b => b.querySelector('.tc-n').textContent === i18n(rc.name)).click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+      const dlg = () => J(`const c = ${card}; if (!c) return null; return { title: c.querySelector('h3').textContent, focus: document.activeElement?.textContent, boxes: [...c.querySelectorAll('.gopt input')].map(x => x.checked),
+        changes: [...c.querySelectorAll('.imp-changes li')].map(x => (x.classList.contains('warn') ? '!' : '') + x.textContent), thumb: c.querySelectorAll('.rc-pv .tp-m').length, unnamed: __hbA11y.unnamed(c), low: __hbA11y.lowContrast(c) }`);
+      const press = (label) => a.eval(`[...${card}.querySelectorAll('.row button')].find(x => x.textContent === ${JSON.stringify(label)}).click()`);
+      const state = () => a.eval(`JSON.stringify({ page, root })`);
+      try {
+        await a.front();
+        // 自己的内容：一条便签、一个待办、自己的网站、两条便签（配方研究只有一个便签，第二条放不下）
+        await J(`const main = findRole('main') || root;
+          main.kids = [P('note', { text: '我的便签' }), P('note', { text: '第二条便签' }), P('todo', { items: [{ id: 't1', text: '我的待办', done: false }] }), P('shortcuts', { links: [{ title: 'Mine', url: 'https://mine.example/' }] }), P('weather', { city: '杭州' })];
+          save(); flushSave(); render(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const s0 = await state();
+        // A. 预览
+        await open('research');
+        let d = await dlg();
+        want(d?.title === '套用主页配方「研究」' && d.focus === '套用' && JSON.stringify(d.boxes) === '[true,true]', '预览：标题、焦点、默认两个都勾：' + JSON.stringify(d && [d.title, d.focus, d.boxes]));
+        want(d && !d.unnamed.length && !d.low.length, '预览没有无名控件、对比度够：' + JSON.stringify(d && [d.unnamed, d.low]));
+        const ch = (d?.changes || []).join(' / ');
+        for (const re of [/^你 3 个模块的内容会放进配方里同类的模块/, /外观会变/, /!还有 2 个模块的内容在配方里没有地方放/, /模块：10 个 → 13 个/]) want(re.test(ch), '预览应该写出 ' + re + '：' + ch);
+        want(d?.thumb === 8, '预览图画 8 个模块：' + d?.thumb);
+        // B. 取消不改
+        await press('取消'); await sleep2(300);
+        want(await state() === s0, '取消后什么都不该变');
+        // C. 不保留内容 → 预览改成示例内容；不换主题 → 没有外观变化
+        await open('research');
+        await J(`const [t, k] = ${card}.querySelectorAll('.gopt input'); t.click(); k.click(); await new Promise(r => setTimeout(r, 200)); return 1`);
+        d = await dlg();
+        want(!d.changes.some(x => /外观会变|放进配方/.test(x)) && d.changes.some(x => /现在的这些内容会被换掉/.test(x)), '不换主题、不保留内容时预览要跟着变：' + JSON.stringify(d.changes));
+        await press('套用'); await sleep2(500);
+        const r1 = await J(`const m = findRole('main'); return { mode: page.mode, font: page.font, types: m.kids.map(n => n.type), note: m.kids.find(n => n.type === 'note').text, links: m.kids.find(n => n.type === 'shortcuts').links.map(l => l.url), stored: __hbMock.local.layout.root ? JSON.stringify(__hbMock.local.layout.root) === JSON.stringify(root) : false, shelf: !!document.querySelector('#page .shelf, .shelf'), countdown: !!document.querySelector('.cd, [class*=countdown]') }`);
+        const p0 = JSON.parse(s0).page;
+        want(r1.mode === p0.mode && r1.font === p0.font, '不换主题时外观不变：' + JSON.stringify([r1.mode, r1.font]));
+        want(r1.types.join() === 'text,clock,search,shortcuts,countdown,todo,note,shelf' && /问题：/.test(r1.note) && r1.links.includes('https://arxiv.org/') && r1.stored && r1.shelf, '套用研究配方的示例内容（稍后读要显示出来）：' + JSON.stringify(r1));
+        await a.eval(`undo()`); await sleep2(400);
+        want(await state() === s0, '一次撤销全部回来');
+        // D. 默认：换主题 + 保留内容
+        await open('research'); await press('套用'); await sleep2(500);
+        const r2 = await J(`const m = findRole('main'); return { theme: HBTheme.matches(page, HBTheme.BUILTIN.find(t => t.id === 'paper'), DEFAULT_PAGE), note: m.kids.find(n => n.type === 'note').text, todo: m.kids.find(n => n.type === 'todo').items.map(i => i.text), links: m.kids.find(n => n.type === 'shortcuts').links.map(l => l.url), snap: (__hbMock.local.layoutSnapshots || []).some(s => s.reason === 'recipe') }`);
+        want(r2.theme && r2.note === '我的便签' && r2.todo.join() === '我的待办' && r2.links.join() === 'https://mine.example/' && r2.snap, '默认换主题并保留自己的内容：' + JSON.stringify(r2));
+        await a.eval(`undo()`); await sleep2(400);
+        // 书签文件夹做的网站连来源一起搬；没改过的默认网站不盖掉配方的示例网站
+        const r3 = await J(`const m = findRole('main'), old = m.kids, rc = RECIPES.find(x => x.id === 'research'), sc = (k) => recipeResult(rc, {}).kids.find(n => n.type === 'shortcuts');
+          m.kids = [P('shortcuts', { source: 'folder', folder: '1', links: [] })]; const f = sc(); m.kids = [P('shortcuts')]; const d = sc(); m.kids = old;
+          return { src: f.source, folder: f.folder, links: d.links.map(l => l.url) }`);
+        want(r3.src === 'folder' && r3.folder === '1', '书签文件夹做的网站要连来源一起搬：' + JSON.stringify(r3));
+        want(r3.links.includes('https://arxiv.org/'), '没改过的默认网站不该盖掉配方的示例网站：' + JSON.stringify(r3.links));
+        want(await state() === s0, '算预览不该改现在的布局');
+        // E. 每个配方都离线可用：套用时不发网络请求（天气、新闻都没有），示例内容不含个人数据
+        for (const id of ['dev', 'work', 'minimal']) {
+          await J(`window.__fetches = 0; if (!window.__of) { window.__of = window.fetch; window.fetch = (...x) => { window.__fetches++; return window.__of(...x); }; } return 1`);
+          await open(id); await press('套用'); await sleep2(800);
+          const r = await J(`const m = findRole('main'); return { n: m.kids.length, f: window.__fetches, s: JSON.stringify(m.kids), low: (setEditing(false), await new Promise(r => setTimeout(r, 300)), __hbA11y.lowContrast()) }`);
+          want(r.n > 0 && r.f === 0, id + '：套用后不该发网络请求：' + r.f);
+          want(!r.low.length, id + '：套用后对比度不够：' + r.low.slice(0, 2).join('；'));
+          await a.eval(`undo()`); await sleep2(400);
+        }
+        want(await state() === s0, '撤销后回到最开始');
+        // F. 英文界面：示例内容是英文
+        await J(`page.lang = 'en'; save(); flushSave(); return 1`); await a.eval(`location.reload()`).catch(() => {}); await sleep2(2500);
+        await J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#side .tcards.recipes button')].find(b => b.querySelector('.tc-n').textContent === 'Work').click(); await new Promise(r => setTimeout(r, 300)); return 1`);
+        d = await dlg();
+        want(d?.title === 'Apply the “Work” recipe' && d.focus === 'Apply' && !d.unnamed.length && !d.low.length, '英文预览：' + JSON.stringify(d && [d.title, d.focus, d.unnamed, d.low]));
+        await press('Apply'); await sleep2(500);
+        const en = await J(`const m = findRole('main'); return [m.kids.find(n => n.type === 'note').title, m.kids.find(n => n.type === 'todo').title]`);
+        want(JSON.stringify(en) === '["Meeting notes","To-do"]' || JSON.stringify(en) === '["Meeting notes","To-dos"]', '英文界面套用后示例是英文：' + JSON.stringify(en));
+        want(!(await a.eval(`window.__hbErrors?.length || 0`)), '页面报错');
+      } finally { await a.close(); }
+      return fails;
     },
   },
   {

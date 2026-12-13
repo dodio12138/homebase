@@ -42,6 +42,7 @@ Modules:
 Clock, search box (history and suggestions), site shortcuts, bookmark folders, bookmark cards, bookmarks bar, notes, to-do list, focus of the day, weather, calendar, news (RSS / Atom), quotes, world clock, countdown, text, links, the Google apps menu and your avatar.
 
 Make it yours:
+• Ready-made recipes for Research, Developer, Work and Minimal start pages, available offline; keep your own notes, to-dos and sites when you switch.
 • Built-in themes (Default, Classic, Night, Paper, Frosted glass, Swiss grid, Terminal), a tint color, fonts, corner radius, frosted cards, background colors, gradients or your own image.
 • Every color can be changed for the whole page or for a single module.
 • Custom CSS for anything else.
@@ -77,6 +78,7 @@ Homebase 把新标签页换成你自己搭的主页，直接在页面上编辑�
 时钟、搜索框（历史和联想）、网站图标、书签文件夹、书签卡片、书签栏、便签、待办、今日专注、天气、日历、新闻（RSS / Atom）、名言、世界时钟、倒计时、文字、链接、Google 应用菜单和头像。
 
 随你打扮：
+• 研究、开发、工作、极简四套主页配方，离线就能套用，换的时候可以保留自己的便签、待办和网站。
 • 内置主题（默认、经典、夜间、纸张、毛玻璃、瑞士网格、终端），主题色、字体、圆角、毛玻璃卡片、纯色 / 渐变 / 自己的图片做背景。
 • 每种颜色都能整页改，也能只改一个模块。
 • 还可以写自定义 CSS。
