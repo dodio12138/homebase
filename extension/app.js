@@ -4726,6 +4726,7 @@ function renderSideBody() {
         el('button', { className: 'b', textContent: i18n('导出配置'), onclick: exportCfg }),
         el('button', { className: 'b', textContent: i18n('导入配置…'), onclick: importCfg }),
         el('button', { className: 'b', textContent: i18n('分享布局…'), onclick: shareDlg }),
+        el('button', { className: 'b', textContent: i18n('用 AI 写布局…'), onclick: aiDlg }),
         el('button', { className: 'b', textContent: i18n('分享截图…'), onclick: shotDlg })),
       importUndo ? el('div', { className: 'btns' }, el('button', { className: 'b', onclick: undoImport,
         textContent: (importUndo.redo ? i18n('恢复刚才撤销的导入') : i18n('撤销上次导入')) + ' · ' + new Date(importUndo.at).toLocaleString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })) : null,
@@ -5435,19 +5436,82 @@ function importChanges(D) {
   if (D.shelf) items.push({ t: i18nf('继续工作：会话 {0} → {1} 个，稍后读 {2} → {3} 条', D.shelf.sessions[0], D.shelf.sessions[1], D.shelf.later[0], D.shelf.later[1]) });
   return items;
 }
-function importPreview(prep, r, run) {
+function importPreview(prep, r, run, { title = i18n('导入配置'), extra = [] } = {}) {
   const D = HBBackup.importDiff({ page, root, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }, prep.next);
-  const notes = r && r.ok ? tplNotes(r, { own: r.own }) : null;
+  const notes = [...((r && r.ok && tplNotes(r, { own: r.own })) || []), ...extra]; // tplNotes 没什么要说时是 null
   const who = r?.meta ? [r.meta.name ? i18nf('「{0}」', r.meta.name) : '', r.meta.author ? i18nf('作者 {0}', r.meta.author) : ''].filter(Boolean).join(' · ') : '';
   const ok = el('button', { type: 'button', className: 'primary', textContent: i18n('导入'), onclick: () => { closeGroupDlg(); run(); } });
   const body = el('div', {}, who ? el('p', { className: 'ghint', textContent: who }) : null,
     el('h4', { className: 'imp-h', textContent: i18n('导入后') }),
     el('ul', { className: 'tpl-notes imp-changes' }, importChanges(D).map(x => el('li', { className: x.warn ? 'warn' : '', textContent: x.t }))),
-    notes ? el('h4', { className: 'imp-h', textContent: i18n('还要注意') }) : null,
-    notes ? el('ul', { className: 'tpl-notes' }, notes.map(t => el('li', { textContent: t }))) : null,
+    notes.length ? el('h4', { className: 'imp-h', textContent: i18n('还要注意') }) : null,
+    notes.length ? el('ul', { className: 'tpl-notes' }, notes.map(t => el('li', { textContent: t }))) : null,
     el('p', { className: 'ghint', textContent: i18n('导入前的样子会保留：导入后可以在「更多 › 备份与迁移」里撤销，也能在「以前的版本」里找回。') }));
-  groupOverlay(i18n('导入配置'), body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), ok));
+  groupOverlay(title, body, el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), ok));
   ok.focus();
+}
+
+/* ---------- 用 AI 写布局（HB-051）：扩展不连任何 AI、不上传数据。生成提示词 → 用户自己问 AI → 粘回来 → 按白名单检查 → 导入预览 → 确认后换、可撤销 ---------- */
+const AI_SKIP_TYPES = new Set(['tabs', 'box', 'widget', 'data', 'bmbar', 'link', 'apps', 'avatar']); // 容器、要写规则或要网站权限的、顶栏里的
+const AI_SKIP_FIELDS = { rss: ['feeds'], search: ['custom'] };                                      // 网址：不让 AI 编
+const AI_LOOK = ['mode', 'tint', 'accent', 'font', 'radius', 'glass', 'bgType', 'bgColor', 'bgColor2', 'bgAngle', 'bgFx'];
+let aiWant = '', aiAnswer = '';
+/* 模块和外观的说明：直接从模块注册表和设置项来，加了模块或设置不用改这里。同名的字段（按条件显示的两份）合并选项 */
+function aiFields(list, skip = []) {
+  const out = new Map();
+  for (const f of list || []) {
+    if (!f || skip.includes(f.k) || !HBAiPlan.KINDS.includes(f.t)) continue;
+    const g = { k: f.k, label: f.label, t: f.t, opts: f.opts, min: f.min, max: f.max, step: f.step }, had = out.get(f.k);
+    if (had && Array.isArray(had.opts) && Array.isArray(g.opts)) { const seen = new Set(had.opts.map(o => o[0])); had.opts = [...had.opts, ...g.opts.filter(o => !seen.has(o[0]))]; }
+    else if (!had) out.set(f.k, g);
+  }
+  return [...out.values()];
+}
+function aiCatalog() {
+  const modules = Object.entries(TYPES).filter(([t, T]) => !T.container && !AI_SKIP_TYPES.has(t))
+    .map(([t, T]) => ({ type: t, name: T.name, desc: T.desc || '', span: TYPE_LAY[t]?.span || 12, fields: aiFields(T.fields, AI_SKIP_FIELDS[t]) }));
+  const look = aiFields(PAGE_FIELDS.flatMap(([, fs]) => fs).filter(f => AI_LOOK.includes(f.k)))
+    .map(f => f.k === 'bgType' ? { ...f, opts: f.opts.filter(o => o[0] !== 'image') } : f.k === 'bgFx' ? { ...f, opts: f.opts.filter(o => o[0] !== 'video') } : f); // 图片、视频要用户自己的文件
+  return { modules, look };
+}
+function aiDlg() {
+  const want = el('textarea', { value: aiWant, rows: 3, maxLength: HBAiPlan.MAX_WANT, placeholder: i18n('比如：学习用的首页，大时钟、待办、到考试那天的倒计时，深色'),
+    oninput: () => { aiWant = want.value; } });
+  const ans = el('textarea', { value: aiAnswer, rows: 6, placeholder: i18n('把 AI 的回答整段粘到这里'), oninput: () => { aiAnswer = ans.value; } });
+  const err = el('p', { className: 'hint ai-err', role: 'alert' });
+  const copy = el('button', { type: 'button', className: 'b', textContent: i18n('复制提示词'), onclick: () => copyText(HBAiPlan.prompt(want.value, aiCatalog(), { lang: LANG === 'en' ? 'en' : 'zh' })) });
+  const go = el('button', { type: 'button', className: 'primary', textContent: i18n('预览'), onclick: () => aiPreview(ans.value, err) });
+  groupOverlay(i18n('用 AI 写布局'), el('div', { className: 'ai-dlg' },
+    el('p', { className: 'ghint', textContent: i18n('Homebase 不连接任何 AI，也不上传你的数据。写下想要的样子，复制提示词，粘到你自己用的 AI 聊天里，再把它的回答粘回来。导入前会先列出会改变什么，导入后可以撤销。') }),
+    el('label', { className: 'glabel' }, i18n('1. 想要什么样的首页'), want), el('div', { className: 'ai-copy' }, copy),
+    el('label', { className: 'glabel' }, i18n('2. 粘贴 AI 的回答'), ans), err),
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
+  setTimeout(() => (aiWant ? ans : want).focus(), 30);
+}
+function aiNotes(notes) {
+  const by = (w) => notes.filter(x => x.what === w), out = [];
+  const types = [...new Set(by('unknown-type').map(x => x.type))];
+  if (types.length) out.push(i18nf('去掉了不认识的模块：{0}', types.join(listSep())));
+  if (by('too-many').length) out.push(i18nf('只用了前 {0} 个模块', HBAiPlan.MAX_MODULES));
+  const bad = by('unknown-field').length + by('bad-value').length + by('bad-module').length + by('bad-look').length;
+  if (bad) out.push(i18nf('去掉了 {0} 处不认识或不合格的设置', bad));
+  const fixed = by('fixed-value').length;
+  if (fixed) out.push(i18nf('{0} 个值超出范围，改成了最接近的', fixed));
+  return out;
+}
+function aiPreview(text, err) {
+  const say = (m) => { err.textContent = m; };
+  const x = HBAiPlan.extract(text);
+  if (!x.ok) return say(x.error === 'empty' ? i18n('先把 AI 的回答粘进来') : i18n('回答里找不到 JSON。请让 AI 只回复 JSON。'));
+  const r = HBAiPlan.fromPlan(x.data, aiCatalog(), { page, root });
+  if (!r.ok) return say(r.error === 'empty' ? i18n('回答里没有能用的模块') : i18n('这不是布局计划。请用「复制提示词」重新问一次。'));
+  // AI 给的模块由 prepareImport 用默认值补齐（id、没写的设置、网格和卡片的样式），和「添加模块」得到的一样
+  const d = { app: 'Homebase', kind: 'layout', tpl: 1, v: 4, meta: r.name ? { name: r.name } : {}, page: r.layout.page, root: r.layout.root };
+  let prep;
+  try { prep = prepareImport(d); } catch (e) { return say(e.message || String(e)); }
+  const insp = HBTpl.inspect(d, tplCtx());
+  importPreview(prep, insp, async () => { try { await commitImport(prep); aiAnswer = ''; } catch (e) { importFailed(e.message || String(e)); } },
+    { title: i18n('用 AI 写布局'), extra: aiNotes(r.notes) });
 }
 /* 撤销上次导入：换回导入前的样子，同时把现在的样子存起来，再点一次就是「恢复刚才撤销的导入」（HB-036） */
 async function undoImport() {
@@ -5582,6 +5646,7 @@ function palCommands() {
     { id: 'shot', t: i18n('分享截图…'), k: 'screenshot image png picture share 截图 图片 分享', i: 'download', run: shotDlg },
     { id: 'share', t: i18n('分享布局…'), k: 'share layout template export 分享 布局 模板 导出', i: 'download', run: shareDlg },
     { id: 'import', t: i18n('导入配置…'), k: 'import restore backup file 备份 导入', i: 'paste', run: importCfg },
+    { id: 'ai-layout', t: i18n('用 AI 写布局…'), k: 'ai layout prompt chatgpt claude gemini generate 生成 布局 提示词', i: 'paste', run: aiDlg },
     // 语言名称用那种语言自己写，不翻译
     { id: 'lang', t: en ? '界面语言：中文' : 'Interface language: English', k: 'language lang english chinese 语言 英文 中文', i: 'globe', run: () => { page.lang = en ? 'zh' : 'en'; save(); switchLang(page.lang); } },
     { id: 'reset', t: i18n('恢复默认（当前空间）'), k: 'reset default factory 重置 默认', i: 'reset', danger: true, run: () => { resetPage(); toast(i18n('已恢复默认。原来的布局存在「以前的版本」里'), { t: i18n('查看'), run: openSnapshots }, 8000); } },

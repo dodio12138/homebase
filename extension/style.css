@@ -1159,3 +1159,12 @@ html[data-mode=dark] .pj-due.late{color:#f2b8b5}
 .timer .tm-bar{width:100%;flex:none}
 .timer .tm-acts{justify-content:center}
 @media (prefers-reduced-motion:reduce){.pj-bar i,.tm-bar i{transition:none}}
+/* 用 AI 写布局（HB-051） */
+.ai-dlg textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;min-height:72px;padding:8px 10px;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-bg2);font:inherit;font-size:13px;line-height:1.5;color:var(--ui-fg);outline:0;resize:vertical;transition:border-color .15s,box-shadow .15s}
+.ai-dlg textarea:focus{border-color:var(--ui-accent);box-shadow:0 0 0 3px var(--ui-accent-soft)}
+.ai-dlg .ai-copy{margin:8px 0 14px}
+.ai-dlg .ai-copy button{height:32px;border:0;border-radius:8px;padding:0 14px;background:var(--ui-soft);color:var(--ui-fg);font:inherit;font-size:13px;cursor:pointer}
+.ai-dlg .ai-copy button:hover{background:var(--ui-hover)}
+.ai-dlg .ai-err{color:#b3261e;min-height:1em;margin:6px 0 0}
+html[data-mode=dark] .ai-dlg .ai-err{color:#f2b8b5}
+html[data-mode=dark] .ai-dlg textarea{color-scheme:dark}

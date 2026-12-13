@@ -1651,6 +1651,65 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'ai-layout',
+    desc: '用 AI 写布局（HB-051）：提示词只有用户的要求和模块说明（不带现在的内容、不列要权限或要写规则的模块、不让写网址）；粘回来的回答在代码块里也能认；读不懂时说清楚、对话框不关；预览前什么都不改；预览列出改动、会换掉的内容和去掉了什么；导入后顶栏和自定义 CSS 不动、模块用默认值补齐；能撤销；没有网络请求',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        await J(`page.css = '.x{color:red}'; save(); flushSave(); window.__copied = ''; navigator.clipboard.writeText = async (t) => { window.__copied = t; };
+          window.__net = 0; const f = window.fetch; window.fetch = (...x) => { __net++; return f(...x); }; return 1`);
+        const before = await J(`return JSON.stringify({ page, root })`);
+        // 提示词
+        await J(`aiDlg(); await new Promise(r => setTimeout(r, 200)); const t = document.querySelector('.ai-dlg textarea'); t.value = '学习用的首页，大时钟、待办'; t.dispatchEvent(new Event('input'));
+          [...document.querySelectorAll('.ai-dlg button')].find(x => x.textContent === '复制提示词').click(); await new Promise(r => setTimeout(r, 200)); return 1`);
+        const pr = await J(`return window.__copied`);
+        want(/学习用的首页，大时钟、待办/.test(pr) && /"homebase": "plan"/.test(pr) && /- clock  \(时钟/.test(pr) && /- reading  \(阅读台/.test(pr) && /- timer  \(专注计时/.test(pr), '提示词有要求、格式和模块：' + pr.slice(0, 200));
+        want(!/- (widget|data|tabs|box|link|avatar|apps|bmbar) /.test(pr) && !/feeds:/.test(pr), '不列要权限、要写规则的模块和网址字段');
+        want(!/写周报|Testville|\.x\{color|feeds\.example|mail\.google|myaccount|"role"|"id":/.test(pr), '提示词不带现在的内容（布局、顶栏、地址）');
+        want(/fill: "solid" \| "accent" \| "gradient" \| "glass"/.test(pr) && /bgType: "theme" \| "color" \| "gradient"(?! \| "image")/.test(pr) && !/"video"/.test(pr), '同名字段合并、图片和视频不给 AI 选');
+        // 读不懂的回答
+        const errOf = (txt) => J(`const t = document.querySelectorAll('.ai-dlg textarea')[1]; t.value = ${JSON.stringify(txt)}; t.dispatchEvent(new Event('input'));
+          [...document.querySelectorAll('#grpTitle ~ * button, .gcard button')].find(x => x.textContent === '预览').click(); await new Promise(r => setTimeout(r, 200));
+          return [document.querySelector('#grpTitle')?.textContent, document.querySelector('.ai-err')?.textContent]`);
+        let e = await errOf('');
+        want(e[0] === '用 AI 写布局' && /先把 AI 的回答粘进来/.test(e[1]), '空的：' + JSON.stringify(e));
+        e = await errOf('抱歉，我不能帮你');
+        want(/找不到 JSON/.test(e[1]), '没有 JSON：' + JSON.stringify(e));
+        e = await errOf('{"homebase":"backup","modules":[]}');
+        want(/不是布局计划/.test(e[1]), '不是计划：' + JSON.stringify(e));
+        e = await errOf('{"modules":[{"type":"script"}]}');
+        want(/没有能用的模块/.test(e[1]), '没有能用的模块：' + JSON.stringify(e));
+        want((await J(`return JSON.stringify({ page, root })`)) === before, '读不懂时什么都不改');
+        // 正常的回答
+        const plan = { homebase: 'plan', v: 1, name: '学习', look: { mode: 'dark', accent: '#3a6df0', css: 'body{display:none}' },
+          modules: [{ type: 'clock', span: 12, face: 'analog', size: 999, onload: 'x', fill: 'rainbow' }, { type: 'todo', span: 6, title: '今天' }, { type: 'countdown', span: 6, title: '考试', date: '2027-06-07' },
+            { type: 'script', src: 'https://evil.example/x.js' }, { type: 'rss', feeds: 'https://evil.example/feed' }] };
+        e = await errOf('好的！\n```json\n' + JSON.stringify(plan, null, 2) + '\n```\n祝学习顺利');
+        const pv = await J(`return [document.querySelector('#grpTitle')?.textContent, [...document.querySelectorAll('.imp-changes li')].map(x => (x.className ? '!' : '') + x.textContent), [...document.querySelectorAll('.tpl-notes:not(.imp-changes) li')].map(x => x.textContent)]`);
+        want(pv[0] === '用 AI 写布局', '预览：' + JSON.stringify(pv));
+        want(pv[1].some(x => /这个空间的模块：\d+ 个 → \d+ 个/.test(x)) && pv[1].some(x => /^!.*自己写的内容/.test(x)) && pv[1].some(x => /外观会变/.test(x)), '预览列出改动和会换掉的内容：' + JSON.stringify(pv[1]));
+        want(pv[2].some(x => /去掉了不认识的模块：script/.test(x)) && pv[2].some(x => /去掉了 \d+ 处/.test(x)) && pv[2].some(x => /超出范围/.test(x)), '预览说明去掉了什么：' + JSON.stringify(pv[2]));
+        want((await J(`return JSON.stringify({ page, root })`)) === before, '预览时什么都不改');
+        await J(`[...document.querySelectorAll('.gcard button')].find(x => x.textContent === '导入').click(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        const af = await J(`const m = findRole('main'); return { kids: m.kids.map(k => [k.type, k.lay.span, k.face || k.title || '', k.type === 'countdown' ? k.date : k.type === 'clock' ? k.size : '', typeof k.id]), bm: !!findRole('header') && JSON.stringify(findRole('header')).includes('bmbar'), mode: page.mode, accent: page.accent, css: page.css, feeds: m.kids.find(k => k.type === 'rss')?.feeds, onload: JSON.stringify(root).includes('onload'), fill: m.kids[0].fill }`);
+        want(JSON.stringify(af.kids) === '[["clock",12,"analog",200,"string"],["todo",6,"今天","","string"],["countdown",6,"考试","2027-06-07","string"],["rss",6,"新闻","","string"]]', '导入后的模块：' + JSON.stringify(af.kids));
+        want(af.bm && af.mode === 'dark' && af.accent === '#3a6df0' && af.css === '.x{color:red}' && !af.onload && af.fill !== 'rainbow' && !String(af.feeds || '').includes('evil'), '顶栏、自定义 CSS 不动，外观按计划，网址不收：' + JSON.stringify(af));
+        want(await J(`return !!document.querySelector('#page .node[data-type=clock] .clock, #page .node[data-type=clock] svg') && !!document.querySelector('#page .node[data-type=countdown]')`), '新模块显示出来了');
+        // 撤销
+        await J(`await undoImport(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        want(await J(`return JSON.stringify(root).includes('写周报') && page.mode !== 'dark'`), '撤销导入后回到原来的样子');
+        want(await J(`return palCommands().some(c => c.id === 'ai-layout' && c.run === aiDlg)`), '命令面板里有「用 AI 写布局…」');
+        want(await J(`setEditing(true); tab = 'more'; renderSide(); await new Promise(r => setTimeout(r, 200)); const ok = [...document.querySelectorAll('#sideBody button')].some(x => x.textContent === '用 AI 写布局…'); setEditing(false); return ok`), '「更多 › 备份与迁移」里有入口');
+        want((await J(`return window.__net`)) === 0, '没有网络请求');
+        want(!(await J(`return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'desk-modules',
     desc: '阅读台、项目卡、专注计时（HB-050）：阅读台一次一篇、备注能改、读完了记时间能撤销、下一篇、粘贴网址加入、本周读完；项目卡名字 / 下一步 / 步骤 / 链接都在卡片上改、进度、截止日期、完成状态、撤销、分享时去掉；专注计时按时间戳算、暂停继续、到时间计一次、重开页面接着走、两个标签页同步、标题提示默认关、没有弹窗',
     async run(b, origin) {

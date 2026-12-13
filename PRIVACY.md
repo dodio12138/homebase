@@ -26,6 +26,7 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 - **Data cards**: Homebase reads the address you enter in a data card. It asks for permission to access that site first, and the request carries no cookies and no referrer. The content (up to 256 KB) is cached on your computer and refreshed at the interval you choose. If an address needs a key (for example a secret calendar address), you write {key} in the address and enter the key separately: it is kept only on your computer and is never synced, exported or included in backups or shared templates. Addresses that contain a key directly are not read.
 - **Missing site icons**: when Chrome has no cached icon for a site, Homebase may request that site's own `/favicon.ico`. If you choose "Then use Google" under "If icon is missing" (Edit → Page), the site's domain is sent to Google's favicon service. Choose "Use letter" to make no icon requests at all.
 - **Google apps menu**: product icons are loaded from Google's static image servers (`gstatic.com`).
+- **Lay out with AI**: Homebase sends nothing and connects to no AI. "Copy prompt" only puts a prompt on your clipboard; it contains what you typed and the list of modules, not your current page. Whether you paste it into an AI service, and which one, is up to you.
 
 ## Contact
 
@@ -61,6 +62,7 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 - **数据卡**：Homebase 读取你在数据卡里填写的网址。读取前会先请你允许访问那个网站；请求不带 Cookie 和来源网址。读到的内容（最多 256 KB）缓存在你电脑上，按你选的间隔更新。地址要用密钥时（比如私密日历地址），地址里写 {key}，密钥另外填：它只存在你的电脑上，不同步、不导出、不进备份和分享的模板。地址里直接带密钥的不读。
 - **缺少的网站图标**：Chrome 没有缓存某个网站的图标时，Homebase 可能会向这个网站要它自己的 `/favicon.ico`。如果你在「编辑 → 页面」的「缺图标时」里选了「再用 Google」，网站的域名会发给 Google 的图标服务。选「用字母」就完全不请求图标。
 - **Google 应用菜单**：产品图标从 Google 的静态图片服务器（`gstatic.com`）加载。
+- **用 AI 写布局**：Homebase 什么都不发出，也不连接任何 AI。「复制提示词」只把一段提示词放到剪贴板，里面是你写的要求和模块说明，不含你现在的页面内容。要不要粘到 AI 服务里、粘到哪个，由你决定。
 
 ## 联系
 
