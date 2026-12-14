@@ -124,6 +124,7 @@ const ICONS = {
   grid: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   note: '<path d="M6 3.5h9l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M14.5 3.5V8H19M8.5 12.5h7M8.5 16h5"/>',
+  habitmod: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 3 3 5-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',
   todo: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   hourglass: '<path d="M6.5 3.5h11M6.5 20.5h11M7.5 3.5c0 5 9 5 9 8.5s-9 3.5-9 8.5M16.5 3.5c0 5-9 5-9 8.5s9 3.5 9 8.5"/>',
@@ -167,7 +168,7 @@ const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICO_TPL = new Map();
 function icoNode(n) { let t = ICO_TPL.get(n); if (!t) { t = document.createElement('template'); t.innerHTML = ico(n); ICO_TPL.set(n, t); } return t.content.firstChild.cloneNode(true); }
 const icoEl = (n, cls = '') => el('span', { className: cls }, icoNode(n));
-const TYPE_ICON = { clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod', data: 'datamod', reading: 'readmod', project: 'projmod', timer: 'timermod' };
+const TYPE_ICON = { habit: 'habitmod', clock: 'clock', search: 'search', shortcuts: 'grid', folders: 'folder', note: 'note', weather: 'sun', todo: 'todo', countdown: 'hourglass', bmcards: 'cards', logo: 'logo', text: 'text', box: 'boxes', bmbar: 'bookmark', link: 'link', apps: 'apps9', avatar: 'user', calendar: 'calmod', rss: 'rssmod', quote: 'quotemod', worldclock: 'worldmod', focus: 'target', tabs: 'tabsmod', shelf: 'shelf', widget: 'widgetmod', data: 'datamod', reading: 'readmod', project: 'projmod', timer: 'timermod' };
 const typeIco = (k) => icoEl(TYPE_ICON[k] || 'blocks', 'ti');
 const SWATCHES = ['#3a6df0', '#0f9d58', '#e8710a', '#d93025', '#9334e6', '#00897b', '#1f1f1f'];
 
@@ -2124,8 +2125,14 @@ const WMO = { 0: ['☀️', i18n('晴')], 1: ['🌤️', i18n('晴间多云')], 
   71: ['🌨️', i18n('小雪')], 73: ['🌨️', i18n('中雪')], 75: ['❄️', i18n('大雪')], 77: ['🌨️', i18n('雪粒')], 80: ['🌦️', i18n('阵雨')], 81: ['🌧️', i18n('阵雨')], 82: ['⛈️', i18n('强阵雨')],
   85: ['🌨️', i18n('阵雪')], 86: ['❄️', i18n('强阵雪')], 95: ['⛈️', i18n('雷雨')], 96: ['⛈️', i18n('雷雨冰雹')], 99: ['⛈️', i18n('强雷雨冰雹')] };
 const wmo = (c, day = 1) => { const w = WMO[c] || ['🌡️', '—']; return !day && (c === 0 || c === 1) ? ['🌙', w[1]] : w; };
-const WX_TTL = 30 * 60e3, wxMem = {}, wxTimers = {};
-async function wxLoad(city) {
+const WX_TTL = 30 * 60e3, wxMem = {}, wxTimers = {}, wxPending = {};
+/* 同一个城市同时有几个天气模块要，只发一次请求 */
+function wxLoad(city) {
+  const key = city.trim().toLowerCase();
+  if (wxMem[key] && Date.now() - wxMem[key].at < WX_TTL) return Promise.resolve(wxMem[key]);
+  return wxPending[key] || (wxPending[key] = wxFetch(city).finally(() => { delete wxPending[key]; }));
+}
+async function wxFetch(city) {
   const key = city.trim().toLowerCase();
   if (wxMem[key] && Date.now() - wxMem[key].at < WX_TTL) return wxMem[key];
   const st = (await chrome.storage.local.get('wxCache')).wxCache || {};
@@ -3964,7 +3971,9 @@ function field(spec, obj, onChange) {
       ctl = el('input', { type: 'text', value: v ?? '', placeholder: spec.ph || '', oninput: (e) => set(e.target.value, true) });
   }
   nameControls(ctl, spec.label, spec.k);
-  return el('div', { className: 'f' + (spec.wide ? ' wide' : ''), dataset: { k: spec.k } }, el('span', { textContent: spec.label }), ctl);
+  // 说明写在设置项下面（「允许」按钮的说明在按钮旁边，上面已经放了）
+  return el('div', { className: 'f' + (spec.wide ? ' wide' : ''), dataset: { k: spec.k } }, el('span', { textContent: spec.label }), ctl,
+    spec.hint && spec.t !== 'perm' ? el('small', { className: 'hint f-hint', textContent: spec.hint }) : null);
 }
 /* 无障碍（HB-014）：设置项的输入框、滑块、颜色选择器没有自己的名称时，用设置项的标题当名称；
    第一个控件记下设置项的 key，侧栏重画后焦点能回到原来的位置 */

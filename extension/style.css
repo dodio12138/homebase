@@ -1207,3 +1207,5 @@ html[data-mode=dark] .ai-dlg textarea{color-scheme:dark}
 .onb-foot{align-items:center}
 .onb-foot .onb-skip{margin-right:auto}
 .onb-foot .onb-n{font-size:12px;color:var(--ui-muted)}
+/* 设置项下面的说明（以前只有「允许」按钮有；比如背景的「动态效果」） */
+.f .f-hint{grid-column:2;margin:-4px 0 2px}

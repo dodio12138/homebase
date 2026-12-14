@@ -2033,8 +2033,71 @@ export const SCENARIOS = [
         await J(`setPrivacy(false, true); await new Promise(r => setTimeout(r, 400)); return 1`);
         const sh = await J(`const r = HBBackup.shareLayout({ page, root }, { defaults: Object.fromEntries(Object.entries(TYPES).map(([k, t]) => [k, t.def])) }); const n = HBTree.locate(r.root, 'HB1')?.n; return n && [JSON.stringify(n.habits), n.logEnd, n.days, n.title]`);
         want(JSON.stringify(sh) === '["[]","",14,"每天"]', '分享时去掉习惯和记录，留下设置：' + JSON.stringify(sh));
+        want(await J(`return typeIco('habit').innerHTML !== typeIco('no-such-type').innerHTML && typeIco('habit').innerHTML === icoEl('habitmod', 'ti').innerHTML`), '习惯追踪有自己的图标（不是通用的）');
         want((await J(`return window.__pops`)) === 0 && !(await J(`return (window.__hbErrors || []).length`)), '没有弹窗、没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
       } finally { if (c) await c.close(); await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'weather-one-request',
+    desc: '同一个城市有几个天气模块时，打开页面只请求一次（找城市 + 天气，一共 2 个请求）；缓存在时不再请求；不同城市各请求一次',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      const base = a.fakes; let calls = [];
+      a.fakes = (u) => { if (u.includes('open-meteo')) calls.push(u.includes('geocoding') ? 'geo' : 'wx'); return base(u); };
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        await J(`await new Promise(r => setTimeout(r, 800)); return 1`);
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache');
+          for (const id of ['W1', 'W2', 'W3']) { const d = mk('weather', { city: id === 'W3' ? ' testville ' : 'Testville' }); d.id = id; root.kids.splice(1, 0, d); }
+          save(); return 1`);
+        calls = [];
+        await J(`await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(JSON.stringify(calls.sort()) === '["geo","wx"]', '同一个城市（大小写、空格不同也算）几个天气模块只请求一次：' + JSON.stringify(calls));
+        const shown = await J(`return ['W1', 'W2', 'W3'].map(id => /13°/.test(document.querySelector('#page .node[data-id="' + id + '"]').textContent))`);
+        want(shown.every(Boolean), '几个模块都显示了天气：' + JSON.stringify(shown));
+        calls = [];
+        await J(`await render(); await new Promise(r => setTimeout(r, 800)); return 1`);
+        want(calls.length === 0, '缓存在时不再请求：' + JSON.stringify(calls));
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); locate('W2').n.city = 'Otherville'; save(); return 1`);
+        calls = [];
+        await J(`await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(calls.length === 4, '两个城市各请求一次：' + JSON.stringify(calls));
+        // 取失败以后，下次还能再取（正在取的记录要清掉）
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); return 1`);
+        a.fakes = (u) => u.includes('open-meteo') ? { type: 'application/json', body: '{"results":[]}' } : base(u);
+        await J(`await render(); await new Promise(r => setTimeout(r, 1000)); return 1`);
+        want(await J(`return /找不到/.test(document.querySelector('#page .node[data-id="W1"]').textContent) && Object.keys(wxPending).length === 0`), '取失败有提示，没有留下正在取的记录');
+        a.fakes = (u) => { if (u.includes('open-meteo')) calls.push('x'); return base(u); };
+        await J(`await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
+        want(await J(`return /13°/.test(document.querySelector('#page .node[data-id="W1"]').textContent)`), '失败以后重新打开能取到');
+        want(!(await J(`return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'field-hints',
+    desc: '设置项写了说明的，在设置项下面显示（以前只有「允许」按钮有）：背景的「动态效果」；「允许」按钮的说明不重复显示',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        await J(`setEditing(true); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#side .tabs button')].find(b => b.textContent === '页面').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const h = await J(`const f = document.querySelector('#side .f[data-k="bgFx"]'); const s = f?.querySelector('.f-hint'); return f && s ? [s.textContent, getComputedStyle(s).display, s.getBoundingClientRect().height > 0, s.getBoundingClientRect().left >= f.querySelector('select').getBoundingClientRect().left - 1] : null`);
+        want(h && /很轻的动画/.test(h[0]) && h[1] !== 'none' && h[2] && h[3], '「动态效果」下面显示说明，和控件对齐：' + JSON.stringify(h));
+        // 「允许」按钮（可选权限）的说明还是只有一份
+        const perm = await J(`const d = document.createElement('div'); d.append(field({ k: 'x', label: 'L', t: 'perm', perm: 'history', hint: 'H' }, {}, () => {})); return [d.querySelectorAll('.hint').length, d.querySelectorAll('.f-hint').length]`);
+        want(JSON.stringify(perm) === '[1,0]', '「允许」按钮的说明不重复：' + JSON.stringify(perm));
+        const none = await J(`const d = document.createElement('div'); d.append(field({ k: 'x', label: 'L', t: 'toggle' }, {}, () => {})); return d.querySelectorAll('.hint').length`);
+        want(none === 0, '没写说明的不多出空行');
+        want(!(await J(`return (window.__hbErrors || []).length`)) && !(await J(`return __hbA11y.lowContrast().length`)), '没有报错、说明文字对比度够：' + JSON.stringify(await J(`return [window.__hbErrors, __hbA11y.lowContrast()]`)));
+      } finally { await a.close(); }
       return fails;
     },
   },
