@@ -12,7 +12,7 @@
 (function (g) {
   'use strict';
   const HIDE = {
-    content: ['note', 'todo', 'focus', 'calendar', 'countdown', 'text', 'quote', 'widget', 'project'], // 自己写的内容（名言只在用了自己的句子时藏；自定义卡片里是自己的数据）
+    content: ['note', 'todo', 'focus', 'calendar', 'countdown', 'text', 'quote', 'widget', 'project', 'habit'], // 自己写的内容（名言只在用了自己的句子时藏；自定义卡片里是自己的数据）
     links: ['shortcuts', 'bmcards', 'folders', 'link', 'bmbar'],                  // 自己的网站、书签
     history: ['shelf', 'reading'],                                                         // 稍后读和保存的会话；还有搜索框的搜索记录、最近访问（不是模块，单独判断）
     place: ['weather'],                                                             // 所在城市

@@ -1104,8 +1104,24 @@ html[data-mode=dark] .gcard .shot-err{color:#ff9e97}
 #bgfx[data-state=paused] span{animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){#bgfx span{animation:none!important}}
 /* 阅读台、项目卡、专注计时（HB-050） */
-.reading,.project,.timer{display:flex;flex-direction:column;gap:10px;min-width:0;width:100%;box-sizing:border-box;text-align:left}
-.reading h4{margin:0;font-size:13px;color:var(--muted)}
+.reading,.project,.timer,.habit{display:flex;flex-direction:column;gap:10px;min-width:0;width:100%;box-sizing:border-box;text-align:left}
+.reading h4,.habit h4{margin:0;font-size:13px;color:var(--muted)}
+.hb-list{display:flex;flex-direction:column;gap:6px}
+.hb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;position:relative;padding-right:24px}
+.hb-name{flex:1 0 auto;max-width:calc(100% - 30px);min-width:0;outline:0;border-radius:6px;min-height:1.4em;cursor:text;overflow-wrap:anywhere}
+.hb-name:focus{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent)}
+.hb-streak{font-size:11.5px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--fg);white-space:nowrap}
+.hb-dots{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.hb-row.wide .hb-dots{flex-basis:100%;order:5;padding-left:26px}
+.hb-dot{width:14px;height:14px;border-radius:4px;border:0;padding:0;background:var(--hover);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer;transition:background-color .15s}
+.hb-dot.on{background:var(--accent);box-shadow:none}
+.hb-dot.today{box-shadow:inset 0 0 0 1.5px var(--muted)}
+.hb-dot.today.on{box-shadow:inset 0 0 0 1.5px var(--accent-strong)}
+.hb-dot:hover{filter:brightness(.92)}
+.hb-dot:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.hb-row .todo-x{opacity:0;position:absolute;right:0;top:0}
+.hb-row:hover .todo-x,.hb-row:focus-within .todo-x{opacity:1}
+.hb-foot{font-size:12px;color:var(--muted)}
 .rd-item{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:calc(var(--radius) * .7);background:var(--tile)}
 .rd-title{font-size:16px;font-weight:600;color:var(--fg);text-decoration:none;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .rd-title:hover{text-decoration:underline}

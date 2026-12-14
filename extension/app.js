@@ -226,7 +226,7 @@ const LAY_DEF = {
 const TYPE_LAY = {
   note: { span: 6, card: true }, weather: { span: 6, card: true }, todo: { span: 6, card: true }, countdown: { span: 4, card: true },
   calendar: { span: 4, card: true }, rss: { span: 6, card: true }, focus: { span: 12 }, shelf: { span: 6, card: true }, widget: { span: 4, card: true }, data: { span: 4, card: true },
-  reading: { span: 6, card: true }, project: { span: 6, card: true }, timer: { span: 4, card: true },
+  reading: { span: 6, card: true }, project: { span: 6, card: true }, timer: { span: 4, card: true }, habit: { span: 6, card: true },
   box: { disp: 'flex', dir: 'row', wrap: true, items: 'center', gap: 12, stack: true },
   tabs: { disp: 'flex', dir: 'col', wrap: false, items: 'stretch', gap: 14 },
 };
@@ -481,6 +481,17 @@ const TYPES = {
       { k: 'titleCue', label: i18n('在标签页标题上显示剩余时间'), t: 'toggle' },
     ],
     render: (b) => timerEl(b), update: timerUpdate, dispose: timerDispose,
+  }),
+  /* 习惯追踪（HB-052 拆出来的第一项） */
+  habit: defMod('habit', {
+    name: i18n('习惯追踪'), desc: i18n('每天打卡，看连续了几天'),
+    def: { align: 'left', title: i18n('每天'), days: 7, showStreak: true, habits: [], logEnd: '' },
+    fields: [
+      { k: 'title', label: i18n('标题'), t: 'text' },
+      { k: 'days', label: i18n('显示最近'), t: 'seg', opts: [[7, i18n('7 天')], [14, i18n('14 天')], [28, i18n('28 天')]] },
+      { k: 'showStreak', label: i18n('显示连续天数'), t: 'toggle' },
+    ],
+    render: (b) => habitEl(b), update: habitUpdate,
   }),
   tabs: {
     name: i18n('分页'), desc: i18n('几页内容，点标签切换'), container: true,
@@ -2349,6 +2360,55 @@ function timerTitle(text, id) {
   if (document.title !== want) document.title = want;
 }
 function timerDispose(box) { if (timerTitleBy === box.__tid) timerTitle('', box.__tid); }
+
+/* ---------- 习惯追踪（HB-052）：内容存在模块里（habits、logEnd，见 core/habit.js），在卡片上直接打卡；不提醒、不弹窗 ---------- */
+let habitFocus = null; // 加了一个习惯以后，焦点还在输入框里
+function habitSet(b, list, keep) {
+  if (!list) return false;
+  Object.assign(b, HBHabit.write(list, HBHabit.dayNum(Date.now())));
+  if (keep) habitFocus = b.id;
+  save(); renderNodeSoon(b.id); return true;
+}
+const habitDate = (n, o) => new Date(HBHabit.dayStr(n) + 'T12:00').toLocaleDateString(LOCALE, o);
+function habitEl(b) {
+  const today = HBHabit.dayNum(Date.now()), list = HBHabit.read(b), stop = (e) => e.stopPropagation();
+  const span = [7, 14, 28].includes(+b.days) ? +b.days : 7;
+  const row = (h) => {
+    const on = h.days.has(today), st = HBHabit.streak(h.days, today);
+    const name = el('div', { className: 'hb-name', textContent: h.t, contentEditable: 'plaintext-only', spellcheck: false, ariaLabel: i18n('习惯名称'), onclick: stop,
+      onkeydown: (ev) => { if (ev.key === 'Enter' && !imeBusy(ev)) { ev.preventDefault(); name.blur(); } },
+      onblur: () => { const t = name.textContent.trim(); if (t !== h.t) habitSet(b, HBHabit.rename(list, h.id, t)); } });
+    const dots = el('div', { className: 'hb-dots', role: 'group', ariaLabel: i18nf('最近 {0} 天', span) });
+    for (let d = today - span + 1; d <= today; d++) {
+      const done = h.days.has(d), when = d === today ? i18n('今天') : habitDate(d, { month: 'short', day: 'numeric', weekday: 'short' });
+      dots.append(el('button', { type: 'button', className: 'hb-dot' + (done ? ' on' : '') + (d === today ? ' today' : ''), ariaPressed: String(done),
+        title: when + ' · ' + (done ? i18n('已打卡') : i18n('没打卡')), ariaLabel: when, dataset: { day: HBHabit.dayStr(d) },
+        onclick: (e) => { e.stopPropagation(); habitSet(b, HBHabit.toggle(list, h.id, d, today)); } }));
+    }
+    const tip = i18nf('最长连续 {0} 天，最近 30 天打卡 {1} 天', HBHabit.best(h.days), HBHabit.count(h.days, today, 30));
+    return el('div', { className: 'hb-row' + (span > 7 ? ' wide' : '') + (on ? ' done' : ''), dataset: { id: h.id } },
+      el('button', { type: 'button', className: 'todo-cb' + (on ? ' on' : ''), innerHTML: ico('check'), ariaPressed: String(on),
+        title: on ? i18n('取消今天的打卡') : i18n('今天打卡'), ariaLabel: i18nf('今天：{0}', h.t),
+        onclick: (e) => { e.stopPropagation(); habitSet(b, HBHabit.toggle(list, h.id, today, today)); } }),
+      name,
+      b.showStreak && st ? el('span', { className: 'hb-streak', textContent: i18nf('连续 {0} 天', st), title: tip }) : null,
+      dots,
+      el('button', { type: 'button', className: 'todo-x', innerHTML: ico('x'), title: i18n('删除这个习惯'), onclick: (e) => { e.stopPropagation(); habitSet(b, HBHabit.remove(list, h.id)); } }));
+  };
+  const add = list.length < HBHabit.MAX_HABITS ? el('input', { className: 'todo-add hb-add', placeholder: i18n('＋ 加一个习惯，回车确认'), ariaLabel: i18n('加一个习惯'), maxLength: HBHabit.MAX_NAME, onclick: stop,
+    onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && e.target.value.trim()) habitSet(b, HBHabit.add(list, e.target.value), true); } }) : null;
+  const done = list.filter(h => h.days.has(today)).length;
+  const box = el('div', { className: 'habit' },
+    b.title ? el('h4', { textContent: b.title }) : null,
+    list.length ? el('div', { className: 'hb-list' }, list.map(row)) : el('div', { className: 'empty', textContent: i18n('加一个想每天坚持的事，比如早睡、喝水、读 20 页书') }),
+    add,
+    list.length ? el('div', { className: 'hb-foot', textContent: i18nf('今天完成 {0}/{1}', done, list.length) }) : null);
+  box.__day = today;
+  if (habitFocus === b.id) { habitFocus = null; if (add) focusWhenShown(add); }
+  return box;
+}
+/* 过了零点：换成新的一天（每秒的 tick 里只比较一个数） */
+function habitUpdate(box, n, now) { if (box.__day !== HBHabit.dayNum(now)) { box.__day = HBHabit.dayNum(now); renderNodeSoon(n.id); } }
 
 /* ---------- 倒计时 ---------- */
 R.countdown = (b) => {

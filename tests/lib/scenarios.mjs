@@ -1839,6 +1839,100 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'habit-tracker',
+    desc: '习惯追踪（HB-052 拆出来的第一项）：空的时候有提示、回车加习惯后输入框还在焦点上、今天打卡和补前几天、连续天数和今天完成几个、改名、名字清空就删、显示 14 天、过了零点换成新的一天、改完就存（重开页面还在）、另一个标签页跟着变、能撤销、坏数据不出错、最多 12 个、隐私模式换成占位、分享时去掉内容、没有弹窗和报错',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: typical() });
+      await a.front();
+      let c = null;
+      try {
+        const J = async (js, p = a) => JSON.parse(await p.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (ms, p = a) => J(`await new Promise(r => setTimeout(r, ${ms})); return 1`, p);
+        const q = (sel) => `document.querySelector('#page .node[data-id="HB1"] ${sel}')`;
+        const qa = (sel) => `[...document.querySelectorAll('#page .node[data-id="HB1"] ${sel}')]`;
+        const enter = (v) => J(`const e = ${q('.hb-add')}; e.focus(); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const click = (sel) => J(`${sel}.click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const view = () => J(`return { names: ${qa('.hb-name')}.map(e => e.textContent), on: ${qa('.hb-row > .todo-cb')}.map(e => e.getAttribute('aria-pressed')),
+          streak: ${qa('.hb-row')}.map(r => r.querySelector('.hb-streak')?.textContent || ''), dots: ${qa('.hb-row:first-child .hb-dot')}.map(e => e.classList.contains('on') ? 1 : 0).join(''),
+          foot: ${q('.hb-foot')}?.textContent || '' }`);
+        const trap = () => J(`window.__pops = 0; for (const k of ['alert', 'confirm', 'prompt']) window[k] = () => { __pops++; };
+          window.Notification = class { constructor() { __pops++; } static requestPermission() { __pops++; return Promise.resolve('denied'); } }; return 1`);
+        await trap();
+        await J(`const d = mk('habit', {}); d.id = 'HB1'; root.kids.splice(2, 0, d); save(); await render(); return 1`);
+        await wait(300);
+        const e0 = await J(`const n = locate('HB1').n; return [${q('.empty')}?.textContent || '', ${q('h4')}?.textContent, n.days, n.showStreak, JSON.stringify(n.habits), document.querySelector('#page .node[data-id="HB1"]').classList.contains('card')]`);
+        want(/早睡/.test(e0[0]) && e0[1] === '每天' && e0[2] === 7 && e0[3] === true && e0[4] === '[]', '新加的习惯卡片：空的时候有提示，默认显示 7 天和连续天数：' + JSON.stringify(e0));
+        await enter('  早睡  ');
+        want(await J(`return document.activeElement === ${q('.hb-add')} && ${q('.hb-add')}.value === ''`), '回车加习惯后输入框清空、还在焦点上');
+        await enter('喝水');
+        await click(q('.hb-row:first-child > .todo-cb'));
+        await click(`${qa('.hb-row:first-child .hb-dot')}.at(-2)`); // 补昨天
+        const v1 = await view();
+        want(JSON.stringify(v1) === JSON.stringify({ names: ['早睡', '喝水'], on: ['true', 'false'], streak: ['连续 2 天', ''], dots: '0000011', foot: '今天完成 1/2' }), '今天打卡、补昨天、连续天数、今天完成几个：' + JSON.stringify(v1));
+        const st1 = await J(`const n = locate('HB1').n, t = HBHabit.dayNum(Date.now()); return [n.logEnd === HBHabit.dayStr(t), n.habits[0].log, n.habits[1].log, ${q('.hb-row:first-child .hb-dot.today')}?.getAttribute('aria-pressed'), ${q('.hb-row:first-child .hb-streak')}?.title]`);
+        want(st1[0] && st1[1] === '3' && st1[2] === '' && st1[3] === 'true' && /最长连续 2 天，最近 30 天打卡 2 天/.test(st1[4]), '存在模块里的记录（很短）和提示：' + JSON.stringify(st1));
+        await click(`${qa('.hb-row:first-child .hb-dot')}.at(-2)`);
+        await click(`${qa('.hb-row:first-child .hb-dot')}.at(-2)`);
+        want((await view()).streak[0] === '连续 2 天', '再点一次取消、再点又打上');
+        await J(`const e = ${q('.hb-row:first-child .hb-name')}; e.focus(); e.textContent = '十一点前睡'; e.blur(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        await J(`const e = ${q('.hb-row:nth-child(2) .hb-name')}; e.focus(); e.textContent = '  '; e.blur(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(JSON.stringify((await view()).names) === '["十一点前睡"]', '改名；名字清空就删掉：' + JSON.stringify((await view()).names));
+        await enter('读 20 页书');
+        await J(`const n = locate('HB1').n; n.days = 14; save(); await render(); return 1`);
+        const w14 = await J(`return [${qa('.hb-row:first-child .hb-dot')}.length, ${q('.hb-row')}.classList.contains('wide'), ${q('.hb-dots')}.getAttribute('aria-label')]`);
+        want(JSON.stringify(w14) === '[14,true,"最近 14 天"]', '显示 14 天：' + JSON.stringify(w14));
+        await J(`const n = locate('HB1').n; n.showStreak = false; save(); await render(); return 1`);
+        want(await J(`return ${qa('.hb-streak')}.length === 0 && ${qa('.hb-row')}.length === 2`), '关掉「显示连续天数」');
+        await J(`const n = locate('HB1').n; n.showStreak = true; save(); await render(); return 1`);
+        await wait(600);
+        want(await J(`return JSON.stringify(await chrome.storage.local.get(null)).includes('十一点前睡')`), '打卡和改名改完就存');
+        // 另一个标签页
+        ({ page: c } = await openHomebase(b, origin, { context: a.ctx }));
+        await wait(500, c);
+        await click(q('.hb-row:nth-child(2) > .todo-cb'));
+        await wait(1200);
+        const other = await J(`return [...document.querySelectorAll('#page .node[data-id="HB1"] .hb-row > .todo-cb')].map(e => e.getAttribute('aria-pressed'))`, c);
+        want(JSON.stringify(other) === '["true","true"]', '另一个标签页跟着变：' + JSON.stringify(other));
+        await c.close(); c = null;
+        await J(`undo(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(JSON.stringify((await view()).on) === '["true","false"]', '能撤销：' + JSON.stringify((await view()).on));
+        await J(`flushSave(); return 1`);
+        await openHomebase(b, origin, { page: a }); await a.front(); await trap(); await wait(500);
+        const re = await view();
+        want(JSON.stringify(re.names) === '["十一点前睡","读 20 页书"]' && re.streak[0] === '连续 2 天' && re.dots.length === 14, '重开页面还在：' + JSON.stringify(re));
+        // 过了零点：每秒的 tick 换成新的一天；今天还没打，连续天数不断
+        const jump = (days) => J(`const R = window.__RealDate || (window.__RealDate = Date), off = ${days} * 86400e3;
+          window.Date = class extends R { constructor(...x) { super(...(x.length ? x : [R.now() + off])); } static now() { return R.now() + off; } };
+          HBModules.tick(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        await jump(1);
+        const d1 = await view();
+        want(JSON.stringify(d1.on) === '["false","false"]' && d1.streak[0] === '连续 2 天' && d1.dots.endsWith('110') && d1.foot === '今天完成 0/2', '过了零点换成新的一天，连续天数还在：' + JSON.stringify(d1));
+        await jump(2);
+        const d2 = await view();
+        want(d2.streak[0] === '' && d2.dots.endsWith('1100'), '断了一天：连续天数没了，记录还在：' + JSON.stringify(d2));
+        await J(`window.Date = window.__RealDate; HBModules.tick(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        want((await view()).streak[0] === '连续 2 天', '时间换回来');
+        // 坏数据
+        await J(`const n = locate('HB1').n; n.habits = [{ id: 'x', t: '坏的', log: 'zz' }, 'bad', null, { t: '' }, { id: 'x', t: '同 id' }]; n.logEnd = '2026-02-30'; save(); await render(); return 1`);
+        const bad = await view();
+        want(JSON.stringify(bad.names) === '["坏的","同 id"]' && bad.dots === '0'.repeat(14), '坏数据不出错：' + JSON.stringify(bad));
+        await click(q('.hb-row:first-child .todo-x'));
+        want(await J(`return JSON.stringify(locate('HB1').n.habits.map(h => h.t))`) === '["同 id"]', '点删除按钮删掉这个习惯');
+        await J(`const n = locate('HB1').n; n.habits = Array.from({ length: 12 }, (_, i) => ({ id: 'h' + i, t: 'H' + i })); save(); await render(); return 1`);
+        want(await J(`return ${qa('.hb-row')}.length === 12 && !${q('.hb-add')}`), '最多 12 个，满了不再显示输入框');
+        // 隐私、分享
+        await J(`const n = locate('HB1').n; n.habits = [{ id: 'p', t: 'SecretHabit', log: '1' }]; n.logEnd = HBHabit.dayStr(HBHabit.dayNum(Date.now())); save(); await render(); setPrivacy(true, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        want(await J(`return !${q('.hb-row')} && !/SecretHabit/.test(${q('')}.textContent)`), '隐私模式不显示习惯：' + await J(`return ${q('')}.textContent`));
+        await J(`setPrivacy(false, true); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const sh = await J(`const r = HBBackup.shareLayout({ page, root }, { defaults: Object.fromEntries(Object.entries(TYPES).map(([k, t]) => [k, t.def])) }); const n = HBTree.locate(r.root, 'HB1')?.n; return n && [JSON.stringify(n.habits), n.logEnd, n.days, n.title]`);
+        want(JSON.stringify(sh) === '["[]","",14,"每天"]', '分享时去掉习惯和记录，留下设置：' + JSON.stringify(sh));
+        want((await J(`return window.__pops`)) === 0 && !(await J(`return (window.__hbErrors || []).length`)), '没有弹窗、没有报错：' + JSON.stringify(await J(`return window.__hbErrors`)));
+      } finally { if (c) await c.close(); await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'data-samples',
     desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
     async run(b, origin) {
@@ -2132,7 +2226,7 @@ export const SCENARIOS = [
         // A. 注册了哪些、和 TYPES 一致、所有模块的说明都合格
         const reg = await J(`return { types: HBModules.types(), same: HBModules.types().every(t => TYPES[t] === HBModules.get(t) && typeof R[t] === 'function'),
           bad: Object.entries(TYPES).filter(([t, T]) => !T.container).map(([t, T]) => [t, HBModules.check(t, { render: () => 0, ...T })]).filter(([, e]) => e.length) }`);
-        want(JSON.stringify(reg.types) === '["clock","text","widget","data","rss","reading","project","timer"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、数据卡、新闻、阅读台、项目卡、专注计时，和 TYPES / R 一致：' + JSON.stringify(reg.types));
+        want(JSON.stringify(reg.types) === '["clock","text","widget","data","rss","reading","project","timer","habit"]' && reg.same, '注册表里应该是时钟、文字、自定义卡片、数据卡、新闻、阅读台、项目卡、专注计时，和 TYPES / R 一致：' + JSON.stringify(reg.types));
         want(!reg.bad.length, '所有模块的说明都要合格（字段有默认值、类型认识）：' + JSON.stringify(reg.bad));
         // B. 实例数和页面上的一样；时钟每秒更新
         let c = await J(`return ${counts}`);

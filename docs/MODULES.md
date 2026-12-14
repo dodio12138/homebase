@@ -66,6 +66,6 @@ defMod('clock', {
 ## 测试
 
 - 单元测试 `tests/unit/modules.test.mjs`：检查规则、注册和重复注册、`update` 只对页面上的、离开页面后 `dispose` 一次和 `signal` 中止、没放上去的 30 秒后才清理、异步 `render`、`update` 出错隔离和停掉。
-- 用 `defMod` 注册的：时钟、文字、自定义卡片、数据卡、新闻、阅读台、项目卡、专注计时（后三个见 [DESK.md](DESK.md)）。
+- 用 `defMod` 注册的：时钟、文字、自定义卡片、数据卡、新闻、阅读台、项目卡、专注计时（这三个见 [DESK.md](DESK.md)）、习惯追踪（见 [HABIT.md](HABIT.md)）。
 - 场景 `module-registry`：见 [tests/README.md](../tests/README.md)。看每秒更新时把页面放到前台，并且最多等 5 秒看秒数变化：机器忙或屏幕关掉时定时器会被推迟，只要会变就算对。
 - `tests/unit/recipes.test.mjs` 和 `catalog.test.mjs` 从 `app.js` 里按 `  类型: {` 或 `  类型: defMod('类型', {` 读出所有模块类型；搬模块时保持这个写法。
