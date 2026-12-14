@@ -1839,6 +1839,112 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'onboarding',
+    desc: '首次安装的三步引导（HB-017）：全新安装才弹、已有布局不弹；起点有 5 个、默认像 Chrome；选了马上换、但不保存；网站从哪来（书签栏、最常访问要点了才请求权限、拒绝也能继续、极简起点没有网站图标）；颜色；完成后保存、记下用了几秒、一次撤销回默认；三次点击就能完成；跳过、Esc 都换回默认主页、不保存；完成或跳过后重开不再弹；从不请求读浏览记录；没有报错',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const FRESH = { onboard: true, without: ['topSites', 'history'] };
+      const pages = [];
+      const open = async (seed = FRESH, page = null) => { const r = await openHomebase(b, origin, page ? { page } : { seed }); if (!page) pages.push(r.page); await r.page.front();
+        await r.page.eval(`(() => { const req = chrome.permissions.request; window.__perm = []; chrome.permissions.request = (o) => { __perm.push(...(o.permissions || []), ...(o.origins || [])); return req(o); }; return 1; })()`);
+        return r.page; };
+      try {
+        const J = async (p, js) => JSON.parse(await p.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const wait = (p, ms) => J(p, `await new Promise(r => setTimeout(r, ${ms})); return 1`);
+        const click = (p, sel) => J(p, `document.querySelector(${JSON.stringify(sel)}).click(); await new Promise(r => setTimeout(r, 250)); return 1`);
+        const state = (p) => J(p, `const d = document.querySelector('.onb-card'); const st = await chrome.storage.local.get(['layout', 'onboard']);
+          const main = HBTree.findRole(root, 'main'); let sc = null; walk(main, n => { if (!sc && n.type === 'shortcuts') sc = n; });
+          return { open: !!d, title: d?.querySelector('h3')?.textContent, step: d?.querySelector('.onb-n')?.textContent, opts: [...(d?.querySelectorAll('.onb-opt') || [])].map(o => o.dataset.v + (o.getAttribute('aria-pressed') === 'true' ? '*' : '')),
+            types: (main?.kids || []).map(n => n.type), mode: page.mode, src: sc?.source || null, saved: !!st.layout, rec: st.onboard || null, focus: document.activeElement?.className || '', perm: window.__perm,
+            hint: d?.querySelector('.onb-hint')?.textContent || '', msg: d?.querySelector('.onb-msg')?.textContent || '' }`);
+        // ---------- 完成 ----------
+        const a = await open();
+        await wait(a, 700);
+        let s = await state(a);
+        want(s.open && s.title === '欢迎使用 Homebase' && s.step === '第 1 步，共 3 步' && JSON.stringify(s.opts) === '["chrome*","research","dev","work","minimal"]' && /onb-next/.test(s.focus),
+          '全新安装弹出引导：5 个起点，默认像 Chrome，焦点在「下一步」：' + JSON.stringify(s));
+        want(JSON.stringify(s.types) === '["logo","search","shortcuts"]' && !s.saved && !s.rec, '一开始是默认主页，什么都没存：' + JSON.stringify(s));
+        const mode0 = s.mode;
+        want(await J(a, `const d = document.querySelector('.onb-card'); return d.getAttribute('role') === 'dialog' && d.getAttribute('aria-modal') === 'true'`), '是模态对话框');
+        await click(a, '.onb-opt[data-v="dev"]');
+        s = await state(a);
+        want(s.types.includes('worldclock') && s.opts[2] === 'dev*' && /onb-opt/.test(s.focus) && !s.saved, '选「开发」：后面的页面马上换、焦点留在选中的那个、还没保存：' + JSON.stringify(s));
+        await click(a, '.onb-next');
+        s = await state(a);
+        want(s.step === '第 2 步，共 3 步' && JSON.stringify(s.opts) === '["default*","bookmarks","top"]' && s.src === 'list', '第 2 步：网站从哪来：' + JSON.stringify(s));
+        await click(a, '.onb-opt[data-v="bookmarks"]');
+        want((await state(a)).src === 'bookmarks', '选书签栏');
+        want(JSON.stringify((await state(a)).perm) === '[]', '还没请求任何权限');
+        await click(a, '.onb-opt[data-v="top"]'); await wait(a, 300);
+        s = await state(a);
+        want(s.src === 'top' && s.opts[2] === 'top*' && JSON.stringify(s.perm) === '["topSites"]', '选最常访问：这时才请求读取最常访问的网站：' + JSON.stringify(s));
+        await click(a, '.onb-next');
+        s = await state(a);
+        want(s.step === '第 3 步，共 3 步' && JSON.stringify(s.opts) === '["keep*","auto","light","dark"]' && /⌘K|Ctrl\+K/.test(await J(a, `return document.querySelector('.onb-tips').textContent`)), '第 3 步：颜色和提示：' + JSON.stringify(s));
+        const devMode = (await state(a)).mode;
+        await click(a, '.onb-opt[data-v="light"]');
+        want(devMode === 'dark' && (await state(a)).mode === 'light', '「开发」本来是深色，选浅色后页面马上换：' + devMode);
+        await click(a, '.onb-card .row button:not(.primary):not(.onb-skip)'); // 上一步
+        want((await state(a)).step === '第 2 步，共 3 步' && (await state(a)).src === 'top', '上一步：选过的还在');
+        await click(a, '.onb-next');
+        await click(a, '.onb-next'); await wait(a, 600);
+        s = await state(a);
+        want(!s.open && s.saved && s.types.includes('worldclock') && s.mode === 'light' && s.src === 'top', '完成：保存了：' + JSON.stringify(s));
+        want(s.rec && s.rec.done === 'done' && s.rec.start === 'dev' && s.rec.sites === 'top' && s.rec.mode === 'light' && Number.isInteger(s.rec.secs) && s.rec.secs < 60, '记下了选了什么、用了几秒：' + JSON.stringify(s.rec));
+        const st1 = await J(a, `const L = (await chrome.storage.local.get('layout')).layout; return [L.page.mode, JSON.stringify(L.root).includes('worldclock'), [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')]`);
+        want(st1[0] === 'light' && st1[1] && /主页设置好了/.test(st1[2]) && /撤销/.test(st1[2]), '存下的布局和提示：' + JSON.stringify(st1));
+        await J(a, `[...document.querySelectorAll('.toast button')].find(x => x.textContent === '撤销').click(); await new Promise(r => setTimeout(r, 500)); return 1`);
+        s = await state(a);
+        want(JSON.stringify(s.types) === '["logo","search","shortcuts"]' && s.mode === mode0, '一次撤销回到默认主页（颜色也回去）：' + JSON.stringify(s));
+        await J(a, `flushSave(); return 1`);
+        await open(null, a); await wait(a, 700);
+        want(!(await state(a)).open, '完成以后重开不再弹');
+        want(!(await J(a, `return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(a, `return window.__hbErrors`)));
+        // ---------- 最快：三次点击 ----------
+        const q = await open();
+        await wait(q, 700);
+        const t0 = Date.now();
+        for (let i = 0; i < 3; i++) await click(q, '.onb-next');
+        await wait(q, 300);
+        s = await state(q);
+        want(!s.open && s.saved && s.rec?.done === 'done' && s.rec.start === 'chrome' && JSON.stringify(s.types) === '["logo","search","shortcuts"]' && Date.now() - t0 < 10000, '连点三次「下一步 / 完成」就有可用的主页：' + JSON.stringify(s));
+        // ---------- 拒绝权限、极简起点 ----------
+        const d = await open({ ...FRESH, deny: true });
+        await wait(d, 700);
+        await click(d, '.onb-next');
+        await click(d, '.onb-opt[data-v="top"]'); await wait(d, 300);
+        s = await state(d);
+        want(s.src === 'list' && s.opts[0] === 'default*' && /没有允许读取/.test(s.msg) && s.open, '拒绝读取最常访问：留在原来的选择、说明一下、还能继续：' + JSON.stringify(s));
+        await click(d, '.onb-card .row button:not(.primary):not(.onb-skip)');
+        await click(d, '.onb-opt[data-v="minimal"]');
+        await click(d, '.onb-next');
+        s = await state(d);
+        want(s.opts.length === 0 && /没有网站图标/.test(s.hint), '极简起点：没有网站图标，就不问网站从哪来：' + JSON.stringify(s));
+        // ---------- 跳过 ----------
+        await click(d, '.onb-skip'); await wait(d, 400);
+        s = await state(d);
+        want(!s.open && !s.saved && s.rec?.done === 'skip' && JSON.stringify(s.types) === '["logo","search","shortcuts"]' && s.mode === mode0, '跳过：换回默认主页、不保存、记下跳过：' + JSON.stringify(s));
+        want(/先用默认的主页/.test(await J(d, `return [...document.querySelectorAll('.toast')].map(t => t.textContent).join('|')`)), '跳过后有提示怎么以后再换');
+        await open(null, d); await wait(d, 700);
+        want(!(await state(d)).open, '跳过以后重开不再弹');
+        // ---------- Esc ----------
+        const e = await open();
+        await wait(e, 700);
+        await click(e, '.onb-opt[data-v="research"]');
+        await J(e, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await new Promise(r => setTimeout(r, 400)); return 1`);
+        s = await state(e);
+        want(!s.open && !s.saved && s.rec?.done === 'skip' && JSON.stringify(s.types) === '["logo","search","shortcuts"]', 'Esc 也是跳过：' + JSON.stringify(s));
+        want([a, q, d, e].length && JSON.stringify(s.perm) === '[]', '没选最常访问就不请求任何权限');
+        // ---------- 已有布局不弹 ----------
+        const o = await open({ ...typical(), onboard: true });
+        await wait(o, 700);
+        want(!(await state(o)).open, '已经有布局（比如从别的版本升级）不弹');
+        for (const p of [q, d, e, o]) want(!(await J(p, `return (window.__hbErrors || []).length`)), '没有报错：' + JSON.stringify(await J(p, `return window.__hbErrors`)));
+      } finally { for (const p of pages) await p.close().catch(() => {}); }
+      return fails;
+    },
+  },
+  {
     name: 'habit-tracker',
     desc: '习惯追踪（HB-052 拆出来的第一项）：空的时候有提示、回车加习惯后输入框还在焦点上、今天打卡和补前几天、连续天数和今天完成几个、改名、名字清空就删、显示 14 天、过了零点换成新的一天、改完就存（重开页面还在）、另一个标签页跟着变、能撤销、坏数据不出错、最多 12 个、隐私模式换成占位、分享时去掉内容、没有弹窗和报错',
     async run(b, origin) {

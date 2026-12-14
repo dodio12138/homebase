@@ -27,6 +27,7 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 - **Missing site icons**: when Chrome has no cached icon for a site, Homebase may request that site's own `/favicon.ico`. If you choose "Then use Google" under "If icon is missing" (Edit → Page), the site's domain is sent to Google's favicon service. Choose "Use letter" to make no icon requests at all.
 - **Google apps menu**: product icons are loaded from Google's static image servers (`gstatic.com`).
 - **Lay out with AI**: Homebase sends nothing and connects to no AI. "Copy prompt" only puts a prompt on your clipboard; it contains what you typed and the list of modules, not your current page. Whether you paste it into an AI service, and which one, is up to you.
+- **First-run guide**: the three-step guide on a new install sends nothing. It stores your choices and how many seconds it took only on this computer (`onboard` in local storage). It asks to read your most visited sites only if you choose "Most visited", and you can say no.
 
 ## Contact
 
@@ -63,6 +64,7 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 - **缺少的网站图标**：Chrome 没有缓存某个网站的图标时，Homebase 可能会向这个网站要它自己的 `/favicon.ico`。如果你在「编辑 → 页面」的「缺图标时」里选了「再用 Google」，网站的域名会发给 Google 的图标服务。选「用字母」就完全不请求图标。
 - **Google 应用菜单**：产品图标从 Google 的静态图片服务器（`gstatic.com`）加载。
 - **用 AI 写布局**：Homebase 什么都不发出，也不连接任何 AI。「复制提示词」只把一段提示词放到剪贴板，里面是你写的要求和模块说明，不含你现在的页面内容。要不要粘到 AI 服务里、粘到哪个，由你决定。
+- **首次安装的引导**：三步引导什么都不发出。选了什么、用了几秒只存在这台电脑（本地存储里的 `onboard`）。只有选「最常访问」时才请求读取最常访问的网站，可以不允许。
 
 ## 联系
 

@@ -1849,6 +1849,7 @@ function closeGroupDlg() {
   if (!grpDlg) return;
   const d = grpDlg; grpDlg = null; d.el.inert = true; hideAnim(d.el); setTimeout(() => d.el.remove(), 200); // 淡出时就不能再点（HB-033）
   d.back?.focus?.();
+  d.onClose?.(); // 关掉时要做的事（引导：没点完成就当作跳过）
 }
 function groupOverlay(title, body, foot) {
   closeGroupDlg();
@@ -4260,6 +4261,97 @@ function recipeDlg(r) {
     el('div', { className: 'row' }, el('button', { type: 'button', textContent: i18n('取消'), onclick: closeGroupDlg }), go));
   paint(); go.focus();
 }
+/* ---------- 首次安装的三步引导（HB-017）：起点 → 网站从哪来 → 颜色 ----------
+   每选一下，后面的页面就跟着换（不保存）；点「完成」才保存，一次撤销全部回来；跳过、Esc、点外面都换回原来的默认主页。
+   不强制任何权限：只有选「最常访问」时才请求读取最常访问的网站，不允许也能继续。记录存在 storage.local.onboard（只在这台电脑） */
+let onb = null; // { base: { page, root }, c, step, t0, done, thumbs, box, foot }
+const onbStarts = () => ['chrome', ...RECIPES.map(r => r.id)];
+function onbBuild(c) {
+  const r = RECIPES.find(x => x.id === c.start);
+  let p = clone(onb.base.page);
+  const rt = clone(onb.base.root), host = HBTree.findRole(rt, 'main') || rt;
+  if (r) { p = HBTheme.apply(p, recipeTheme(r), DEFAULT_PAGE, { keepBackground: false }); host.kids = recipeKids(r); }
+  let sc = null; walk(host, n => { if (!sc && n.type === 'shortcuts') sc = n; });
+  if (sc && c.sites === 'bookmarks') Object.assign(sc, { source: 'bookmarks', folder: '', sub: false });
+  if (sc && c.sites === 'top') sc.source = 'top';
+  if (c.mode !== 'keep') p.mode = c.mode;
+  return { page: p, root: rt, hasSites: !!sc };
+}
+function onboardDlg() {
+  if (onb) return;
+  onb = { base: { page: clone(page), root: clone(root) }, c: HBOnboard.clean(null, onbStarts()), step: 0, t0: Date.now(), done: false };
+  const kidsOf = (rt) => (HBTree.findRole(rt, 'main') || rt).kids || [];
+  onb.thumbs = { chrome: themeThumb(onb.base.page, kidsOf(onb.base.root)) };
+  for (const r of RECIPES) onb.thumbs[r.id] = themeThumb(HBTheme.apply(onb.base.page, recipeTheme(r), DEFAULT_PAGE, { keepBackground: false }), recipeKids(r));
+  onb.box = el('div', { className: 'onb' }); onb.foot = el('div', { className: 'row onb-foot' });
+  const card = groupOverlay(i18n('欢迎使用 Homebase'), onb.box, onb.foot);
+  card.classList.add('onb-card');
+  grpDlg.onClose = onbClosed;
+  onbStep();
+}
+function onbSet(k, v) { onb.c = HBOnboard.clean({ ...onb.c, [k]: v }, onbStarts()); onbStep(k); }
+function onbStep(focusK) {
+  const { c, step } = onb, b = onbBuild(c);
+  page = b.page; root = b.root; render(); // 后面的页面跟着换，先不保存
+  const pick = (k, v, label, desc, extra, run) => el('button', { type: 'button', className: 'onb-opt' + (c[k] === v ? ' on' : ''), ariaPressed: String(c[k] === v), dataset: { k, v },
+    onclick: run || (() => onbSet(k, v)) }, extra || null, el('span', { className: 'onb-t' }, el('strong', { textContent: label }), desc ? el('small', { textContent: desc }) : null));
+  const head = (t, hint) => [el('h4', { className: 'onb-h', textContent: t }), el('p', { className: 'ghint onb-hint', textContent: hint })];
+  let parts;
+  if (step === 0) {
+    parts = [...head(i18n('选一个起点'), i18n('先选一个，马上就能用；以后随时都能改。')),
+      el('div', { className: 'onb-grid', role: 'group', ariaLabel: i18n('起点') },
+        pick('start', 'chrome', i18n('像 Chrome'), i18n('搜索框和常用网站，和原来的新标签页差不多'), onb.thumbs.chrome.cloneNode(true)),
+        ...RECIPES.map(r => pick('start', r.id, i18n(r.name), i18n(r.desc), onb.thumbs[r.id].cloneNode(true))))];
+  } else if (step === 1) {
+    const topDesc = chrome.topSites ? i18n('按你常去的网站自动列出') : i18n('按你常去的网站自动列出；会问你是否允许读取，不允许也没关系');
+    const top = pick('sites', 'top', i18n('最常访问'), topDesc, null, async () => { // 点了才请求；不允许就留在原来的选择
+      if (!chrome.topSites && !(await chrome.permissions?.request({ permissions: ['topSites'] }).catch(() => false))) {
+        onb.msg = i18n('没有允许读取，先用别的；以后可以在网站图标的设置里改。'); return onbStep('sites');
+      }
+      onbSet('sites', 'top');
+    });
+    parts = [...head(i18n('网站从哪来'), b.hasSites ? i18n('主页上的网站图标显示哪些网站。') : i18n('这个起点没有网站图标；以后可以在编辑里加。'))];
+    if (b.hasSites) parts.push(el('div', { className: 'onb-list', role: 'group', ariaLabel: i18n('网站从哪来') },
+      pick('sites', 'default', c.start === 'chrome' ? i18n('常用网站') : i18n('起点自带的网站'), i18n('先放几个，以后可以加、删、改')),
+      pick('sites', 'bookmarks', i18n('书签栏'), i18n('显示 Chrome 书签栏里的网站；在主页上改也会改书签')),
+      top));
+  } else {
+    parts = [...head(i18n('颜色'), i18n('选浅色还是深色；以后可以在「主题」里换别的。')),
+      el('div', { className: 'onb-list onb-modes', role: 'group', ariaLabel: i18n('颜色') },
+        pick('mode', 'keep', i18n('用起点的颜色')), pick('mode', 'auto', i18n('跟随系统')), pick('mode', 'light', i18n('浅色')), pick('mode', 'dark', i18n('深色'))),
+      el('ul', { className: 'onb-tips' },
+        el('li', { textContent: i18n('想改哪里：点右下角的铅笔，任何模块都能改、能拖') }),
+        el('li', { textContent: i18nf('找功能：按 {0} 打开命令面板', IS_MAC ? '⌘K' : 'Ctrl+K') }),
+        el('li', { textContent: i18n('从别的电脑搬过来：在编辑里的「更多 › 备份与迁移」导入备份') }))];
+  }
+  if (onb.msg) { parts.push(el('p', { className: 'onb-msg', role: 'status', textContent: onb.msg })); onb.msg = ''; }
+  onb.box.replaceChildren(...parts);
+  const last = step === 2;
+  const next = el('button', { type: 'button', className: 'primary onb-next', textContent: last ? i18n('完成') : i18n('下一步'), onclick: () => { if (last) onbFinish(); else { onb.step++; onbStep(); } } });
+  onb.foot.replaceChildren(...[
+    el('button', { type: 'button', className: 'onb-skip', textContent: i18n('跳过'), title: i18n('先用默认的主页，以后再改'), onclick: closeGroupDlg }),
+    el('span', { className: 'onb-n', textContent: i18nf('第 {0} 步，共 3 步', step + 1) }),
+    step ? el('button', { type: 'button', textContent: i18n('上一步'), onclick: () => { onb.step--; onbStep(); } }) : null,
+    next].filter(Boolean));
+  (focusK && onb.box.querySelector(`.onb-opt[data-k="${focusK}"].on`) || next).focus();
+}
+function onbFinish() {
+  const c = onb.c, b = onbBuild(c);
+  onb.done = true;
+  closeGroupDlg();
+  page = b.page; root = b.root; selId = null;
+  commit(); // 一次撤销回到原来的默认主页
+  chrome.storage.local.set({ onboard: HBOnboard.record('done', c, Date.now() - onb.t0, Date.now()) }).catch(() => {});
+  onb = null;
+  toast(i18n('主页设置好了。点右下角的铅笔可以随时修改'), { t: i18n('撤销'), run: undo }, 8000);
+}
+function onbClosed() {
+  if (!onb || onb.done) return;
+  page = onb.base.page; root = onb.base.root; render(); // 换回原来的默认主页，不保存
+  chrome.storage.local.set({ onboard: HBOnboard.record('skip', onb.c, Date.now() - onb.t0, Date.now()) }).catch(() => {});
+  onb = null;
+  toast(i18n('先用默认的主页。以后想换样子，可以在编辑里的「主题」套用主页配方'), null, 6000);
+}
 /* 官方模板目录（HB-038）：读扩展自带的 catalog/index.json（纯数据，离线），列出官方主题和主页配方，
    每条有预览图、作者、版本、许可和兼容信息；套用走扩展自带的主题 / 配方（配方先看预览），也可以下载模板文件（摘要对得上才下载） */
 let catalogFilter = 'all';
@@ -6221,7 +6313,7 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta', 'privacy']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium, privacy: pvRaw }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta', 'privacy', 'onboard']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium, privacy: pvRaw, onboard: onbRaw }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   shelf = HBShelf.clean(shRaw).shelf; // 继续工作（HB-033）
   privacy = HBPrivacy.clean(pvRaw); privBar(); // 在第一次画之前：隐私模式开着时私人内容一次也不画出来
@@ -6315,6 +6407,8 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if (dn) setTimeout(save, 0);
   await render();
   bootDone();
+  // 首次安装的三步引导（HB-017）：全新安装、没从同步拿到别的电脑的布局、以前没完成也没跳过过
+  if (!SAFE && location.hash !== '#edit' && HBOnboard.should({ fresh, fromRemote: !!remote && layout === remote, state: onbRaw })) setTimeout(onboardDlg, 250);
   if (dn) dayNightToast(dn);
   if (autoFrom) autoToast(autoFrom);
   scheduleDayNight(); scheduleAuto();

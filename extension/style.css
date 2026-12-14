@@ -1184,3 +1184,26 @@ html[data-mode=dark] .pj-due.late{color:#f2b8b5}
 .ai-dlg .ai-err{color:#b3261e;min-height:1em;margin:6px 0 0}
 html[data-mode=dark] .ai-dlg .ai-err{color:#f2b8b5}
 html[data-mode=dark] .ai-dlg textarea{color-scheme:dark}
+/* 首次安装的三步引导（HB-017） */
+.overlay .card.gcard.onb-card{width:min(760px,94vw)}
+.onb{overflow:auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:2px}
+.onb .onb-h{margin:0;font-size:15px;color:var(--ui-fg)}
+.onb .onb-hint{margin:-4px 0 2px}
+.onb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.onb-list{display:flex;flex-direction:column;gap:8px}
+.onb-modes{display:grid;grid-template-columns:repeat(4,1fr)}
+.onb-opt{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--ui-line);border-radius:12px;background:var(--ui-bg);color:var(--ui-fg);font:inherit;text-align:left;cursor:pointer}
+.onb-list .onb-opt{padding:10px 12px}
+.onb-modes .onb-opt{text-align:center;align-items:center}
+.onb-opt:hover{background:var(--ui-hover)}
+.onb-opt.on{border-color:var(--ui-accent);box-shadow:0 0 0 1.5px var(--ui-accent)}
+.onb-opt:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
+.onb-opt .tp{width:100%;box-sizing:border-box;height:86px;pointer-events:none}
+.onb-t{display:flex;flex-direction:column;gap:2px}
+.onb-t strong{font-size:13.5px}
+.onb-t small{font-size:12px;color:var(--ui-muted);line-height:1.45}
+.onb-tips{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:var(--ui-muted);line-height:1.7}
+.onb-msg{margin:0;font-size:12.5px;color:var(--ui-fg);background:var(--ui-soft);border-radius:8px;padding:6px 10px}
+.onb-foot{align-items:center}
+.onb-foot .onb-skip{margin-right:auto}
+.onb-foot .onb-n{font-size:12px;color:var(--ui-muted)}

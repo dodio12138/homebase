@@ -132,6 +132,13 @@ async function fresh(c, dir) {
   // 界面语言跟随浏览器：和浏览器实际报告的语言比（Linux 上的 Chrome 按 LANGUAGE 环境变量，不看 --lang）
   const lang = await nt.ev(`({ page: document.documentElement.lang, nav: navigator.language })`);
   if (lang.page !== (lang.nav.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en')) fails.push(`界面语言是 ${lang.page}，浏览器语言是 ${lang.nav}，没有跟随`);
+  // 首次安装的三步引导（HB-017）：弹出来；跳过后不写布局，只记下跳过
+  const onb = await nt.ev(`(async () => { for (let i = 0; i < 40 && !document.querySelector('.onb-card'); i++) await new Promise(r => setTimeout(r, 100));
+    const shown = !!document.querySelector('.onb-card'); document.querySelector('.onb-skip')?.click(); await new Promise(r => setTimeout(r, 600));
+    const st = await chrome.storage.local.get(['layout', 'onboard']); return { shown, layout: JSON.stringify(st.layout ?? null), done: st.onboard?.done || null, perms: (await chrome.permissions.getAll()).permissions }; })()`);
+  if (!onb.shown) fails.push('全新安装没有弹出引导');
+  if (onb.layout !== 'null' || onb.done !== 'skip') fails.push(`跳过引导后：布局 ${onb.layout.slice(0, 40)}，记录 ${onb.done}`);
+  if (onb.perms.includes('history') || onb.perms.includes('topSites')) fails.push('引导里没选就有了 history / topSites');
   await nt.close();
   // 工具栏弹窗
   const pop = await open(c, `chrome-extension://${id}/popup.html`, POPUP_READY);
@@ -141,6 +148,7 @@ async function fresh(c, dir) {
   // 再开一个新标签页：用的是存储里的布局，不报错
   const again = await open(c, `chrome-extension://${id}/index.html`, PAGE_READY);
   if (!again.ok || again.errors.length) fails.push('第二次打开新标签页失败：' + again.errors.join('；'));
+  if (await again.ev(`new Promise(r => setTimeout(() => r(!!document.querySelector('.onb-card')), 1000))`)) fails.push('跳过引导后再打开还弹');
   await again.close();
   return { fails, notes: [`扩展 ID ${id}`] };
 }

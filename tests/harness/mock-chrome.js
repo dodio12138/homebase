@@ -9,7 +9,9 @@
   let st = null;
   try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (_) {}
   if (!st) {
-    st = { local: SEED.local || {}, sync: SEED.sync || {}, bookmarks: SEED.bookmarks || defaultTree(), granted: SEED.granted || [], nid: 100000 };
+    // 首次安装的引导（HB-017）会挡住页面：测试默认当作已经跳过过；SEED.onboard 为 true 时才显示（场景 onboarding）
+    const ONB = SEED.onboard ? {} : { onboard: { v: 1, at: 0, done: 'skip', start: 'chrome', sites: 'default', mode: 'keep', secs: null } };
+    st = { local: { ...ONB, ...(SEED.local || {}) }, sync: SEED.sync || {}, bookmarks: SEED.bookmarks || defaultTree(), granted: SEED.granted || [], nid: 100000 };
     // SEED.ls：页面自己的 localStorage 里预先放的值（比如上次启动失败的计数）
     for (const [k, v] of Object.entries(SEED.ls || {})) { try { localStorage.setItem(k, v); } catch (_) {} }
   }
