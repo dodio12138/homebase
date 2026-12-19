@@ -8,6 +8,8 @@ import { openHomebase } from './hb.mjs';
 import { toJson } from './json.mjs';
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
+// 现在的版本号（manifest.json）：模板目录按它生成，测试里「当前版本」都用它，改版本号时不用改测试
+const APPV = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'extension', 'manifest.json'), 'utf8')).version;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const typical = () => JSON.parse(readFileSync(join(FIX, 'v4-typical.json'), 'utf8')).seed;
 
@@ -2895,13 +2897,13 @@ export const SCENARIOS = [
         await a.front();
         // 记下页面发出的请求：只能读扩展自己的文件
         await a.eval(`(() => { window.__req = []; const of = window.fetch; window.__of = of; window.fetch = (u, ...x) => { window.__req.push(String(u)); return (window.__fakeFetch?.(String(u)) || of(u, ...x)); }; return 1; })()`);
-        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); return 1; })()`);
+        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '${APPV}' }); return 1; })()`);
         // A. 打开
         await openCat();
         let d = await dlg();
         want(d?.title === '模板目录' && d.focus === '全部' && d.items.length === 11, '目录对话框：' + JSON.stringify(d && [d.title, d.focus, d.items.length]));
         want(d && !d.unnamed.length && !d.low.length, '目录没有无名控件、对比度够：' + JSON.stringify(d && [d.unnamed, d.low]));
-        want(d?.items.every(i => /^Homebase · 版本 1\.0\.0 · MIT 许可 · 适用于 Homebase 2\.2\.9 及以后$/.test(i.m) && i.thumb > 0 && !i.off && !i.why), '每条都有作者、版本、许可、适用版本和预览图：' + JSON.stringify(d?.items.slice(0, 2)));
+        want(d?.items.every(i => i.m === `Homebase · 版本 1.0.0 · MIT 许可 · 适用于 Homebase ${APPV} 及以后` && i.thumb > 0 && !i.off && !i.why), '每条都有作者、版本、许可、适用版本和预览图：' + JSON.stringify(d?.items.slice(0, 2)));
         want(d?.items.filter(i => i.k === '主题').length === 7 && d.items.filter(i => i.k === '主页配方').map(i => i.n).join() === '研究,开发,工作,极简', '7 个主题、4 个配方：' + JSON.stringify(d?.items.map(i => i.n)));
         // B. 筛选
         await seg('主页配方'); d = await dlg(); want(d.items.length === 4 && d.items.every(i => i.k === '主页配方'), '只看配方：' + d.items.length);
@@ -2952,7 +2954,7 @@ export const SCENARIOS = [
         want(pal.some(r => r.includes('模板目录…')), '命令面板里应该有「模板目录…」命令：' + JSON.stringify(pal));
         // K. 英文
         await J(`page.lang = 'en'; save(); flushSave(); return 1`); await a.eval(`location.reload()`).catch(() => {}); await sleep2(2500);
-        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); return 1; })()`);
+        await a.eval(`(() => { const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '${APPV}' }); return 1; })()`);
         await J(`setEditing(true); tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#sideBody button')].find(x => x.textContent === 'Template catalog…').click(); return 1`);
         await until(`${card}?.querySelector('.cat-item')`);
         d = await dlg();
@@ -4786,7 +4788,7 @@ export const SCENARIOS = [
       const SECRETS = ['我的秘密', '小明的主页', 'secret-token-123', 'private-feed.example', 'me-avatar.example', '火星城', '加油小明', 'intranet-tok'];
       try {
         await a.front();
-        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); }`);
+        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '${APPV}' }); }`);
         // 放进一些个人内容
         await J(`page.title = '小明的主页'; page.css = '.x{background:url(https://cdn.example.net/a.png)}';
           let sc; walk(root, n => { if (n.type === 'note') n.text = '我的秘密'; if (n.type === 'shortcuts' && !sc) sc = n; });
@@ -4807,7 +4809,7 @@ export const SCENARIOS = [
         await J(`const c = ${card}; const [n, au] = c.querySelectorAll('.glabel input'); n.value = 'Study desk'; au.value = 'Ada'; return 1`);
         let f = await grab(`[...${card}.querySelectorAll('.row button')].pop().click()`);
         const fj = JSON.stringify(f || {});
-        want(f?.kind === 'layout' && f.tpl === 1 && f.v === 4 && f.meta?.name === 'Study desk' && f.meta?.author === 'Ada' && f.meta?.appVersion === '2.2.9' && Array.isArray(f.requires?.modules), '分享文件应该是布局模板：' + fj.slice(0, 200));
+        want(f?.kind === 'layout' && f.tpl === 1 && f.v === 4 && f.meta?.name === 'Study desk' && f.meta?.author === 'Ada' && f.meta?.appVersion === APPV && Array.isArray(f.requires?.modules), '分享文件应该是布局模板：' + fj.slice(0, 200));
         for (const t of SECRETS) want(!fj.includes(t), '分享文件里不该有：' + t);
         want(f?.page?.css?.includes('cdn.example.net') && f.page.title === '新标签页', '默认带 CSS、标题换成默认：' + JSON.stringify(f?.page && [f.page.css, f.page.title]));
         want(!(await a.eval(`!!${card}`)) && await until(`/已导出分享用的布局/.test(document.querySelector('.toast')?.textContent || '')`), '下载后对话框关掉、有提示');
@@ -4866,7 +4868,7 @@ export const SCENARIOS = [
       try {
         await a.front();
         // 测试服务器的版本号不是数字（vtest），换成一个真实的样子
-        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '2.2.9' }); }`);
+        await a.eval(`{ const og = chrome.runtime.getManifest; chrome.runtime.getManifest = () => ({ ...og(), version: '${APPV}' }); }`);
         // A. 导出组件
         const comp = await grab(`let n; walk(root, x => { if (!n && x.type === 'clock') n = x; }); exportNode(n)`);
         want(comp.app === 'Homebase' && comp.kind === 'component' && comp.tpl === 1 && comp.v === 4 && comp.node?.type === 'clock' && comp.meta?.name && /^\d+\.\d+\.\d+$/.test(comp.meta.appVersion) && comp.requires?.app === comp.meta.appVersion && JSON.stringify(comp.requires.modules) === '["clock"]', '导出的组件文件不对：' + JSON.stringify(comp).slice(0, 300));

@@ -8,7 +8,7 @@
     "desc": "白底蓝色，接近 Chrome 自带的新标签页",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.2.9"
+    "appVersion": "2.3.0"
   },
   "tokens": {
     "mode": "light",
@@ -31,6 +31,6 @@
   "name": "经典",
   "desc": "白底蓝色，接近 Chrome 自带的新标签页",
   "requires": {
-    "app": "2.2.9"
+    "app": "2.3.0"
   }
 }

@@ -102,7 +102,7 @@ Replaces the new tab page with a customizable start page.
 
 | Permission | Why it is needed |
 |---|---|
-| `bookmarks` | Show the bookmarks bar, bookmark folders and bookmark cards, and let the user edit a bookmark folder that backs a shortcuts module. |
+| `bookmarks` | Show the bookmarks bar, bookmark folders and bookmark cards, and let the user edit a bookmark folder that backs a shortcuts module. On a fresh install, copy the sites on the bookmarks bar onto the default page (read only). |
 | `favicon` | Show site icons for shortcuts and bookmarks from Chrome's own favicon cache. |
 | `storage`, `unlimitedStorage` | Save the layout, notes, to-dos and the background image on this computer; optional sync of the layout through the user's Chrome account. |
 | `activeTab` | The toolbar popup reads the current tab's title and URL so the user can add it to the start page. |

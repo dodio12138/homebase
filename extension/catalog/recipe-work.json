@@ -8,7 +8,7 @@
     "desc": "经典主题：今日专注、待办、日历、常用办公网站和会议记录",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.2.9"
+    "appVersion": "2.3.0"
   },
   "page": {
     "mode": "light",
@@ -125,7 +125,7 @@
     ]
   },
   "requires": {
-    "app": "2.2.9",
+    "app": "2.3.0",
     "modules": [
       "box",
       "calendar",

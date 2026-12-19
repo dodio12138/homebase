@@ -8,7 +8,7 @@
     "desc": "纸张主题：文献网站、阅读清单、研究笔记、稍后读和截稿倒计时",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.2.9"
+    "appVersion": "2.3.0"
   },
   "page": {
     "mode": "tint",
@@ -132,7 +132,7 @@
     ]
   },
   "requires": {
-    "app": "2.2.9",
+    "app": "2.3.0",
     "modules": [
       "box",
       "clock",

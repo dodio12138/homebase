@@ -14,7 +14,8 @@ const ext = (p) => new URL('../../extension/' + p, import.meta.url);
 const index = JSON.parse(readFileSync(ext('catalog/index.json'), 'utf8'));
 const app = readFileSync(ext('app.js'), 'utf8');
 const TYPES = [...app.matchAll(/^ {2}([a-z]+): (?:defMod\('[a-z]+', )?\{\n {4}name: i18n\(/gm)].map(m => m[1]);
-const ctx = { appVersion: '2.2.9', themes: T.BUILTIN.map(t => t.id), recipes: R.LIST.map(r => r.id), types: TYPES };
+const APPV = JSON.parse(readFileSync(ext('manifest.json'), 'utf8')).version; // 现在的版本号：目录按它生成
+const ctx = { appVersion: APPV, themes: T.BUILTIN.map(t => t.id), recipes: R.LIST.map(r => r.id), types: TYPES };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 test('目录文件和生成结果完全一致，catalog/ 里没有多余的文件；换一天生成也一样', () => {
@@ -46,7 +47,7 @@ test('每个条目的文件：大小、摘要对得上；主题文件能当主�
     assert.equal(d.meta.author, 'Homebase'); assert.equal(d.meta.license, 'MIT');
     if (e.kind === 'theme') assert.equal(T.classify(d), 'theme', e.file);
     else {
-      const x = Tpl.inspect(d, { types: TYPES, appVersion: '2.2.9' });
+      const x = Tpl.inspect(d, { types: TYPES, appVersion: APPV });
       assert.equal(x.ok, true, e.file + JSON.stringify(x));
       assert.deepEqual([x.unknown, x.permissions, x.hosts, x.hasCss], [[], [], [], false], e.file);
     }

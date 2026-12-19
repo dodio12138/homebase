@@ -8,7 +8,7 @@
     "desc": "终端主题：开发文档、今天的任务、命令草稿和几个时区",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.2.9"
+    "appVersion": "2.3.0"
   },
   "page": {
     "mode": "dark",
@@ -123,7 +123,7 @@
     ]
   },
   "requires": {
-    "app": "2.2.9",
+    "app": "2.3.0",
     "modules": [
       "box",
       "clock",
