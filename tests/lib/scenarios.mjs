@@ -2102,6 +2102,66 @@ export const SCENARIOS = [
     },
   },
   {
+    name: 'first-install-sites',
+    desc: '全新安装时默认主页放用户自己的网站：先书签栏（书签栏上直接放的、再文件夹第一层的），不够用最常访问的补，都没有才用自带的；是复制的、不改书签、先不保存；已有布局不动；引导第 2 步写明放了几个；引导和「更多 › 关于」里说明怎么隐藏 Chrome 底部的「自定义 Chrome」那一栏',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const L = (id, title, url) => ({ id: String(id), title, url }), F = (id, title, children) => ({ id: String(id), title, children });
+      const emptyBar = F(0, '', [F(1, '书签栏', [F(10, '空文件夹', [])]), F(2, '其他书签', [L(3, 'Other', 'https://other.example/')])]);
+      const look = async (seed) => {
+        const { page: a } = await openHomebase(b, origin, { seed });
+        try {
+          return JSON.parse(await a.eval(`(async () => { await new Promise(r => setTimeout(r, 400)); let sc = null; walk(root, n => { if (!sc && n.type === 'shortcuts') sc = n; });
+            const st = await chrome.storage.local.get('layout');
+            return JSON.stringify({ src: sc?.source, urls: (sc?.links || []).map(l => l.url), titles: (sc?.links || []).map(l => l.title), shown: document.querySelectorAll('.node[data-type=shortcuts] a[href]').length,
+              saved: !!st.layout, errs: (window.__hbErrors || []).length }); })()`));
+        } finally { await a.close(); }
+      };
+      // 1. 书签栏有网站：先放书签栏上直接放的（Search），再各个文件夹第一层的；最多 10 个
+      let s = await look({ without: ['history'] });
+      want(s.src === 'list' && s.urls.length === 10 && s.urls[0] === 'https://search.example.com/' && s.urls[1] === 'https://example.com/' && !s.urls.includes('https://board.example.org/') && s.shown === 10,
+        '书签栏的网站放进来了（先直接放的，文件夹只看第一层，最多 10 个）：' + JSON.stringify(s));
+      want(!s.saved && !s.errs, '先不保存、没有报错：' + JSON.stringify(s));
+      // 2. 书签栏没有网站：用最常访问的（只要网页，chrome:// 不要）
+      s = await look({ bookmarks: emptyBar, without: ['history'] });
+      want(JSON.stringify(s.urls) === '["https://example.com/","https://www.wikipedia.org/","https://github.com/"]' && s.titles[0] === 'Example Domain', '书签栏是空的：用最常访问的：' + JSON.stringify(s));
+      // 3. 都没有（没给读取最常访问的权限）：用自带的几个
+      s = await look({ bookmarks: emptyBar, without: ['history', 'topSites'] });
+      want(s.urls[0] === 'https://www.youtube.com/' && s.urls.length === 5, '都没有：用自带的：' + JSON.stringify(s));
+      // 4. 已有布局（网站图标是自己的列表）：不动
+      const t = typical();
+      let want0 = null; JSON.stringify(t.local.layout, (k, v) => { if (!want0 && v && v.type === 'shortcuts') want0 = v; return v; });
+      want0.source = 'list';
+      s = await look(t);
+      want(s.src === 'list' && s.urls.length === 5 && JSON.stringify(s.urls) === JSON.stringify(want0.links.map(l => l.url)), '已有布局里的网站不变：' + JSON.stringify(s.urls));
+      // 5. 引导：第 2 步写明放了几个；第 3 步和「更多 › 关于」里有隐藏底栏的说明；在主页上删掉一个不影响书签
+      const { page: a } = await openHomebase(b, origin, { seed: { onboard: true, without: ['history', 'topSites'] } });
+      await a.front();
+      try {
+        const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
+        const click = (sel) => J(`document.querySelector(${JSON.stringify(sel)}).click(); await new Promise(r => setTimeout(r, 250)); return 1`);
+        await J(`await new Promise(r => setTimeout(r, 600)); return 1`);
+        await click('.onb-next');
+        const o = await J(`const d = document.querySelector('.onb-opt[data-v="default"]'); return [d?.querySelector('strong')?.textContent, d?.querySelector('small')?.textContent, d?.getAttribute('aria-pressed')]`);
+        want(o[0] === '你书签栏里的网站' && /已经放了 10 个/.test(o[1]) && /不影响书签/.test(o[1]) && o[2] === 'true', '第 2 步：默认选「你书签栏里的网站」，写明放了几个、不影响书签：' + JSON.stringify(o));
+        await click('.onb-next');
+        const tip = await J(`return [...document.querySelectorAll('.onb-tips li')].map(l => l.textContent).find(t => /自定义 Chrome/.test(t)) || null`);
+        want(tip && /右键/.test(tip) && /关不掉/.test(tip), '第 3 步说明怎么隐藏底部那一栏：' + tip);
+        await click('.onb-next');
+        const bm0 = await J(`return JSON.stringify(__hbMock.bookmarks)`);
+        const done = await J(`await new Promise(r => setTimeout(r, 500)); let sc = null; walk(root, n => { if (!sc && n.type === 'shortcuts') sc = n; }); sc.links.shift(); commit(); flushSave?.(); await new Promise(r => setTimeout(r, 400));
+          const st = await chrome.storage.local.get('layout'); let ss = null; JSON.stringify(st.layout, (k, v) => { if (!ss && v && v.type === 'shortcuts') ss = v; return v; }); return [ss?.links?.length, ss?.links?.[0]?.url]`);
+        want(done[0] === 9 && done[1] === 'https://example.com/', '完成后保存；在主页上删掉一个：' + JSON.stringify(done));
+        want(await J(`return JSON.stringify(__hbMock.bookmarks)`) === bm0, '书签没有变');
+        await J(`setEditing(true); await new Promise(r => setTimeout(r, 300)); document.querySelector('#side .tabs button[data-tab="more"]').click(); await new Promise(r => setTimeout(r, 400)); return 1`);
+        const about = await J(`return [...document.querySelectorAll('#side .hint')].map(h => h.textContent).find(t => /自定义 Chrome/.test(t)) || null`);
+        want(about === tip, '「更多 › 关于」里也有这条说明：' + about);
+        want(!(await J(`return (window.__hbErrors || []).length`)) && !(await J(`return __hbA11y.lowContrast().length`)), '没有报错、对比度够：' + JSON.stringify(await J(`return [window.__hbErrors, __hbA11y.lowContrast()]`)));
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
     name: 'data-samples',
     desc: '数据卡示例和本机密钥（HB-047）：GitHub 仓库、JSON 数值、日程（ICS）三个示例一点就能用、能撤销；地址里直接写密钥的不读；{key} 用本机密钥代替，密钥不进布局、导出、同步和缓存的键',
     async run(b, origin) {

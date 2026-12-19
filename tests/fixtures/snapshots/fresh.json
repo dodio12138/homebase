@@ -25,12 +25,8 @@
  "duplicateIds": [],
  "domNodes": 12,
  "hasSearch": true,
- "stored": {
-  "v": 4,
-  "hasRoot": true,
-  "hasBlocks": false
- },
- "idsStableAfterReload": true,
+ "stored": null,
+ "idsStableAfterReload": false,
  "shape": [
   "0:box",
   "1:box",

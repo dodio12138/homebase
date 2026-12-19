@@ -4274,6 +4274,9 @@ function recipeDlg(r) {
    每选一下，后面的页面就跟着换（不保存）；点「完成」才保存，一次撤销全部回来；跳过、Esc、点外面都换回原来的默认主页。
    不强制任何权限：只有选「最常访问」时才请求读取最常访问的网站，不允许也能继续。记录存在 storage.local.onboard（只在这台电脑） */
 let onb = null; // { base: { page, root }, c, step, t0, done, thumbs, box, foot }
+/* Chrome 138 起，扩展的新标签页底部有一栏 Chrome 自己加的页脚（「自定义 Chrome」按钮），扩展没法隐藏，也读不到它开没开；只能告诉用户怎么关 */
+const FOOTER_TIP = () => i18n('底部的「自定义 Chrome」那一栏是 Chrome 自己加的，Homebase 关不掉：右键点它选择隐藏页脚，或在「自定义 Chrome」面板里关掉「在新标签页上显示页脚」');
+let seeded = null; // 全新安装时默认主页里放了几个用户自己的网站：{ links, bm（书签栏）, top（最常访问） }
 const onbStarts = () => ['chrome', ...RECIPES.map(r => r.id)];
 function onbBuild(c) {
   const r = RECIPES.find(x => x.id === c.start);
@@ -4321,7 +4324,9 @@ function onbStep(focusK) {
     });
     parts = [...head(i18n('网站从哪来'), b.hasSites ? i18n('主页上的网站图标显示哪些网站。') : i18n('这个起点没有网站图标；以后可以在编辑里加。'))];
     if (b.hasSites) parts.push(el('div', { className: 'onb-list', role: 'group', ariaLabel: i18n('网站从哪来') },
-      pick('sites', 'default', c.start === 'chrome' ? i18n('常用网站') : i18n('起点自带的网站'), i18n('先放几个，以后可以加、删、改')),
+      c.start === 'chrome' && seeded?.bm ? pick('sites', 'default', i18n('你书签栏里的网站'), i18nf('已经放了 {0} 个，是复制的：在主页上改不影响书签', seeded.links.length))
+        : c.start === 'chrome' && seeded?.top ? pick('sites', 'default', i18n('你常去的网站'), i18nf('已经放了 {0} 个，以后可以加、删、改', seeded.links.length))
+        : pick('sites', 'default', c.start === 'chrome' ? i18n('常用网站') : i18n('起点自带的网站'), i18n('先放几个，以后可以加、删、改')),
       pick('sites', 'bookmarks', i18n('书签栏'), i18n('显示 Chrome 书签栏里的网站；在主页上改也会改书签')),
       top));
   } else {
@@ -4331,7 +4336,8 @@ function onbStep(focusK) {
       el('ul', { className: 'onb-tips' },
         el('li', { textContent: i18n('想改哪里：点右下角的铅笔，任何模块都能改、能拖') }),
         el('li', { textContent: i18nf('找功能：按 {0} 打开命令面板', IS_MAC ? '⌘K' : 'Ctrl+K') }),
-        el('li', { textContent: i18n('从别的电脑搬过来：在编辑里的「更多 › 备份与迁移」导入备份') }))];
+        el('li', { textContent: i18n('从别的电脑搬过来：在编辑里的「更多 › 备份与迁移」导入备份') }),
+        el('li', { textContent: FOOTER_TIP() }))];
   }
   if (onb.msg) { parts.push(el('p', { className: 'onb-msg', role: 'status', textContent: onb.msg })); onb.msg = ''; }
   onb.box.replaceChildren(...parts);
@@ -4903,6 +4909,7 @@ function renderSideBody() {
       el('h5', { textContent: i18n('关于') }),
       el('div', { className: 'about' }, el('img', { src: 'icons/icon48.png', alt: '' }), el('div', {},
         el('strong', { textContent: 'Homebase' }), el('small', { textContent: i18nf("版本 {0} · 点工具栏上的图标可以把当前网页加到主页", chrome.runtime.getManifest?.().version || '') }))),
+      el('p', { className: 'hint', textContent: FOOTER_TIP() }),
       el('h5', { textContent: i18n('快捷键') }),
       el('p', { className: 'hint', textContent: i18nf('/ ：跳到搜索框　　{0} / {1}：撤销 / 重做（编辑时）　　{2}：隐私模式　　Esc：关闭弹窗 / 退出编辑　　搜索框里：↑ ↓ 选择，Tab 补全', KEYS.undo, KEYS.redo, KEYS.privacy) }));
   }
@@ -6393,13 +6400,17 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
     root = rootBox([headerBox(), mainBox(kids)]);
     setTimeout(save, 0);
   }
-  if (fresh && chrome.topSites) {
-    try {
-      const top = (await chrome.topSites.get()).filter(t => /^https?:/.test(t.url)).slice(0, 10);
-      let sb = null; walk(root, n => { if (!sb && n.type === 'shortcuts' && n.source === 'list') sb = n; });
-      if (sb && top.length) sb.links = top.map(t => ({ title: (t.title || new URL(t.url).hostname).split(/ [-–—|·] /)[0].slice(0, 24), url: t.url }));
-      setTimeout(save, 0);
-    } catch (_) {}
+  // 全新安装：默认主页的网站换成用户自己的——先放书签栏里的，再用最常访问的补（有权限时）；都没有就用自带的几个。
+  // 只是复制一份，在主页上改不影响书签。和默认布局一样先不保存，第一次改动时才存（这样别的电脑同步过来的布局还能直接用）
+  if (fresh) {
+    let sb = null; walk(root, n => { if (!sb && n.type === 'shortcuts' && n.source === 'list') sb = n; });
+    if (sb) {
+      const [bar, top] = await Promise.all([
+        BM?.getSubTree ? BM.getSubTree(BAR).then(t => t?.[0]?.children || []).catch(() => []) : [],
+        chrome.topSites ? chrome.topSites.get().catch(() => []) : []]);
+      seeded = HBOnboard.seedLinks(bar, top, 10);
+      if (seeded.links.length) sb.links = seeded.links;
+    }
   }
   bgImage = img || '';
   lastSnap = snap(); updateUndoBtns();

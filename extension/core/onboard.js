@@ -9,6 +9,11 @@
  *   HBOnboard.record(done, c, ms, now)          → 存到 storage.local.onboard 的记录：{ v, at, done: 'done' | 'skip', start, sites, mode, secs }
  *                                                  secs 是从打开到完成或跳过用了几秒（只存在这台电脑，方便自己看一分钟内能不能弄好）
  *   HBOnboard.isDone(state)                     → 记录有效（完成或跳过过）
+ *   HBOnboard.seedLinks(bar, top, max)          → 全新安装时默认主页上放哪些网站：先放书签栏里的（先是书签栏上直接放的，
+ *                                                  再是书签栏里各个文件夹第一层的），不够 max 个再用最常访问的补（有权限时才有）。
+ *                                                  bar 是书签栏的子节点（带 children），top 是 chrome.topSites.get() 的结果。
+ *                                                  只要 http / https，同一个网址只放一次。→ { links: [{ title, url }], bm, top }（各放了几个）
+ *                                                  Chrome 原来新标签页上用户自己加的快捷方式，扩展读不到，所以用书签栏代替
  */
 (function (g) {
   'use strict';
@@ -33,7 +38,26 @@
     return { v: V, at: now, done: DONE.includes(done) ? done : 'skip', ...x, secs: Number.isFinite(ms) && ms >= 0 ? Math.round(ms / 1000) : null };
   }
 
-  const HBOnboard = { V, KEY, SITES, MODES, isDone, should, clean, record };
+  // 网站名字：去掉「 - 网站名」这类后缀，最多 24 个字；没有名字就用域名
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return u; } };
+  const name = (t, u) => (typeof t === 'string' ? t.trim().split(/ [-–—|·] /)[0].trim().slice(0, 24) : '') || host(u);
+  function seedLinks(bar, top, max = 10) {
+    const links = [], seen = new Set();
+    const add = (n) => {
+      if (links.length >= max || !isObj(n) || typeof n.url !== 'string' || !/^https?:\/\/[^/]/i.test(n.url)) return;
+      const k = n.url.replace(/\/+$/, '').toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k); links.push({ title: name(n.title, n.url), url: n.url });
+    };
+    const kids = Array.isArray(bar) ? bar : [];
+    for (const n of kids) if (isObj(n) && n.url) add(n);
+    for (const n of kids) if (isObj(n) && !n.url && Array.isArray(n.children)) for (const c of n.children) if (isObj(c) && c.url) add(c);
+    const bm = links.length;
+    for (const t of Array.isArray(top) ? top : []) add(t);
+    return { links, bm, top: links.length - bm };
+  }
+
+  const HBOnboard = { V, KEY, SITES, MODES, isDone, should, clean, record, seedLinks };
   g.HBOnboard = HBOnboard;
   if (typeof module !== 'undefined' && module.exports) module.exports = HBOnboard;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

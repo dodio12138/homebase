@@ -41,3 +41,19 @@ test('记录：完成或跳过、用了几秒；不收别的字段', () => {
   assert.equal(O.record('skip', { start: 'x'.repeat(99) }, 0, 1).start.length, 40);
   assert.ok(O.isDone(O.record('done', null, 0, 1)) && O.isDone(O.record('skip', null, 0, 1)));
 });
+
+test('全新安装时放哪些网站：先书签栏上直接放的，再文件夹第一层的，不够再用最常访问的补', () => {
+  const L = (title, url) => ({ title, url }), F = (title, children) => ({ title, children });
+  const bar = [F('工作', [L('Docs', 'https://docs.example.org/'), F('深层', [L('Deep', 'https://deep.example.org/')])]), L('Search', 'https://search.example.com/'), L('', 'https://www.nameless.example.com/x')];
+  const r = O.seedLinks(bar, [L('Search again', 'https://search.example.com'), L('Top - Some Site', 'https://top.example.com/')], 10);
+  assert.deepEqual(r.links.map(l => l.url), ['https://search.example.com/', 'https://www.nameless.example.com/x', 'https://docs.example.org/', 'https://top.example.com/'], '书签栏上的先放，文件夹只看第一层，同一个网址只放一次');
+  assert.deepEqual([r.bm, r.top], [3, 1]);
+  assert.equal(r.links[1].title, 'nameless.example.com', '没有名字用域名');
+  assert.equal(r.links[3].title, 'Top', '去掉「 - 网站名」后缀');
+  assert.equal(O.seedLinks([L('x'.repeat(50), 'https://a.example/')]).links[0].title.length, 24);
+  assert.equal(O.seedLinks(Array.from({ length: 30 }, (_, i) => L('s' + i, `https://s${i}.example/`)), [], 10).links.length, 10, '最多 max 个');
+  const bad = [L('js', 'javascript:alert(1)'), L('chrome', 'chrome://settings'), L('file', 'file:///etc/passwd'), L('empty', 'https://'), null, 5, { url: 7 }];
+  assert.deepEqual(O.seedLinks(bad, bad), { links: [], bm: 0, top: 0 }, '只要 http / https，坏数据不出错');
+  assert.deepEqual(O.seedLinks(null, null), { links: [], bm: 0, top: 0 });
+  assert.deepEqual(O.seedLinks([], [L('T', 'https://t.example/')]), { links: [{ title: 'T', url: 'https://t.example/' }], bm: 0, top: 1 }, '书签栏是空的：只用最常访问的');
+});
