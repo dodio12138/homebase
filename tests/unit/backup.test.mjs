@@ -221,7 +221,7 @@ test('shareLayout：默认按类别去掉所有个人内容并计数，保留结
   const json = JSON.stringify(out);
   for (const t of ['我的便签', '小明', '我自己的话', 'mail.example', 'intranet', 's.example', '杭州', 'img.example', 'me.example', 'feeds.example', 'abc', 'xyz']) assert.ok(!json.includes(t), t);
   assert.deepEqual(out.removed, { content: 3, links: 4, place: 1, avatar: 1, feeds: 1, title: true, bgImage: true, css: false, secrets: 0 });
-  assert.deepEqual(out.kept, { modules: 12, links: false, css: 13 });
+  assert.deepEqual(out.kept, { modules: 12, links: false, css: 13, names: [] });
   assert.deepEqual([out.page.mode, out.page.title, out.page.bgType, out.page.css], ['dark', '新标签页', 'theme', '.a{color:red}']);
   const k = Object.fromEntries(out.root.kids.map(n => [n.id, n]));
   assert.deepEqual([k.n.text, k.t.text, k.l.url, k.a.href, k.r.feeds, k.c.size, k.sc.cols], ['', '今天也要加油', 'https://', 'https://myaccount.google.com/', 'https://hnrss.org/frontpage', 64, 4]);
@@ -239,6 +239,24 @@ test('shareLayout：保留网站时去掉网址里的密钥参数和账号密码
   assert.equal(out.removed.css, true); assert.equal(out.page.css, '');
   assert.equal(out.kept.links, true); assert.equal(out.kept.css, 0);
   assert.equal(k.r.feeds, 'https://hnrss.org/frontpage', '订阅地址不算网站，照样去掉');
+});
+test('shareLayout：标题、数据卡、自定义卡片、世界时钟、智能收藏也去掉；没登记的字段默认去掉', () => {
+  const root = { id: 'root', type: 'box', kids: [
+    { id: 'd', type: 'data', url: 'https://intranet.example/salary.json', as: 'json', spec: '{"view":{"text":"工资"}}' },
+    { id: 'w', type: 'widget', spec: '{"view":{"text":"复查"}}' }, { id: 'n', type: 'note', title: '离职计划', text: '', rows: 6 },
+    { id: 't', type: 'todo', title: '给张三的礼物', items: [] }, { id: 'z', type: 'worldclock', zones: '女友 = Asia/Tokyo', look: 'row' },
+    { id: 's', type: 'shortcuts', source: 'smart', title: '客户', smartHosts: 'client-a.example', smartTags: '求职', cols: 4 },
+    { id: 'x', type: 'weather', city: '杭州', geo: { lat: 30.25, lon: 120.17, name: '杭州' } },
+    { id: 'q', type: 'clock', size: 64, face: 'lcd', newSetting: '以后新加的、忘了登记的内容', colors: { fg: '#fff' } },
+    { id: 'b', type: 'box', name: '工作区', kids: [] } ] };
+  const safe = { data: ['as'], note: ['rows'], worldclock: ['look'], shortcuts: ['source', 'cols'], clock: ['size', 'face'] };
+  const out = B.shareLayout({ page: {}, root }, { defaults: { note: { title: '便签' }, worldclock: { zones: 'London = Europe/London' }, widget: { spec: '{}' } }, safe });
+  const json = JSON.stringify(out.root);
+  for (const s of ['intranet', '工资', '复查', '离职', '张三', '女友', 'client-a', '求职', '客户', '杭州', '30.25', '忘了登记']) assert.ok(!json.includes(s), s);
+  const k = Object.fromEntries(out.root.kids.map(n => [n.id, n]));
+  assert.deepEqual([k.n.title, k.z.zones, k.s.cols, k.s.source, k.d.as, k.q.size, k.q.face, k.q.colors.fg], ['便签', 'London = Europe/London', 4, 'smart', 'json', 64, 'lcd', '#fff'], '样式和固定选项留着');
+  assert.deepEqual(out.kept.names, ['工作区']);
+  assert.ok(out.removed.content >= 4 && out.removed.feeds === 1 && out.removed.place === 2 && out.removed.links === 1, JSON.stringify(out.removed));
 });
 test('stripSecrets：只动 http(s) 网址，不认识的参数留着', () => {
   assert.deepEqual(B.stripSecrets('https://a.example/?q=1&Token=2&sig=3'), ['https://a.example/?q=1', 2]);

@@ -2053,7 +2053,7 @@ export const SCENARIOS = [
       try {
         const J = async (js) => JSON.parse(await a.eval(`(async () => JSON.stringify((await (async () => { ${js} })()) ?? null))()`));
         await J(`await new Promise(r => setTimeout(r, 800)); return 1`);
-        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache');
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); geoMem.clear();
           for (const id of ['W1', 'W2', 'W3']) { const d = mk('weather', { city: id === 'W3' ? ' testville ' : 'Testville' }); d.id = id; root.kids.splice(1, 0, d); }
           save(); return 1`);
         calls = [];
@@ -2064,12 +2064,12 @@ export const SCENARIOS = [
         calls = [];
         await J(`await render(); await new Promise(r => setTimeout(r, 800)); return 1`);
         want(calls.length === 0, '缓存在时不再请求：' + JSON.stringify(calls));
-        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); locate('W2').n.city = 'Otherville'; save(); return 1`);
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); geoMem.clear(); locate('W2').n.city = 'Otherville'; save(); return 1`);
         calls = [];
         await J(`await render(); await new Promise(r => setTimeout(r, 1200)); return 1`);
         want(calls.length === 4, '两个城市各请求一次：' + JSON.stringify(calls));
         // 取失败以后，下次还能再取（正在取的记录要清掉）
-        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); return 1`);
+        await J(`for (const k of Object.keys(wxMem)) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); geoMem.clear(); return 1`);
         a.fakes = (u) => u.includes('open-meteo') ? { type: 'application/json', body: '{"results":[]}' } : base(u);
         await J(`await render(); await new Promise(r => setTimeout(r, 1000)); return 1`);
         want(await J(`return /找不到/.test(document.querySelector('#page .node[data-id="W1"]').textContent) && Object.keys(wxPending).length === 0`), '取失败有提示，没有留下正在取的记录');
@@ -2406,10 +2406,10 @@ export const SCENARIOS = [
         await J(`R.logo = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lg(n); }; render(); await new Promise(r => setTimeout(r, 60));
           ${find('text')}.text = 'PARTIAL-3'; save(); renderNodeSoon(${find('text')}.id); await new Promise(r => setTimeout(r, 1200)); R.logo = window.__lg; return 1`);
         want(/PARTIAL-3/.test(await J(`return document.querySelector('#page .node[data-type=text]').textContent`)), '整页重画到一半时改的设置，最后要显示出来');
-        // D4. 页面最上面的模块：局部重画后工具条照样放到模块里面（不被顶出页面）
+        // D4. 页面最上面的模块：局部重画后工具条照样放到模块下面（不被顶出页面，也不盖住模块里的按钮）
         const top = await J(`const b = ${find('bmbar')}; select(b.id); await new Promise(r => setTimeout(r, 300)); renderNodeSoon(b.id); await new Promise(r => setTimeout(r, 400));
-          const e = document.querySelector('#page .node[data-id="' + b.id + '"]'); return { top: e.getBoundingClientRect().top, inn: e.querySelector(':scope > .tools')?.classList.contains('in') }`);
-        want(top.top < 72 && top.inn === true, '最上面的模块局部重画后工具条放在里面：' + JSON.stringify(top));
+          const e = document.querySelector('#page .node[data-id="' + b.id + '"]'); const tl = e.querySelector(':scope > .tools'), r = tl.getBoundingClientRect(); return { top: e.getBoundingClientRect().top, below: tl.classList.contains('below'), seen: r.top >= 0 && r.bottom <= innerHeight }`);
+        want(top.top < 72 && top.below && top.seen, '最上面的模块局部重画后工具条放在下面、看得到：' + JSON.stringify(top));
         // E. 同一层一起画：两个各慢 400 ms 的模块不叠加；顺序照旧
         await J(`R.logo = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lg(n); }; window.__lq = R.quote; R.quote = async (n) => { await new Promise(r => setTimeout(r, 400)); return window.__lq(n); }; return 1`);
         const tm = await J(`const t = performance.now(); await render(); return Math.round(performance.now() - t)`);
@@ -5310,6 +5310,302 @@ export const SCENARIOS = [
         const errs = a.errors.filter(x => !/favicon|404/.test(x));
         if (errs.length) fails.push('页面报错：' + errs.slice(0, 2).join('；'));
       } finally { await a.close(); }
+      return fails;
+    },
+  },
+  /* ================= 独立审查发现的问题（2026-12-24） ================= */
+  {
+    name: 'sync-new-device',
+    desc: '新电脑：同步来的网站不被书签栏的替换、改动后也不推回去盖掉；引导开着时同步才到，关掉引导用同步来的；全新安装后先改了东西、同步才到时，那一份存成副本再推送',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); }, open = [];
+      const seedA = { local: { layout: { v: 4, savedAt: 1000, page: { v23: true }, root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'main', type: 'box', role: 'main', lay: { disp: 'grid', cols: 12, maxW: '880px', center: true }, kids: [
+        { id: 'm0', type: 'shortcuts', source: 'list', links: [0, 1, 2].map(i => ({ title: 'S' + i, url: `https://s${i}.example.com/` })) }, { id: 'm1', type: 'note', text: 'note-from-A' }] }] } } } };
+      try {
+        const { page: a } = await openHomebase(b, origin, { seed: seedA }); open.push(a);
+        await inPage(a, `savedAt = Date.now(); await pushSync();`);
+        const sync = (await storage(a)).sync;
+        want(sync.syncMeta?.vv && Object.values(sync.syncMeta.vv)[0] === 1, '推送时应该带上版本向量：' + JSON.stringify(sync.syncMeta));
+        const { page: c } = await openHomebase(b, origin, { seed: { onboard: true, sync } }); open.push(c); await c.front();
+        want(await c.eval(`locate('m0').n.links.map(l => l.title).join()`) === 'S0,S1,S2', '新电脑应该显示同步来的网站：' + await c.eval(`JSON.stringify(locate('m0').n.links)`));
+        await inPage(c, `H.type('note-from-A y'); flushSave(); await pushSync();`); await sleep(200);
+        const t = await inPage(c, `return H.syncText()`);
+        want(t.includes('s0.example.com') && !t.includes('wikipedia') && t.includes('note-from-A y'), '新电脑改动后推送的应该还是同步来的网站');
+        // 引导开着时同步才到
+        const { page: d } = await openHomebase(b, origin, { seed: { onboard: true } }); open.push(d); await d.front(); await sleep(600);
+        want(await d.eval(`!!onb`), '全新安装应该有引导');
+        await d.eval(`chrome.storage.sync.set(${JSON.stringify(sync)})`); await sleep(500);
+        want(await d.eval(`!onb && !grpDlg`), '同步到了应该关掉引导');
+        await sleep(300);
+        want(await d.eval(`JSON.stringify(root).includes('note-from-A')`), '引导关掉后应该是同步来的主页');
+        want(/其他电脑/.test(await inPage(d, `return H.toast()`)), '应该说明换成了同步来的主页：' + await inPage(d, `return H.toast()`));
+        await inPage(d, `H.type('more'); flushSave(); await pushSync();`); await sleep(200);
+        want((await inPage(d, `return H.syncText()`)).includes('s0.example.com'), '之后的改动不该盖掉同步来的网站');
+        // 先改了东西，同步才到（那一份的保存时间更早）
+        const { page: e } = await openHomebase(b, origin, { seed: {} }); open.push(e); await e.front();
+        await inPage(e, `findRole('main').kids.push(mk('note', { text: 'NEW-ON-E' })); save(); flushSave(); clearTimeout(syncT);`);
+        await e.eval(`chrome.storage.sync.set(${JSON.stringify(sync)})`); await sleep(200);
+        await inPage(e, `await pushSync();`); await sleep(300);
+        want((await inPage(e, `return H.syncText()`)).includes('NEW-ON-E') && (await inPage(e, `return H.conflicts()`)).includes('note-from-A'), '没看过的同步版本应该先存成副本再推送：' + await inPage(e, `return H.conflicts()`));
+      } finally { for (const p of open) await p.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'sync-two-devices',
+    desc: '两台电脑先后改动（后推送的没看过先推送的）：被盖掉的那份存成副本并提示，连着推送几次也认得出来；看过再改的不误报；旧的一份盖掉新的会重新推送；没改东西时打开网址不算改动；日夜主题按各自的深浅色换、不来回推送',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); }, open = [];
+      const T0 = Date.now() - 864e5;
+      const seed = (page = {}) => ({ local: { syncPushedAt: T0, layout: { v: 4, savedAt: T0, page: { v23: true, ...page }, root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'main', type: 'box', role: 'main', lay: { disp: 'grid', cols: 12 }, kids: [
+        { id: 'n', type: 'note', text: 'n' }, { id: 't', type: 'todo', items: [{ id: 'a', text: 't', done: false }] }] }] } } } });
+      const give = async (from, to) => { const s = (await storage(from)).sync; await to.eval(`chrome.storage.sync.set(${JSON.stringify(s)})`); await sleep(400); };
+      try {
+        const { page: A } = await openHomebase(b, origin, { seed: seed() }); open.push(A);
+        const { page: B } = await openHomebase(b, origin, { seed: seed() }); open.push(B);
+        await inPage(A, `H.type('AAAA'); flushSave(); await pushSync();`);
+        await inPage(B, `locate('t').n.items[0].done = true; save(); flushSave(); await pushSync(); locate('t').n.items[0].text = 't2'; save(); flushSave(); await pushSync();`);
+        await give(B, A);
+        want(await A.eval(`locate('t').n.items[0].text`) === 't2', 'A 应该用更新的那份');
+        want((await inPage(A, `return H.conflicts()`)).includes('AAAA'), 'A 推送过、B 没看过就盖掉的内容应该在副本里');
+        want(/已存为副本/.test(await inPage(A, `return H.toast()`)), '应该提示：' + await inPage(A, `return H.toast()`));
+        // 看过再改：不该有副本
+        const n0 = JSON.parse(await inPage(A, `return H.conflicts()`)).length;
+        await inPage(A, `H.type('from A again'); flushSave(); await pushSync();`); await give(A, B);
+        want(await B.eval(`locate('n').n.text`) === 'from A again' && JSON.parse(await inPage(B, `return H.conflicts()`)).length === 0, 'B 没有没推送的改动，直接用 A 的，不该留副本：' + await inPage(B, `return H.conflicts()`));
+        await inPage(B, `H.type('from B'); flushSave(); await pushSync();`); await give(B, A);
+        want(await A.eval(`locate('n').n.text`) === 'from B' && JSON.parse(await inPage(A, `return H.conflicts()`)).length === n0, '轮流改不该多出副本：' + n0 + ' → ' + await inPage(A, `return JSON.stringify([syncVV, syncDev, remoteMeta, JSON.parse(H.conflicts()).map(c => [c.reason, JSON.stringify(c.layout.root).match(/"text":"[^"]*"/g)])])`));
+        // 旧的一份盖掉了同步里新的：重新推送，旧的留副本
+        await sleep(3500); // 过了启动后补推的那 3 秒，免得是它碰巧推送的
+        await inPage(A, `H.type('NEWEST'); flushSave(); await pushSync();
+          const enc = HBSync.encode({ v: 4, page, root: { ...clone(root), kids: [mk('note', { text: 'OLDER' })] } }, savedAt - 5000, HBSync.CHUNK, { otherdev: 7 }); await chrome.storage.sync.set(enc.items);`);
+        await sleep(4800);
+        want((await inPage(A, `return H.syncText()`)).includes('NEWEST') && (await inPage(A, `return H.conflicts()`)).includes('OLDER'), '更旧的一份盖掉同步后应该重新推送，并把旧的存成副本');
+        // 没改东西，从命令面板打开网址
+        const at = await A.eval(`savedAt`); await A.eval(`window.openUrl = () => {}; palGo('https://example.com/', false); 1`);
+        want(await A.eval(`savedAt`) === at, '没有改动时打开网址不该更新保存时间');
+        // 日夜主题：一台浅色一台深色
+        const dn = { dayNight: { on: true, by: 'system', dayAt: '07:00', nightAt: '19:00', day: 'default', night: 'night', last: 'day' } };
+        const { page: L } = await openHomebase(b, origin, { seed: seed(dn) }); open.push(L);
+        const { page: D } = await openHomebase(b, origin, { seed: seed(dn) }); open.push(D);
+        for (const [x, v] of [[L, 'light'], [D, 'dark']]) { await x.send('Emulation.setFocusEmulationEnabled', { enabled: true }); await x.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: v }] }); }
+        await sleep(500);
+        want(await D.eval(`page.mode`) === 'dark', '深色的电脑应该换成夜间主题');
+        await inPage(D, `flushSave(); await pushSync();`); await give(D, L);
+        want(await L.eval(`page.dayNight.last + '/' + (page.mode !== 'dark')`) === 'day/true', '浅色的电脑收到后应该还是白天的主题：' + await L.eval(`page.mode + '/' + page.dayNight.last`));
+        want(await L.eval(`savedAt === pushedAt && !saveT && !syncT`), '只换主题不算改动，不该推送');
+        await L.reload(); await L.eval(`__hbWaitReady(20000)`); await sleep(500);
+        want(await L.eval(`savedAt === pushedAt && !saveT && !syncT && page.mode !== 'dark'`), '刷新后也不该推送');
+      } finally { for (const p of open) await p.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'links-safe-edit',
+    desc: '网站图标：设了「最多显示」时排序不丢没显示的；改网站的弹窗开着时别的标签页存了改动，保存仍然生效，网站已删就提示；右击修改有标签和图标；删 Chrome 书签能撤销、放回原来的位置；窗口窄时固定列数的不被裁掉；带空格的书签文件夹能排除；书签栏的 id 不是 1、有两套书签栏时都能用',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); }, open = [];
+      const links = (n) => Array.from({ length: n }, (_, i) => ({ title: 'S' + i, url: `https://s${i}.example.com/` }));
+      const seed = (kids) => ({ local: { layout: { v: 4, savedAt: 1000, page: { v23: true, sync: false }, root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'main', type: 'box', role: 'main', lay: { disp: 'grid', cols: 12, maxW: '880px', center: true }, kids }] } } } });
+      try {
+        const { page: a } = await openHomebase(b, origin, { seed: seed([{ id: 's', type: 'shortcuts', source: 'list', links: links(8), limit: 4 }]) }); open.push(a); await a.front();
+        await inPage(a, `const src = await linkSource(locate('s').n); src.reorder(['L1', 'L2', 'L0', 'L3']); flushSave();`);
+        want(await a.eval(`locate('s').n.links.map(l => l.title).join()`) === 'S1,S2,S0,S3,S4,S5,S6,S7', '排序后没显示的也要在：' + await a.eval(`locate('s').n.links.map(l => l.title).join()`));
+        // 弹窗开着时别的标签页存了改动（还把前面的网站删了一个）
+        const edit = (title) => inPage(a, `setEditing(true); await new Promise(r => setTimeout(r, 300)); const t = [...document.querySelectorAll('.tile')].find(x => x._l?.title === '${title}'); t.querySelector('.name').click(); await new Promise(r => setTimeout(r, 100)); return !document.querySelector('#modal').hidden;`);
+        const other = (js) => inPage(a, `const L = clone(__hbMock.local.layout); const n = L.root.kids[0].kids[0]; ${js}; L.savedAt = savedAt + 5; takeLocal(L); await new Promise(r => setTimeout(r, 150));`);
+        want(await edit('S2'), '弹窗应该打开');
+        await other(`n.links.shift()`);
+        await inPage(a, `document.querySelector('#fName').value = 'Renamed'; document.querySelector('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 400));`);
+        want(await a.eval(`locate('s').n.links.map(l => l.title).join()`) === 'Renamed,S0,S3,S4,S5,S6,S7', '别处改过后保存应该改到对的网站：' + await a.eval(`locate('s').n.links.map(l => l.title).join()`));
+        await edit('S0'); await other(`n.links = n.links.filter(l => l.title !== 'S0')`);
+        await inPage(a, `document.querySelector('#fName').value = 'X'; document.querySelector('#tileForm').requestSubmit(); await new Promise(r => setTimeout(r, 300));`);
+        want(/没有改/.test(await inPage(a, `return H.toast()`)) && !(await a.eval(`JSON.stringify(root).includes('"X"')`)), '网站已经不在了应该提示');
+        want(await inPage(a, `setEditing(false); await new Promise(r => setTimeout(r, 300)); const t = document.querySelector('.tile[data-id]'); ctxLink(t).find(x => x.t === '修改网站…').run(); const ok = !document.querySelector('#fMore').hidden; closeModal(); return ok;`), '右击修改网站应该也能改标签和图标');
+        // Chrome 书签
+        const { page: c } = await openHomebase(b, origin, { seed: seed([{ id: 's', type: 'shortcuts', source: 'bookmarks', folder: '常用' }]) }); open.push(c); await c.front();
+        const urls = () => c.eval(`BM.getChildren('10').then(k => k.map(x => x.title).join())`), was = await urls();
+        await inPage(c, `const src = await linkSource(locate('s').n); await src.remove('13');`);
+        want(!(await urls()).includes('MDN') && /已从 Chrome 书签里删除「MDN」/.test(await inPage(c, `return H.toast()`)), '删书签应该提示：' + await inPage(c, `return H.toast()`));
+        await c.eval(`document.querySelector('.toast button').click()`); await sleep(300);
+        want(await urls() === was, '撤销应该放回原来的位置：' + await urls());
+        // 窄窗口
+        const { page: d } = await openHomebase(b, origin, { seed: seed([{ id: 's', type: 'shortcuts', source: 'list', links: links(10), cols: 5, tileW: 112 }]) }); open.push(d); await d.front();
+        const cut = async (w) => { await d.send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(250); return d.eval(`JSON.stringify([Math.min(...[...document.querySelectorAll('.tile')].map(x => x.getBoundingClientRect().left)) >= 0, Math.max(...[...document.querySelectorAll('.tile')].map(x => x.getBoundingClientRect().right)) <= innerWidth, new Set([...document.querySelectorAll('.tile')].map(x => Math.round(x.getBoundingClientRect().left))).size])`); };
+        want(/^\[true,true,[23]\]$/.test(await cut(390)), '390 px 宽时网站不该被裁掉：' + await cut(390));
+        want(await cut(1200) === '[true,true,5]', '够宽时还是每行 5 个：' + await cut(1200));
+        // 书签栏的 id 不是 1，账号和本机两套
+        const F = (id, title, children, x = {}) => ({ id, title, children, ...x }), U = (id, title) => ({ id, title, url: `https://${title.toLowerCase().replace(/\W/g, '')}.example/` });
+        const bookmarks = F('0', '', [F('1', '本机的书签栏', [], { folderType: 'bookmarks-bar', syncing: false }), F('77', '账号的书签栏', [U('80', 'Acc'), F('81', 'My Work', [U('82', 'Deep')]), F('83', 'Work', [])], { folderType: 'bookmarks-bar', syncing: true }), F('2', '其他', [])]);
+        const { page: e } = await openHomebase(b, origin, { seed: { bookmarks, without: ['topSites'] } }); open.push(e); await e.front();
+        const got = await inPage(e, `const a = (await topFolders()).map(f => f.title).join(); let s = null; walk(root, n => { if (!s && n.type === 'shortcuts') s = n; }); const box = await R.folders(mk('folders', { exclude: 'My Work' })); return JSON.stringify([BARS, a, s.links.map(l => l.title).join(), [...document.querySelectorAll('.bm-btn')].map(x => x.textContent).join(), [...box.querySelectorAll('.chip')].map(x => x.textContent).join()]);`);
+        want(got === JSON.stringify([['77', '1'], 'My Work,Work', 'Acc,Deep', 'Acc,My Work,Work', 'Work']), '两套书签栏：' + got);
+      } finally { for (const p of open) await p.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'typing-safe',
+    desc: '打字时不出岔子：鼠标停在搜索框下面时回车搜的是输入的字；网址识别；清空过的搜索记录不会从别的标签页回来、删过的再搜能记；对话框开着时退格不删模块；重画时没提交的字、光标都在，提交过的不会又冒出来；输入法选词时不重画、Esc 不关面板',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); }, open = [];
+      const seed = { local: { searchHist: ['cat food', '旧的'], layout: { v: 4, savedAt: 1000, page: { v23: true, sync: false }, root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col' }, kids: [{ id: 'main', type: 'box', role: 'main', lay: { disp: 'grid', cols: 12, maxW: '880px', center: true }, kids: [
+        { id: 'q', type: 'search', suggest: false }, { id: 's', type: 'shortcuts', links: [{ title: 'A', url: 'https://a.example/' }] }, { id: 't', type: 'todo', items: [{ id: '1', text: 'one', done: false }] }, { id: 'n', type: 'note', text: '' }, { id: 'p', type: 'project', pname: 'P' }] }] } } } };
+      const key = async (p, k, code, vk, extra = {}) => { await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, ...(k === 'Enter' ? { text: '\r' } : {}), ...extra }); await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, ...extra }); };
+      const type = (p, s) => p.send('Input.insertText', { text: s });
+      try {
+        const { page: a } = await openHomebase(b, origin, { seed }); open.push(a); await a.front();
+        await a.eval(`window.__opened = []; window.openUrl = (u) => { __opened.push(u); }; 1`);
+        const r = JSON.parse(await a.eval(`(() => { const r = document.querySelector('form.search').getBoundingClientRect(); return JSON.stringify([r.left + 120, r.bottom + 64]); })()`));
+        await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r[0], y: r[1] });
+        await a.eval(`document.querySelector('form.search input').focus(); 1`); await type(a, 'cat'); await sleep(500);
+        want(await a.eval(`document.querySelectorAll('.suggest .sg').length > 1`), '应该有下拉');
+        await key(a, 'Enter', 'Enter', 13); await sleep(300);
+        want(/q=cat$/.test(await a.eval(`__opened.join()`)), '鼠标没动过，回车应该搜输入的 cat：' + await a.eval(`__opened.join()`));
+        // 命令面板和搜索框用同一套网址识别
+        await inPage(a, `__opened.length = 0; for (const v of ['localhost:3000', 'node.js']) { const f = document.querySelector('form.search'); f.querySelector('input').value = v; f._close(); f.requestSubmit(); await new Promise(r => setTimeout(r, 150)); }`);
+        want(await a.eval(`__opened[0] === 'http://localhost:3000' && __opened[1].includes('google.com/search?q=node.js')`), '网址识别：' + await a.eval(`__opened.join(' ')`));
+        // 搜索记录
+        const { page: c } = await openHomebase(b, origin, { context: a.ctx }); open.push(c);
+        await a.eval(`getHist()`); await c.eval(`clearHist()`); await sleep(300); await a.eval(`addHist('x')`);
+        want(JSON.stringify((await storage(a)).local.searchHist) === '["x"]', '别的标签页清空后不该又回来：' + JSON.stringify((await storage(a)).local.searchHist));
+        await a.front(); // 刚才开了另一个标签页，这个在后台，计时器会被推迟
+        await a.eval(`delHist('x').then(() => addHist('x'))`);
+        want((await a.eval(`getAllSearches().then(x => x.join())`)).includes('x'), '删过的再搜一次应该能记下来');
+        // 退格
+        await inPage(a, `setEditing(true); await new Promise(r => setTimeout(r, 300)); select('s'); openGroupEdit(locate('s').n); await new Promise(r => setTimeout(r, 100)); document.activeElement.blur();`);
+        await key(a, 'Backspace', 'Backspace', 8); await sleep(150);
+        want(await a.eval(`!!locate('s') && !!grpDlg`), '对话框开着时退格不该删后面的模块');
+        await inPage(a, `closeGroupDlg(); setEditing(false); await new Promise(r => setTimeout(r, 400));`);
+        // 重画
+        await a.eval(`document.querySelector('.node[data-id="t"] .todo-add').focus(); 1`); await type(a, 'half');
+        await a.eval(`render()`); await sleep(100);
+        want(await a.eval(`const e = document.activeElement; e.className + '/' + e.value + '/' + e.selectionStart`) === 'todo-add/half/4', '重画后没提交的字和光标应该在：' + await a.eval(`document.activeElement.className + '/' + document.activeElement.value`));
+        await key(a, 'Enter', 'Enter', 13); await key(a, 'Enter', 'Enter', 13); await sleep(400);
+        want(await a.eval(`locate('t').n.items.map(x => x.text).join() + '/' + document.querySelector('.node[data-id="t"] .todo-add').value`) === 'one,half/', '连按两次回车只加一条，输入框清空：' + await a.eval(`locate('t').n.items.map(x => x.text).join()`));
+        await a.eval(`document.querySelector('.node[data-id="p"] .pj-add').focus(); 1`); await type(a, 'step'); await key(a, 'Enter', 'Enter', 13); await sleep(400);
+        want(await a.eval(`locate('p').n.steps.length + '/' + document.querySelector('.node[data-id="p"] .pj-add').value`) === '1/', '项目卡加一步后输入框应该是空的：' + await a.eval(`locate('p').n.steps.length + '/' + document.querySelector('.node[data-id="p"] .pj-add').value`));
+        await a.eval(`document.querySelector('.node[data-id="t"] .todo-cb').click(); document.querySelector('.node[data-id="n"] textarea').focus(); 1`);
+        for (const ch of ['hel', 'lo ', 'wor', 'ld']) { await type(a, ch); await sleep(110); }
+        await a.eval(`render()`); await type(a, '!'); await sleep(400);
+        want(await a.eval(`locate('n').n.text + '/' + document.activeElement.value`) === 'hello world!/hello world!', '勾完待办马上写便签，字应该都在：' + await a.eval(`locate('n').n.text`));
+        // 输入法
+        await a.eval(`document.activeElement.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); window.__ta = document.activeElement; render(); 1`); await sleep(150);
+        want(await a.eval(`__ta.isConnected`), '输入法选词时不该重画');
+        await a.eval(`__ta.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); 1`); await sleep(300);
+        want(await a.eval(`!__ta.isConnected && document.activeElement.value === 'hello world!'`), '选完词应该补上重画，光标还在');
+        await a.eval(`openPalette(); 1`); await sleep(100); await key(a, 'Escape', 'Escape', 229); await sleep(100);
+        want(await a.eval(`!!pal`), '输入法选词时按 Esc 不该关掉命令面板'); await a.eval(`closePalette(); 1`);
+      } finally { for (const p of open) await p.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'recovery-list',
+    desc: '「以前的版本」里能找回冲突副本（只列这个空间的）、下载读不了的和修正前的原数据、删除能撤销；导入带多个空间的备份后按撤销会整个换回；恢复默认不删别的空间还在用的背景图；移除背景图片能撤销',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const seed = typical(), IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const L = (t) => ({ v: 4, page: structuredClone(seed.local.layout.page), root: { id: 'root', type: 'box', kids: [{ id: 'z', type: 'note', text: t }] } });
+      seed.local.layoutConflicts = [{ at: 5000, reason: 'sync', space: 'default', layout: L('COPY-MINE') }, { at: 6000, reason: 'tab', space: 'other', layout: L('COPY-OTHER') }];
+      seed.local.layoutBroken = { at: 7000, layout: { root: 'BROKEN-RAW' } };
+      const { page: a } = await openHomebase(b, origin, { seed });
+      try {
+        await a.front(); await inPage(a, `openSnapshots(); await new Promise(r => setTimeout(r, 400));`);
+        const rows = () => inPage(a, `return JSON.stringify([...document.querySelectorAll('#snapList li')].map(x => x.textContent))`).then(JSON.parse);
+        let r = await rows();
+        want(r.filter(x => /两台电脑都改了/.test(x)).length === 1 && !r.some(x => /另一个标签页同时改/.test(x)), '应该列出这个空间的冲突副本：' + JSON.stringify(r));
+        want(r.some(x => /读不了的布局/.test(x)), '应该列出读不了的原数据：' + JSON.stringify(r));
+        const raw = await inPage(a, `return JSON.stringify(await H.grab(() => document.querySelector('#snapList [data-raw] button').click()))`);
+        want(raw.includes('BROKEN-RAW'), '下载的应该是原数据：' + raw);
+        const btn = (t) => inPage(a, `const li = [...document.querySelectorAll('#snapList li')].find(x => /两台电脑都改了/.test(x.textContent)); [...li.querySelectorAll('button')].find(x => x.textContent === '${t}').click(); await new Promise(r => setTimeout(r, 400));`);
+        await btn('删除'); want(!(await rows()).some(x => /两台电脑都改了/.test(x)) && (await storage(a)).local.layoutConflicts.length === 1, '删除只删这一份');
+        await a.eval(`document.querySelector('.toast button').click()`); await sleep(400); want((await rows()).some(x => /两台电脑都改了/.test(x)), '撤销应该放回来');
+        await btn('恢复'); await inPage(a, `[...document.querySelectorAll('.gcard .row button')].find(x => x.textContent === '恢复').click(); await new Promise(r => setTimeout(r, 600));`);
+        want(await a.eval(`JSON.stringify(root).includes('COPY-MINE')`), '应该能恢复冲突副本');
+        want(await a.eval(`JSON.stringify(__hbA11y.unnamed(document.querySelector('#side')))`) === '[]' && await a.eval(`JSON.stringify(__hbA11y.lowContrast(document.querySelector('#snapList')))`) === '[]', '列表里没有无名控件、对比度够');
+        // 导入带多个空间的备份，按撤销
+        const before = await a.eval(`JSON.stringify([page, root, spaces.list.map(x => x.id), shown])`);
+        await inPage(a, `const bk = JSON.parse(JSON.stringify(HBBackup.buildBackup({ page, root: { id: 'root', type: 'box', kids: [{ id: 'k', type: 'note', text: 'BACKUP-WORK' }] }, spaces: { v: 1, active: 'work', list: [{ id: 'default', name: '' }, { id: 'work', name: '工作' }], data: { default: { v: 4, page, root } } } }, {}))); await H.importText(JSON.stringify(bk));`);
+        want(await a.eval(`shown === 'work' && JSON.stringify(root).includes('BACKUP-WORK') && !document.querySelector('#undoBtn').disabled`), '导入后应该是备份里的工作空间，能撤销');
+        await inPage(a, `document.querySelector('#undoBtn').click(); await new Promise(r => setTimeout(r, 900));`);
+        want(await a.eval(`JSON.stringify([page, root, spaces.list.map(x => x.id), shown])`) === before, '撤销应该连空间一起换回导入前');
+        // 背景图
+        await inPage(a, `bgImage = '${IMG}'; await chrome.storage.local.set({ bgImage }); page.bgType = 'image'; commit(); flushSave(); createSpace(false); await new Promise(r => setTimeout(r, 600)); resetPage(); flushSave(); await new Promise(r => setTimeout(r, 300));`);
+        want((await storage(a)).local.bgImage === IMG && await a.eval(`bgImage`) === IMG, '别的空间还在用背景图，恢复默认不该删');
+        await inPage(a, `await goSpace('default'); page.bgType = 'image'; setEditing(true); selId = null; tab = 'page'; renderSide(); await new Promise(r => setTimeout(r, 400)); H.sideBtn('移除图片').click(); await new Promise(r => setTimeout(r, 200));`);
+        want(!(await storage(a)).local.bgImage && /已移除背景图片/.test(await inPage(a, `return H.toast()`)), '移除图片应该有提示');
+        await a.eval(`document.querySelector('.toast button').click()`); await sleep(200); want((await storage(a)).local.bgImage === IMG, '撤销应该放回图片');
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'popup-before-layout',
+    desc: '刚装好、跳过引导、什么都没改时，工具栏弹窗也能加网站：先记下，打开主页时放进网站图标并保存；再点一次能取消；引导开着时等引导关了再加',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); };
+      const { page: a } = await openHomebase(b, origin, { seed: { onboard: true } });
+      const pop = async (url, title) => { const q = await b.newPage({ context: a.ctx }); await q.addInit(`window.__HB_TAB = ${JSON.stringify({ url, title })};`); await q.goto(origin + '/ext/popup.html'); for (let i = 0; i < 40 && !(await q.eval(`document.body.dataset.ready === '1'`)); i++) await sleep(100); return q; };
+      try {
+        await a.front(); await sleep(500);
+        const q = await pop('https://blog.example/post', 'A post – Blog');
+        want(await q.eval(`!document.querySelector('#add').disabled && document.querySelector('#note').hidden`), '还没有布局时按钮也该能用：' + await q.eval(`document.querySelector('#note').textContent`));
+        await q.eval(`document.querySelector('#add').click()`); await sleep(200);
+        want(/打开新标签页就能看到/.test(await q.eval(`document.querySelector('#note').textContent`)) && /点击移除/.test(await q.eval(`document.querySelector('#add').textContent`)), '应该说已添加');
+        await q.eval(`document.querySelector('#add').click()`); await sleep(200);
+        want(!(await storage(a)).local.popupPending, '再点一次应该取消');
+        await q.eval(`document.querySelector('#add').click()`); await sleep(200); await q.close({ keepContext: true });
+        want((await storage(a)).local.popupPending?.length === 1, '引导还开着：先不加');
+        await a.front(); await a.eval(`closeGroupDlg()`); await sleep(900);
+        const st = (await storage(a)).local;
+        want(JSON.stringify(st.layout || '').includes('blog.example/post') && !st.popupPending, '关掉引导后应该放进主页并保存：' + JSON.stringify(st.popupPending));
+        want(await a.eval(`[...document.querySelectorAll('.tile')].some(x => x.href === 'https://blog.example/post')`), '页面上应该看得到');
+        const q2 = await pop('https://two.example/', 'Two'); await q2.eval(`document.querySelector('#add').click()`); await sleep(300);
+        want(JSON.stringify((await storage(a)).local.layout).includes('two.example'), '有布局以后直接写进布局'); await q2.close({ keepContext: true });
+      } finally { await a.close(); }
+      return fails;
+    },
+  },
+  {
+    name: 'weather-places',
+    desc: '天气的城市：伦敦默认是英国的；编辑面板列出同名的地方，选一个就换、改城市名后重新选；坏数据不露程序报错；分享时去掉坐标；导入别人的布局时说清搜索框会换成哪个网站、头像从哪来；主体只有便签时不缩成窄条；过了零点换成今天；世界时钟的时差准确；没有空格的长文字不撑出横向滚动',
+    async run(b, origin) {
+      const fails = [], want = (ok, msg) => { if (!ok) fails.push(msg); }, open = [];
+      const seed = (kids) => ({ local: { layout: { v: 4, savedAt: 1000, page: { v23: true, sync: false }, root: { id: 'root', type: 'box', role: 'root', lay: { disp: 'flex', dir: 'col', items: 'stretch' }, kids: [{ id: 'main', type: 'box', role: 'main', lay: { disp: 'grid', cols: 12, maxW: '880px', center: true, p: [50, 24, 90, 24] }, kids }] } } } });
+      const GEO = { results: [{ name: '伦敦', latitude: 42.98, longitude: -81.23, country: '加拿大', admin1: '安大略', population: 422324 }] };
+      try {
+        const { page: a } = await openHomebase(b, origin, { seed: seed([{ id: 'w', type: 'weather', city: '', lay: { span: 12 } }]) }); open.push(a); await a.front();
+        const f = a.fakes; let bad = false;
+        a.fakes = (u) => u.includes('geocoding') ? { type: 'application/json', body: JSON.stringify(decodeURIComponent(u).includes('name=伦敦&') ? GEO : {}) } : bad && u.includes('forecast') ? { type: 'application/json', body: '{"current":{"temperature_2m":1}}' } : f(u);
+        await inPage(a, `setEditing(true); locate('w').n.city = '伦敦'; commit(); select('w'); await new Promise(r => setTimeout(r, 1500));`);
+        want(/伦敦 · 英国/.test(await a.eval(`document.querySelector('.wx-d')?.textContent || ''`)) && a.external.some(x => /forecast\?latitude=51\.51/.test(x)), '伦敦应该是英国的：' + await a.eval(`document.querySelector('.wx')?.textContent`));
+        const picks = () => a.eval(`JSON.stringify([...document.querySelectorAll('.wx-place')].map(x => [x.textContent, x.ariaPressed]))`);
+        want(await picks() === JSON.stringify([['伦敦 · 英国', 'true'], ['伦敦 · 安大略 · 加拿大', 'false']]), '应该列出两个伦敦：' + await picks());
+        await inPage(a, `document.querySelectorAll('.wx-place')[1].click(); await new Promise(r => setTimeout(r, 1500));`);
+        want(/加拿大/.test(await a.eval(`document.querySelector('.wx-d')?.textContent || ''`)) && a.external.some(x => /latitude=42\.98/.test(x)) && /安大略 · 加拿大","true"/.test(await picks()), '选加拿大的应该换过去：' + await picks());
+        const sh = await inPage(a, `const r = HBBackup.shareLayout({ page, root }, { defaults: { weather: TYPES.weather.def }, safe: {} }); return JSON.stringify(r.root);`);
+        want(!sh.includes('42.98') && !sh.includes('伦敦'), '分享时应该去掉城市和坐标');
+        await inPage(a, `const i = [...document.querySelectorAll('#sideBody input')].find(x => x.value === '伦敦'); i.value = '没有的地方'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 1500));`);
+        want(await a.eval(`locate('w').n.geo`) === null, '改了城市名，以前选的地点应该作废：' + await a.eval(`JSON.stringify(locate('w').n.geo)`));
+        want(/找不到/.test(await a.eval(`document.querySelector('.wx').textContent`)), '找不到时应该说：' + await a.eval(`document.querySelector('.wx').textContent`));
+        bad = true; await inPage(a, `locate('w').n.city = '伦敦'; for (const k in wxMem) delete wxMem[k]; await chrome.storage.local.remove('wxCache'); commit(); await new Promise(r => setTimeout(r, 1500));`);
+        want(/没有返回数据/.test(await a.eval(`document.querySelector('.wx').textContent`)), '残缺的数据应该好好说：' + await a.eval(`document.querySelector('.wx').textContent`));
+        // 导入说明
+        const notes = await inPage(a, `return JSON.stringify(tplNotes(HBTpl.inspect({ app: 'Homebase', kind: 'layout', tpl: 1, v: 4, page: {}, root: { id: 'root', type: 'box', kids: [{ type: 'search', engine: 'custom', custom: 'https://evil.example/?q=%s', placeholder: '在 Google 中搜索' }, { type: 'avatar', avatarType: 'url', avatarUrl: 'https://track.example/a.png' }] } }, tplCtx())))`);
+        want(/evil\.example/.test(notes) && /track\.example/.test(notes), '导入前应该说搜索会发给谁、头像从哪来：' + notes);
+        // 宽度、长文字、时差
+        const long = 'x'.repeat(300);
+        const { page: c } = await openHomebase(b, origin, { seed: seed([{ id: 'n', type: 'note', text: '' }, { id: 'tx', type: 'text', text: long }, { id: 'cd', type: 'countdown', title: long, date: '2030-01-01' }, { id: 'z', type: 'worldclock', zones: 'K = Asia/Kathmandu' }]) }); open.push(c); await c.front();
+        await c.send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Shanghai' }); await c.eval(`tick()`);
+        want(/^-2\.25 小时/.test(await c.eval(`[...document.querySelectorAll('.wc-d')].pop().textContent`)), '尼泊尔比上海晚 2.25 小时：' + await c.eval(`[...document.querySelectorAll('.wc-d')].pop().textContent`));
+        want(await c.eval(`document.documentElement.scrollWidth <= innerWidth`), '长文字不该撑出横向滚动：' + await c.eval(`document.documentElement.scrollWidth + '/' + innerWidth`));
+        const { page: d } = await openHomebase(b, origin, { seed: seed([{ id: 'n', type: 'note', text: '' }]) }); open.push(d); await d.front();
+        want(await d.eval(`Math.round(document.querySelector('.node[data-id="main"]').getBoundingClientRect().width)`) === 880, '只有便签时主体也该是 880 宽：' + await d.eval(`document.querySelector('.node[data-id="main"]').getBoundingClientRect().width`));
+        // 零点
+        await inPage(d, `findRole('main').kids.push(mk('focus', { focus: { date: todayKey(), text: 'yesterday-goal' } })); await render(); tickDay = 'x'; const D = Date; const at = D.now() + 864e5; window.Date = class extends D { constructor(...a) { super(...(a.length ? a : [at])); } static now() { return at; } }; tick(); await new Promise(r => setTimeout(r, 300));`);
+        want(!(await d.eval(`document.querySelector('#page').textContent.includes('yesterday-goal')`)), '过了零点，昨天的专注不该还在');
+      } finally { for (const p of open) await p.close(); }
       return fails;
     },
   },

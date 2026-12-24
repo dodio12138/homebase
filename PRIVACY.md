@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 12 December 2026_ · [中文](#隐私政策)
+_Last updated: 24 December 2026_ · [中文](#隐私政策)
 
 Homebase is a new tab page extension. It does not have a server, does not collect analytics, and does not sell or share your data.
 
@@ -18,10 +18,10 @@ Homebase is a new tab page extension. It does not have a server, does not collec
 
 ## What leaves your computer, and only when you use the feature
 
-- **Chrome sync** (optional, on by default): your layout and settings are synced through your own Chrome account using Chrome's built-in sync storage. Background images and avatars are not synced. You can turn this off in Edit → More.
+- **Chrome sync** (optional, on by default): your layout and settings are synced through your own Chrome account using Chrome's built-in sync storage. Background images and avatars are not synced. The synced data includes a random ID for each computer, used only to notice when two computers changed the layout at the same time. You can turn this off in Edit → More.
 - **Search suggestions**: what you type in the search box is sent to a suggestion service (Google, Bing, Baidu or DuckDuckGo; by default the one matching your search engine, or the one you pick under "Suggestion source"), without cookies. You can turn "Suggestions" off in the search module settings.
 - **Search**: when you press Enter, your query is opened on the search engine you chose.
-- **Weather module**: the city name you enter is sent to [Open-Meteo](https://open-meteo.com/) to look up the forecast.
+- **Weather module**: the city name you enter, and the coordinates of the place found or chosen, are sent to [Open-Meteo](https://open-meteo.com/) to look up the forecast.
 - **News module**: Homebase downloads the RSS or Atom feeds whose addresses you enter. It asks for permission to access each feed's site first, and talks to no other site. Downloaded headlines are cached on your computer for 30 minutes.
 - **Data cards**: Homebase reads the address you enter in a data card. It asks for permission to access that site first, and the request carries no cookies and no referrer. The content (up to 256 KB) is cached on your computer and refreshed at the interval you choose. If an address needs a key (for example a secret calendar address), you write {key} in the address and enter the key separately: it is kept only on your computer and is never synced, exported or included in backups or shared templates. Addresses that contain a key directly are not read.
 - **Missing site icons**: when Chrome has no cached icon for a site, Homebase may request that site's own `/favicon.ico`. If you choose "Then use Google" under "If icon is missing" (Edit → Page), the site's domain is sent to Google's favicon service. Choose "Use letter" to make no icon requests at all.
@@ -37,7 +37,7 @@ Questions or concerns: open an issue in this project's GitHub repository.
 
 # 隐私政策
 
-_最后更新：2026 年 12 月 12 日_ · [English](#privacy-policy)
+_最后更新：2026 年 12 月 24 日_ · [English](#privacy-policy)
 
 Homebase 是一个新标签页扩展。它没有服务器，不做统计，不出售也不分享你的数据。
 
@@ -55,10 +55,10 @@ Homebase 是一个新标签页扩展。它没有服务器，不做统计，不�
 
 ## 只有在你使用相应功能时才会发出的
 
-- **Chrome 同步**（可选，默认打开）：布局和设置通过你自己的 Chrome 账号、用 Chrome 自带的同步存储同步。背景图和头像不同步。可以在「编辑 → 更多」里关掉。
+- **Chrome 同步**（可选，默认打开）：布局和设置通过你自己的 Chrome 账号、用 Chrome 自带的同步存储同步。背景图和头像不同步。同步的数据里有每台电脑的一个随机编号，只用来发现两台电脑同时改了布局。可以在「编辑 → 更多」里关掉。
 - **搜索联想**：你在搜索框里打的字会发给联想服务（Google、Bing、百度或 DuckDuckGo；默认跟随搜索引擎，也可以在「联想来源」里选），不带 Cookie。可以在搜索框的设置里关掉「打字联想」。
 - **搜索**：按回车时，在你选的搜索引擎里打开搜索结果。
-- **天气模块**：你填的城市名会发给 [Open-Meteo](https://open-meteo.com/)，用来查询天气预报。
+- **天气模块**：你填的城市名、查到或选定的经纬度会发给 [Open-Meteo](https://open-meteo.com/)，用来查询天气预报。
 - **新闻模块**：Homebase 下载你填写的 RSS 或 Atom 地址。下载前会先请你允许访问每个新闻源的网站，不会访问其他网站。下载的标题在你电脑上缓存 30 分钟。
 - **数据卡**：Homebase 读取你在数据卡里填写的网址。读取前会先请你允许访问那个网站；请求不带 Cookie 和来源网址。读到的内容（最多 256 KB）缓存在你电脑上，按你选的间隔更新。地址要用密钥时（比如私密日历地址），地址里写 {key}，密钥另外填：它只存在你的电脑上，不同步、不导出、不进备份和分享的模板。地址里直接带密钥的不读。
 - **缺少的网站图标**：Chrome 没有缓存某个网站的图标时，Homebase 可能会向这个网站要它自己的 `/favicon.ico`。如果你在「编辑 → 页面」的「缺图标时」里选了「再用 Google」，网站的域名会发给 Google 的图标服务。选「用字母」就完全不请求图标。

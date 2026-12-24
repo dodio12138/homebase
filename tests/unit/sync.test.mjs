@@ -104,3 +104,30 @@ test('spaceIds / spaceKeys / bytesOf / fitsWith：其他空间和默认空间的
   assert.deepEqual(S.fitsWith(a, S.LIMITS.total - S.MARGIN - a.bytes + 1, 0), { ok: false, reason: 'total' });
   assert.deepEqual(S.fitsWith(a, 0, S.LIMITS.items - a.n), { ok: false, reason: 'items' });
 });
+
+/* ---------- 版本向量：两台电脑各改各的时认得出来 ---------- */
+test('版本向量：没看过对方推送的认得出来，看过的不误报', () => {
+  let a = S.bumpVV({}, 'aaaaaaaa'), b = {};
+  b = S.mergeVV(b, a); b = S.bumpVV(b, 'bbbbbbbb');               // B 看过 A 的第 1 次再推送
+  assert.equal(S.missesMine(b, a, 'aaaaaaaa'), false);
+  a = S.bumpVV(a, 'aaaaaaaa');                                    // A 又推送了第 2 次，B 没看到
+  b = S.bumpVV(S.bumpVV(b, 'bbbbbbbb'), 'bbbbbbbb');              // B 接着推送了好几次
+  assert.equal(S.missesMine(b, a, 'aaaaaaaa'), true, 'B 推送几次都一样认得出来');
+  assert.equal(S.aheadVV(b, a), true); assert.equal(S.aheadVV(a, S.mergeVV(a, b)), false);
+  assert.equal(S.missesMine(undefined, a, 'aaaaaaaa'), false, '旧版本推送的没有向量：不判断');
+});
+test('unseen：有向量看向量，旧版本的看是不是最后一次的那一份', () => {
+  assert.equal(S.unseen(null, {}, 0), false);
+  assert.equal(S.unseen({ savedAt: 5, vv: { aaaa: 2 } }, { aaaa: 2 }, 0), false);
+  assert.equal(S.unseen({ savedAt: 5, vv: { aaaa: 3 } }, { aaaa: 2 }, 5), true);
+  assert.equal(S.unseen({ savedAt: 5, vv: { aaaa: 3 } }, { aaaa: 2 }, 5, 'aaaa'), false, '同一台电脑的另一个标签页推送的不算');
+  assert.equal(S.unseen({ savedAt: 5 }, { aaaa: 2 }, 5), false);
+  assert.equal(S.unseen({ savedAt: 5 }, { aaaa: 2 }, 4), true);
+});
+test('版本向量：坏数据清掉，太多台时留下这一台；跟着 encode / decode 走，没有时格式不变', () => {
+  assert.deepEqual(S.cleanVV({ ok12: 3, 'BAD KEY': 1, neg1: -1, frac: 1.5, str1: '2' }), { ok12: 3 });
+  const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['dev' + String(i).padStart(3, '0'), i + 5]));
+  const v = S.bumpVV(many, 'newdev00'); assert.equal(Object.keys(v).length, S.VV_MAX); assert.equal(v.newdev00, 1);
+  assert.deepEqual(S.decode(S.encode(layout('x'), 9, S.CHUNK, { abcd: 2 }).items), { layout: layout('x'), savedAt: 9, vv: { abcd: 2 } });
+  assert.equal('vv' in S.encode(layout('x'), 9).items.syncMeta, false);
+});

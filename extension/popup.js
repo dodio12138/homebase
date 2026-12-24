@@ -8,6 +8,7 @@ const i18nf = (s, ...a) => i18n(s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 window.hbTranslateDom?.(document.body);
 $('#ver').textContent = 'v' + chrome.runtime.getManifest().version;
 
+let pending = []; // 还没有布局时（刚装好、没改过主页）先记在这里，主页打开时放进去（app.js 的 takePending）
 let layout = null, spaces = null, tab = null, list = [], cur = null, last = null;
 const spaceName = (e) => e?.name || (e?.id === HBQuick.DEFAULT_ID ? i18n('默认空间') : i18n('未命名空间'));
 const modLabel = (n, i, total) => n.title || (total > 1 ? i18nf('网站图标 {0}', i + 1) : i18n('网站图标'));
@@ -15,7 +16,9 @@ const where = (t) => list.some(x => x.space !== list[0].space) ? `${t.spaceName}
 const same = (a, b) => !!a && !!b && a.space === b.space && a.node === b.node;
 
 async function load() {
-  ({ layout = null, spaces = null, popupTarget: last = null } = await chrome.storage.local.get(['layout', 'spaces', 'popupTarget']));
+  const got = await chrome.storage.local.get(['layout', 'spaces', 'popupTarget', 'popupPending']);
+  ({ layout = null, spaces = null, popupTarget: last = null } = got);
+  pending = Array.isArray(got.popupPending) ? got.popupPending : [];
   list = HBQuick.targets(layout, spaces, { names: spaceName, label: modLabel });
   cur = list.find(t => same(t, cur)) || HBQuick.pick(list, last, spaces?.active || layout?.space || HBQuick.DEFAULT_ID);
 }
@@ -36,10 +39,16 @@ function fillSelect() {
 function paint() {
   const btn = $('#add'), note = $('#note');
   note.hidden = true;
+  if (!layout) {
+    const has = pending.some(l => HBQuick.normUrl(l.url) === HBQuick.normUrl(tab.url));
+    btn.disabled = false; btn.classList.toggle('added', has);
+    btn.querySelector('span').textContent = has ? i18n('已在主页 · 点击移除') : i18n('添加到主页');
+    return;
+  }
   if (!cur) {
     btn.disabled = true; btn.querySelector('span').textContent = i18n('添加到主页');
     note.hidden = false;
-    note.textContent = layout ? i18n('主页上还没有「快捷方式」模块：编辑布局 → 结构 → 添加模块 →「网站图标」。') : i18n('先打开一次新标签页，再来添加。');
+    note.textContent = i18n('主页上还没有「快捷方式」模块：编辑布局 → 结构 → 添加模块 →「网站图标」。');
     return;
   }
   const hits = HBQuick.hits(layout, spaces, list, tab.url);
@@ -90,7 +99,17 @@ async function change(op) {
 
 $('#where').onchange = (e) => { cur = list[+e.target.value] || cur; paint(); };
 $('#add').onclick = async () => {
-  if (!cur || !tab) return;
+  if (!tab) return;
+  await load(); // 弹窗开着时主页可能刚存了布局
+  if (!layout) {
+    const k = HBQuick.normUrl(tab.url), has = pending.some(l => HBQuick.normUrl(l.url) === k);
+    pending = has ? pending.filter(l => HBQuick.normUrl(l.url) !== k) : [...pending, { title: $('#title').value.trim() || new URL(tab.url).hostname, url: tab.url }].slice(-50);
+    if (pending.length) await chrome.storage.local.set({ popupPending: pending }); else await chrome.storage.local.remove('popupPending');
+    paint();
+    if (!has) { const n = $('#note'); n.hidden = false; n.textContent = i18n('已添加，打开新标签页就能看到。'); }
+    return;
+  }
+  if (!cur) return fillSelect(), paint();
   const here = HBQuick.hits(layout, spaces, list, tab.url).some(t => same(t, cur));
   const title = $('#title').value.trim() || new URL(tab.url).hostname;
   const r = await change((t) => here ? HBQuick.remove(layout, spaces, t, tab.url) : HBQuick.add(layout, spaces, t, { title, url: tab.url }));

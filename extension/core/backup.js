@@ -108,12 +108,25 @@
       shortcuts: ['links', 'folder', 'groups'], bmcards: ['folders'], folders: ['exclude'], link: ['url', 'text'], avatar: ['href'], search: ['custom'],
       project: ['links'],
     },
-    place: { weather: ['city'] },           // 所在城市
+    place: { weather: ['city', 'geo'] },    // 所在城市，和选定的经纬度
     avatar: { avatar: ['avatarUrl', 'letter'] }, // 头像地址、名字首字母
     feeds: { rss: ['feeds'] },              // 订阅地址（可能带私人 token）
   };
   const PRIVATE_FIELDS = {};
   for (const cat of Object.values(SHARE_CATS)) for (const [t, ks] of Object.entries(cat)) PRIVATE_FIELDS[t] = [...(PRIVATE_FIELDS[t] || []), ...ks];
+  /* 分享时还要去掉的（HB-035）。上面的 SHARE_CATS 也用来判断「导入会换掉哪些自己写的内容」「套用配方时搬哪些」「截图里有没有泄漏」，
+     标题这类有默认文字的放进去会误报，所以单独列 */
+  const SHARE_ONLY = {
+    content: {
+      note: ['title'], todo: ['title'], shelf: ['title'], reading: ['title'], habit: ['title'], focus: ['prompt'],
+      widget: ['spec'], search: ['placeholder'],
+    },
+    links: { shortcuts: ['title', 'smartTags', 'smartHosts'] },
+    place: { worldclock: ['zones'] },
+    feeds: { rss: ['title'], data: ['url', 'spec'] },
+  };
+  /* 模块本身的结构，不是用户填的内容。name 是容器、分页的名字，留着，但在预览里写出来 */
+  const STRUCT = new Set(['id', 'type', 'role', 'lay', 'kids', 'name', 'colors']);
   const PRIVATE_PAGE = ['title'];           // 标签页标题可能是名字
   const SECRET_PARAM = /^(token|access_token|auth|authkey|key|api_?key|apikey|secret|sig|signature|password|pass|pwd|session|sid|code|ticket|jwt|private|private_?token|x-amz-[a-z-]+)$/i;
   /* 去掉网址里像密钥的参数和 user:pass@；返回 [新网址, 去掉了几个] */
@@ -135,9 +148,11 @@
   }
   /* 生成分享用的布局：返回 { page, root, removed, kept }。
      removed：每个类别去掉了几个模块里的内容（只算和默认值不一样的），title / bgImage / css 是 true / false，secrets 是去掉的网址参数个数；
-     kept：modules（模块个数）、css（保留的自定义 CSS 字数）、links（是否保留了网站） */
-  function shareLayout({ page, root }, { defaults = {}, pageDefaults = {}, keepLinks = false, keepCss = true } = {}) {
-    const p = clone(page || {}), r = clone(root || {});
+     kept：modules（模块个数）、css（保留的自定义 CSS 字数）、links（是否保留了网站）、names（留下的容器、分页名字）
+     safe：{ 模块类型: [字段] }，只能从固定选项里选、或者是数字和颜色的设置（由调用方从设置面板算出来）。给了以后，
+     不在 safe、也不在上面两张表里的字段一律当成自己写的内容去掉：以后加了新模块、新设置忘了登记，最多是多去掉一点，不会漏出去 */
+  function shareLayout({ page, root }, { defaults = {}, pageDefaults = {}, keepLinks = false, keepCss = true, safe = null } = {}) {
+    const p = clone(page || {}), r = clone(root || {}), names = new Set();
     const removed = { content: 0, links: 0, place: 0, avatar: 0, feeds: 0, title: false, bgImage: false, css: false, secrets: 0 };
     for (const k of PRIVATE_PAGE) {
       if (k in p && p[k] !== pageDefaults[k]) removed.title = true;
@@ -151,8 +166,16 @@
       const n = stack.pop();
       if (!isObj(n)) continue;
       modules++;
-      for (const [cat, types] of Object.entries(SHARE_CATS)) {
-        const ks = types[n.type]; if (!ks) continue;
+      if (n.id !== 'root' && typeof n.name === 'string' && n.name.trim()) names.add(n.name.trim());
+      const listed = new Set(), unlisted = [];
+      if (safe) {
+        for (const T of [SHARE_CATS, SHARE_ONLY]) for (const types of Object.values(T)) for (const k of types[n.type] || []) listed.add(k);
+        const ok = new Set(safe[n.type] || []);
+        for (const k of Object.keys(n)) if (!STRUCT.has(k) && !listed.has(k) && !ok.has(k) && typeof n[k] !== 'boolean' && typeof n[k] !== 'number') unlisted.push(k);
+      }
+      const touched = new Set();
+      for (const [cat, ks] of [...Object.entries(SHARE_CATS), ...Object.entries(SHARE_ONLY)].map(([c, types]) => [c, types[n.type]]).concat([['content', unlisted]])) {
+        if (!ks || !ks.length) continue;
         if (cat === 'links' && keepLinks) { for (const k of ks) if (k in n) n[k] = scrubUrls(n[k], count); continue; }
         const d = defaults[n.type] || {};
         let changed = false;
@@ -161,12 +184,12 @@
           if (JSON.stringify(n[k]) !== JSON.stringify(d[k])) changed = true;
           if (k in d) n[k] = clone(d[k]); else delete n[k];
         }
-        if (changed) removed[cat]++;
+        if (changed && !touched.has(cat)) { touched.add(cat); removed[cat]++; }
       }
       if (Array.isArray(n.kids)) stack.push(...n.kids);
     }
     removed.secrets = count.n;
-    return { page: p, root: r, removed, kept: { modules, links: !!keepLinks, css: typeof p.css === 'string' ? p.css.trim().length : 0 } };
+    return { page: p, root: r, removed, kept: { modules, links: !!keepLinks, css: typeof p.css === 'string' ? p.css.trim().length : 0, names: [...names] } };
   }
   /* ---------- 导入前的改动预览（HB-036） ----------
    * cur、next：{ page, root, bgImage, avatarImage, myTpl, myThemes, spaces, shelf }；next 里没换的项可以和 cur 是同一个值或 undefined。
@@ -308,7 +331,7 @@
     return { named: arr.filter(isNamed), auto: arr.filter(s => !isNamed(s)), orphan };
   }
 
-  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, stripSecrets, shareLayout, shareable, importDiff, SNAP_MAX, SNAP_GAP, NAMED_MAX, AUTO_TOTAL, SNAP_NAME_MAX, isSnapshot, addSnapshot, renameSnapshot, deleteSnapshot, snapshotsFor, cleanSnapName, namedCount };
+  const HBBackup = { BACKUP_VERSION, MAX_IMAGE, MAX_TPL, MAX_THEMES, isImageData, isTemplate, buildBackup, parseBackup, PRIVATE_FIELDS, PRIVATE_PAGE, SHARE_CATS, SHARE_ONLY, stripSecrets, shareLayout, shareable, importDiff, SNAP_MAX, SNAP_GAP, NAMED_MAX, AUTO_TOTAL, SNAP_NAME_MAX, isSnapshot, addSnapshot, renameSnapshot, deleteSnapshot, snapshotsFor, cleanSnapName, namedCount };
   g.HBBackup = HBBackup;
   if (typeof module === 'object' && module.exports) module.exports = HBBackup;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

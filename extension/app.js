@@ -2,7 +2,18 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BM = chrome.bookmarks;
-const BAR = '1';
+/* 书签栏的 id。Chrome 不保证是 '1'，而且登录账号后可能同时有账号和本机两套书签栏（每套各有自己的 id），
+   启动时按 folderType 找（findBars）；找不到（旧版 Chrome）就用 '1' */
+let BARS = ['1'];
+async function findBars() {
+  const kids = await BM.getChildren('0').catch(() => []);
+  const bars = (kids || []).filter(k => k.folderType === 'bookmarks-bar');
+  if (!bars.length) return;
+  const n = new Map(); for (const b of bars) n.set(b.id, (await BM.getChildren(b.id).catch(() => [])).length);
+  BARS = bars.sort((a, b) => !!n.get(b.id) - !!n.get(a.id) || !!b.syncing - !!a.syncing).map(b => b.id); // 有内容的、跟随账号的在前：新建书签放进第一个
+}
+const barsReady = findBars().catch(() => {}); // 和读存储同时进行，不拖慢打开
+const barKids = async () => [].concat(...await Promise.all(BARS.map(id => BM.getChildren(id).catch(() => []))));
 const { uid, clone } = HBTree; // 模块树的纯函数在 core/tree.js
 /* 界面语言：i18n.js 先决定好 HB_LANG / HB_I18N */
 const LANG = window.HB_LANG || 'zh';
@@ -317,7 +328,7 @@ const TYPES = {
   },
   weather: {
     name: i18n('天气'), desc: i18n('当前天气和未来几天'),
-    def: { align: 'left', city: '', days: 4, unit: 'c', detail: true },
+    def: { align: 'left', city: '', geo: null, days: 4, unit: 'c', detail: true }, // geo：从候选里选定的地方 { lat, lon, name }，没选过是 null
     fields: [
       { k: 'city', label: i18n('城市'), t: 'text', ph: i18n('例如：伦敦、上海、Tokyo') },
       { k: 'days', label: i18n('预报天数'), t: 'range', min: 0, max: 6, unit: i18n(' 天'), zero: i18n('不显示') },
@@ -672,6 +683,9 @@ const spacesWrite = () => spacesStored ? {} : { spaces };
    这里接着保存时，那一份存成副本；什么都没改就退出编辑时，再采用那一份 */
 let extLocal = null, extSync = null;
 let pushedAt = 0; // 最后一次推送到同步的 savedAt；savedAt 比它新，说明这里有改动还没推送
+/* 版本向量（见 core/sync.js）：syncVV 是这里的布局包含了哪些电脑的第几次推送，syncDev 是这台电脑的随机编号，都只存在本机；
+   remoteMeta 是同步里现在的 syncMeta，undefined 表示还没读过 */
+let syncVV = {}, syncDev = '', remoteMeta;
 const bodyOf = (L) => JSON.stringify({ page: L.page, root: L.root });
 const copyOf = () => ({ v: 4, page: clone(page), root: clone(root), savedAt });
 function writeLocal(prev = null) {
@@ -732,7 +746,8 @@ function restoreSnap(s) {
   if (selId && !locate(selId)) selId = null;
   writeLocal(); render(); renderSide(); updateUndoBtns();
 }
-function undo() { if (saveT) flushSave(); const s = undoStack.pop(); if (!s) return toast(i18n('没有可以撤销的了')); redoStack.push(lastSnap); restoreSnap(s); toast(i18n('已撤销')); }
+function undo() { if (saveT) flushSave(); const s = undoStack.pop(); if (!s) return toast(i18n('没有可以撤销的了')); if (s === IMPORT_STEP) { updateUndoBtns(); return undoImport(); } redoStack.push(lastSnap); restoreSnap(s); toast(i18n('已撤销')); }
+const IMPORT_STEP = '#import'; // 撤销栈里的这一步是「导入换掉了工作空间」：要整个撤销导入，只换回布局会放错空间
 function redo() { if (saveT) flushSave(); const s = redoStack.pop(); if (!s) return toast(i18n('没有可以重做的了')); undoStack.push(lastSnap); restoreSnap(s); toast(i18n('已重做')); }
 function updateUndoBtns() {
   const u = $('#undoBtn'), r = $('#redoBtn');
@@ -772,7 +787,13 @@ let booted = false; // 启动完成前不推送、不接收同步：启动失败
 async function pushSync() {
   clearTimeout(syncT); syncT = null;
   if (!booted || !syncOn() || !chrome.storage.sync) return;
-  const enc = HBSync.encode({ v: 4, page, root }, savedAt || Date.now());
+  // 同步里有这里还没看过的版本：先处理（留一份副本，或者改用它），不能直接盖掉。
+  // 平时靠启动时读到的和之后的事件就知道，不用再读一遍；这样关标签页时也能马上写出去
+  if (remoteMeta === undefined) { try { remoteMeta = (await chrome.storage.sync.get('syncMeta')).syncMeta || null; } catch (_) {} }
+  if (HBSync.unseen(remoteMeta, syncVV, pushedAt, syncDev) && !await meetRemote()) return;
+  if (!syncDev) { syncDev = Math.random().toString(36).slice(2, 10).padEnd(8, '0'); chrome.storage.local.set({ syncDev }); }
+  const vv = savedAt && savedAt === pushedAt && syncVV[syncDev] ? syncVV : HBSync.bumpVV(HBSync.mergeVV(syncVV, { [syncDev]: remoteMeta?.vv?.[syncDev] }), syncDev); // 同一份内容再推送一次（启动后补推、重试）不算新的一次
+  const enc = HBSync.encode({ v: 4, page, root }, savedAt || Date.now(), HBSync.CHUNK, vv);
   const was = syncState.kind;
   syncState.bytes = enc.bytes;
   // 其他同步的空间（HB-026）占的容量也要算上。用拉取、推送其他空间时记下的数，不在每次推送前读一遍同步：
@@ -781,7 +802,7 @@ async function pushSync() {
   if (!fit.ok) return syncFailed(fit.reason, '', was);
   try {
     await chrome.storage.sync.set(enc.items);
-    markPushed(enc.items.syncMeta.savedAt);
+    markPushed(enc.items.syncMeta.savedAt, vv); remoteMeta = enc.items.syncMeta;
     const old = Object.keys(await chrome.storage.sync.get(null)).filter(k => /^sync_\d+$/.test(k) && +k.slice(5) >= enc.n);
     if (old.length) await chrome.storage.sync.remove(old);
     Object.assign(syncState, { kind: '', err: '', at: Date.now(), attempt: 0 });
@@ -791,6 +812,18 @@ async function pushSync() {
     syncFailed(HBSync.classify(msg), msg, was);
   }
   if (editing && tab === 'more') renderSide();
+}
+/* 推送前发现同步里有没看过的版本：那边更新就改用那边的（这里的存成副本），返回 false；这里更新就把那边的存成副本，返回 true 接着推送 */
+async function meetRemote() {
+  const L = await pullSync();
+  if (!L || !HBSync.unseen(L, syncVV, pushedAt, syncDev)) return true;
+  if (L.savedAt > savedAt) {
+    if (editing || saveT) { if (!(extSync?.savedAt >= L.savedAt)) extSync = L; } else takeSync(L);
+    return false;
+  }
+  if (bodyOf(L) !== snap()) keepConflicts([{ reason: 'sync', layout: L }], 'theirs');
+  syncVV = HBSync.mergeVV(syncVV, L.vv);
+  return true;
 }
 /* 同步没写成：太大就不自动重试（下次保存时再检查）；其他错误按间隔重试。
    第一次变成「太大」或连续失败 3 次时提示一次，不会每次保存都弹 */
@@ -824,9 +857,10 @@ function syncStatusEl() {
 async function pullSync() {
   if (!chrome.storage.sync || shown !== HBSpaces.DEFAULT_ID) return null;
   try {
-    const d = HBSync.decode(await chrome.storage.sync.get(null));
+    const all = await chrome.storage.sync.get(null), d = HBSync.decode(all);
+    remoteMeta = all.syncMeta || null;
     const o = d && d.layout;
-    return o && (o.root || Array.isArray(o.blocks)) ? { ...o, savedAt: d.savedAt } : null;
+    return o && (o.root || Array.isArray(o.blocks)) ? { ...o, savedAt: d.savedAt, ...(d.vv ? { vv: d.vv } : {}) } : null;
   } catch (_) { return null; }
 }
 function adoptLayout(L) {
@@ -838,18 +872,24 @@ function adoptLayout(L) {
   if (booted) setTimeout(checkDayNight, 0); // 别处改了日夜规则：重新排下一次切换
   return true;
 }
-function markPushed(t) { pushedAt = t; chrome.storage.local.set({ syncPushedAt: t }); }
+function markPushed(t, vv) { pushedAt = t; if (vv) syncVV = HBSync.mergeVV(syncVV, vv); chrome.storage.local.set({ syncPushedAt: t, syncVV }); }
 /* 采用同步来的版本。这里有还没推送的改动时，先把这里的存成副本并提示 */
 function takeSync(L) {
-  const mine = syncOn() && savedAt > pushedAt ? copyOf() : null;
+  // 推送过、但那边没看过就盖掉了的也算（两台电脑差不多同时改）
+  const mine = syncOn() && (savedAt > pushedAt || HBSync.missesMine(L.vv, syncVV, syncDev)) ? copyOf() : null;
+  const guide = onbYield();
   if (!adoptLayout(L)) return false;
+  dayNightSwitch(); // 那边按它的深浅色换了主题：这里换回自己这个时段的，不算改动、不推送（不然两台电脑会来回换）
   savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
-  markPushed(L.savedAt);
+  markPushed(L.savedAt, L.vv);
+  clearTimeout(syncT); syncT = null; // 换成了同步里的那一份：之前排着的推送不用了
+  if (guide) toast(i18n('已经换成你其他电脑上同步过来的主页'), null, 6000);
   chrome.storage.local.set({ layout: layoutObj() }); render();
   if (mine && bodyOf(mine) !== lastSnap) keepConflicts([{ reason: 'sync', layout: mine }], 'mine');
   return true;
 }
 function takeLocal(L) {
+  onbYield();
   if (!adoptLayout(L)) return false;
   savedAt = L.savedAt; lastSnap = snap(); render(); queueSync();
   return true;
@@ -868,11 +908,18 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'local') return;
   // 继续工作（HB-033）：工具栏弹窗、别的标签页改了会话或稍后读
   if (ch.shelf && booted) { shelf = HBShelf.clean(ch.shelf.newValue).shelf; let has = false; walk(root, n => { if (n.type === 'shelf' || n.type === 'reading') has = true; }); if (has) renderSoon(); }
+  // 别的标签页推送过了、或者刚给这台电脑编了号：跟着记，不然这里会以为有别的电脑的新版本
+  if (ch.syncVV?.newValue) syncVV = HBSync.mergeVV(syncVV, ch.syncVV.newValue);
+  if (Number.isFinite(ch.syncPushedAt?.newValue)) pushedAt = ch.syncPushedAt.newValue;
+  if (typeof ch.syncDev?.newValue === 'string') syncDev = ch.syncDev.newValue;
+  if (ch.searchHist || ch.searchHidden) { searchHist = null; searchHidden = null; } // 别的标签页记了、清了搜索记录：下次用时重新读
+  if (ch.popupPending?.newValue && booted && !document.hidden) takePending();
   if (ch.timers && booted) timers = ch.timers.newValue || {}; // 别的标签页开始、暂停了计时（HB-050）：下一秒的 update 跟上
   // 工作空间索引（HB-025）：别的标签页新建、改名、换了空间。启动期间先记下，启动完成后再用（启动时读到的可能已经旧了）
   const SP = ch.spaces?.newValue;
   if (SP) { if (!booted) spacesWhileBoot = SP; else { const c = HBSpaces.clean(SP); if (c) { spaces = c.spaces; spacesStored = true; scheduleAuto(); } } }
   const L = ch.layout?.newValue;
+  if (L && L.savedAt === applyingAt) return; // 自己正在导入的那一份，applyAll 写完会接着处理
   if (!L) { if (SP && booted) spacesChanged(); return; }
   if (!booted) { if (SP || !(extLocal?.savedAt >= L.savedAt)) extLocal = L; return; }
   if ((L.space || HBSpaces.DEFAULT_ID) !== shown) return followSpace(L); // 别的标签页换了空间：跟着换
@@ -913,7 +960,10 @@ chrome.storage.onChanged?.addListener((ch, area) => {
   onSyncMeta(ch.syncMeta.newValue);
 });
 function onSyncMeta(meta) {
-  if (!syncOn() || !(meta.savedAt > savedAt)) return;
+  remoteMeta = meta;
+  if (!syncOn()) return;
+  if (meta.savedAt === savedAt) return; // 就是这里正在用的这一份
+  if (!(meta.savedAt > savedAt)) { if (HBSync.missesMine(meta.vv, syncVV, syncDev)) queueSync(); return; } // 一份更旧的盖掉了这里推送过的：再推送一次（推送前会给那份留副本）
   pullSync().then(L => {
     if (!L || L.savedAt <= savedAt) return;
     if (editing || saveT) { if (!(extSync?.savedAt >= L.savedAt)) extSync = L; return; }
@@ -1322,7 +1372,7 @@ function shortName(t, url) {
   if (!n) { try { n = new URL(url).hostname.replace(/^www\./, ''); } catch { n = url; } }
   return n;
 }
-async function topFolders() { return (await BM.getChildren(BAR)).filter(k => !k.url); }
+async function topFolders() { return (await barKids()).filter(k => !k.url); }
 async function folderByName(name) { return (await topFolders()).find(f => f.title === name) || null; }
 function greet(h) { return h < 5 ? i18n('夜深了') : h < 11 ? i18n('早上好') : h < 13 ? i18n('中午好') : h < 18 ? i18n('下午好') : i18n('晚上好'); }
 
@@ -1435,8 +1485,11 @@ function clockUpdate(box, n, d) {
   }
 }
 
+let tickDay = new Date().toDateString();
 function tick() {
   const d = new Date();
+  // 过了零点（或电脑睡了一夜醒来）：日历、倒计时、今日专注、每日名言、截止天数都要换成今天的
+  if (d.toDateString() !== tickDay) { tickDay = d.toDateString(); for (const k in quoteIdx) delete quoteIdx[k]; renderSoon(); }
   HBModules.tick(d);
   tickWorld(d);
 }
@@ -1457,9 +1510,12 @@ async function getHist() {
   return searchHist;
 }
 async function addHist(q) {
-  const h = await getHist();
+  searchHist = searchHidden = null; // 写之前重新读：别的标签页可能刚清空过，拿旧的写回去就都回来了
+  const h = await getHist(), hid = await getHidden(), k = q.toLowerCase();
   searchHist = [q, ...h.filter(x => x !== q)].slice(0, 50);
-  await chrome.storage.local.set({ searchHist });
+  const back = hid.list.includes(k); // 以前删掉过、现在又搜了：重新记
+  if (back) hid.list = hid.list.filter(x => x !== k);
+  await chrome.storage.local.set({ searchHist, ...(back ? { searchHidden: hid } : {}) });
 }
 /* 你在 Chrome 里真正搜过的内容：从浏览记录里的搜索结果页（Google / Bing / 百度 / DuckDuckGo / Perplexity）取出搜索词 */
 const SEARCH_URLS = [
@@ -1507,8 +1563,9 @@ async function getAllSearches() {
   return out;
 }
 async function delHist(q) {
-  searchHist = (await getHist()).filter(x => x !== q);
-  const hid = await getHidden();
+  searchHist = searchHidden = null;
+  const [h, hid] = await Promise.all([getHist(), getHidden()]);
+  searchHist = h.filter(x => x !== q); searchHidden = hid;
   hid.list = [q.toLowerCase(), ...hid.list.filter(x => x !== q.toLowerCase())].slice(0, 1000);
   await chrome.storage.local.set({ searchHist, searchHidden: hid });
 }
@@ -1548,9 +1605,9 @@ R.search = (b) => {
   const eng = ENGINES[key];
   const ph = key !== 'google' && /Google/.test(b.placeholder) ? b.placeholder.replace('Google', eng[0]) : b.placeholder;
   const input = el('input', { placeholder: ph, autocomplete: 'off', spellcheck: false });
-  const isUrl = (v) => /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(v) || /^localhost(:\d+)?/.test(v);
+  const isUrl = (v) => !!HBPalette.toUrl(v);
   const go = (v) => {
-    if (isUrl(v)) { openUrl(/^https?:\/\//.test(v) ? v : 'https://' + v, page.searchTarget); return; }
+    if (isUrl(v)) { openUrl(HBPalette.toUrl(v), page.searchTarget); return; }
     const tpl = key === 'custom' ? b.custom : eng[1];
     const nav = () => { openUrl(tpl.replace('%s', encodeURIComponent(v)), page.searchTarget); };
     if (b.history && !HBPrivacy.hides('history', privacy)) addHist(v).finally(nav); else nav(); // 隐私模式下搜过的不记
@@ -1579,7 +1636,7 @@ R.search = (b) => {
   const row = (icon, text, sub, act, extra, fill) => {
     const item = { act, fill };
     item.node = el('div', { className: 'sg', onmousedown: (e) => e.preventDefault(), onclick: act,
-      onmouseenter: () => { sel = items.indexOf(item); mark(); } },
+      onmousemove: () => { const i = items.indexOf(item); if (sel !== i) { sel = i; mark(); } } }, // 真的动了鼠标才选中：下拉框出现在静止的鼠标下面时，回车还是搜输入的字
       el('span', { className: 'sg-i' }, icon),
       el('span', { className: 'sg-t' }, el('span', { className: 'sg-main' }, ...[].concat(text)), sub ? el('span', { className: 'sg-sub', textContent: sub }) : null),
       extra || null);
@@ -1713,7 +1770,7 @@ async function linkSource(b) {
     return { links: top.map((t, i) => ({ id: 'T' + i, title: t.title, url: t.url })), readOnly: true };
   }
   if (b.source === 'bookmarks') {
-    const f = b.folder ? await folderByName(b.folder) : { id: BAR };
+    const f = b.folder ? await folderByName(b.folder) : { id: BARS[0] };
     if (!f) return { links: [], missing: b.folder };
     let links;
     if (b.sub) {
@@ -1725,8 +1782,16 @@ async function linkSource(b) {
       links, canSort: !b.sub,
       add: (t, u) => BM.create({ parentId: f.id, title: t, url: u }),
       update: (id, t, u) => BM.update(id, { title: t, url: u }),
-      remove: (id) => BM.remove(id),
-      reorder: async (order, movedId) => {
+      // 删的是真的 Chrome 书签，主页的撤销管不到它：给一个能原样加回去的「撤销」
+      remove: async (id) => {
+        const [x] = await BM.get(id).catch(() => []);
+        const sib = x ? await BM.getChildren(x.parentId).catch(() => []) : [];
+        await BM.remove(id);
+        if (x) toast(i18nf('已从 Chrome 书签里删除「{0}」', x.title || HBLinks.hostOf(x.url)), { t: i18n('撤销'), run: async () => {
+          const n = (await BM.getChildren(x.parentId).catch(() => [])).length, i = Math.max(0, sib.findIndex(s => s.id === id));
+          await BM.create({ parentId: x.parentId, index: Math.min(i, n), title: x.title, url: x.url }).then(() => toast(i18n('已加回书签')), () => toast(i18n('没能加回书签')));
+        } }, 8000);
+      },      reorder: async (order, movedId) => {
         const next = order[order.indexOf(movedId) + 1];
         const kids = await BM.getChildren(f.id);
         const target = next ? kids.findIndex(k => k.id === next) : kids.length;
@@ -1749,13 +1814,20 @@ async function linkSource(b) {
   // 默认：主页自己的快捷方式列表。每一项除了 title、url，还可以有标签、描述、颜色、图标和加入时间（HB-030，见 HBSchema.cleanLinkMeta）
   b.links = b.links || [];
   const done = () => { save(); renderSoon(); };
+  /* 改的时候按 id 重新找模块：弹窗开着时，别的标签页存了新布局的话，手里的 b 已经不在页面上了，改它等于没改。
+     网站也按网址重新找一遍（顺序可能变了）；真的不在了就说一声 */
+  const cur = () => { const n = locate(b.id)?.n; if (n && !Array.isArray(n.links)) n.links = []; return n && n.type === 'shortcuts' ? n : null; };
+  const lost = () => toast(i18n('没有改：这个网站或模块刚才在别的标签页里被删掉了'), null, 5000);
+  const at = (n, id) => { const i = +id.slice(1), l = src0[i]; return n.links[i]?.url === l?.url && n.links[i]?.title === l?.title ? i : n.links.findIndex(x => x.url === l?.url); };
+  const src0 = b.links.map(l => ({ title: l.title, url: l.url }));
   const withMeta = (l, extra) => { const o = { ...l, ...extra }; for (const k of HBSchema.LINK_META) if (o[k] === undefined || o[k] === '' || (Array.isArray(o[k]) && !o[k].length)) delete o[k]; return HBSchema.cleanLinkMeta(o); };
   return {
     links: b.links.map((l, i) => ({ id: 'L' + i, title: l.title, url: l.url, meta: l })), canSort: true, meta: true,
-    add: (t, u, extra = {}) => { b.links.push(withMeta({ title: t, url: u, added: Date.now() }, extra)); done(); },
-    update: (id, t, u, extra = {}) => { const i = +id.slice(1); b.links[i] = withMeta({ ...b.links[i], title: t, url: u }, extra); done(); },
-    remove: (id) => { b.links.splice(+id.slice(1), 1); done(); },
-    reorder: (order) => { const old = b.links.slice(); b.links = order.map(id => old[+id.slice(1)]); done(); },
+    add: (t, u, extra = {}) => { const n = cur(); if (!n) return lost(); n.links.push(withMeta({ title: t, url: u, added: Date.now() }, extra)); done(); },
+    update: (id, t, u, extra = {}) => { const n = cur(), i = n ? at(n, id) : -1; if (i < 0) return lost(); n.links[i] = withMeta({ ...n.links[i], title: t, url: u }, extra); done(); },
+    remove: (id) => { const n = cur(), i = n ? at(n, id) : -1; if (i < 0) return lost(); n.links.splice(i, 1); done(); },
+    // order 只有页面上显示出来的（可能设了「最多显示」）：没显示的跟在后面，不能丢
+    reorder: (order) => { const n = cur(); if (!n) return lost(); const ids = order.map(id => +id.slice(1)), old = n.links.slice(); n.links = [...ids.map(i => old[i]).filter(Boolean), ...old.filter((_, i) => !ids.includes(i))]; done(); },
   };
 }
 
@@ -1765,7 +1837,7 @@ R.shortcuts = async (b) => {
   const src = await linkSource(b);
   if (src.missing) {
     box.append(el('div', { className: 'empty' }, i18nf("书签栏上没有「{0}」文件夹。", src.missing),
-      editing ? el('button', { className: 'chip', style: { marginLeft: '8px' }, textContent: i18n('新建它'), onclick: async (e) => { e.stopPropagation(); await BM.create({ parentId: BAR, title: src.missing }); } }) : null));
+      editing ? el('button', { className: 'chip', style: { marginLeft: '8px' }, textContent: i18n('新建它'), onclick: async (e) => { e.stopPropagation(); await BM.create({ parentId: BARS[0], title: src.missing }); } }) : null));
     return box;
   }
   let links = src.links;
@@ -1773,7 +1845,8 @@ R.shortcuts = async (b) => {
   const editable = editing && !src.readOnly;
 
   const grid = el('div', { className: 'grid', style: {
-    gridTemplateColumns: b.cols ? `repeat(${b.cols}, ${b.tileW}px)` : `repeat(auto-fill, ${b.tileW}px)`,
+    gridTemplateColumns: `repeat(auto-fill, ${b.tileW}px)`, // 固定了每行几个时用最大宽度限制：窗口窄到放不下就自动少排几个，不会被裁掉
+    maxWidth: b.cols ? `${b.cols * b.tileW + (b.cols - 1) * 6}px` : '', ...(b.cols ? { marginInline: { left: '0 auto', center: 'auto', right: 'auto 0' }[b.align] } : {}),
     justifyContent: { left: 'start', center: 'center', right: 'end' }[b.align],
   } });
   const iconCss = { width: b.iconSize + 'px', height: b.iconSize + 'px', fontSize: Math.round(b.iconSize * 0.38) + 'px' };
@@ -2084,8 +2157,10 @@ R.shelf = (b) => el('div', { className: 'shelf' }, b.title ? el('h4', { textCont
   b.show !== 'later' ? shelfSessions(b) : null, b.show !== 'sessions' ? shelfLater(b) : null);
 
 R.folders = async (b) => {
-  const ex = b.exclude.split(/[,，、\s]+/).filter(Boolean);
-  const fs = (await topFolders()).filter(f => !ex.includes(f.title));
+  const all = await topFolders(), has = new Set(all.map(f => f.title.trim()));
+  // 用逗号隔开；以前也能用空格隔开，所以只有整段不是现成的文件夹名时才再按空格拆（「My Work」这种名字里有空格的要当成一个）
+  const ex = new Set(b.exclude.split(/[,，、\n]+/).map(s => s.trim()).filter(Boolean).flatMap(s => has.has(s) ? [s] : s.split(/\s+/)));
+  const fs = all.filter(f => !ex.has(f.title.trim()));
   const box = el('div', { style: { width: '100%' } });
   const chips = el('div', { className: 'chips' });
   for (const f of fs) {
@@ -2126,24 +2201,47 @@ const WMO = { 0: ['☀️', i18n('晴')], 1: ['🌤️', i18n('晴间多云')], 
   85: ['🌨️', i18n('阵雪')], 86: ['❄️', i18n('强阵雪')], 95: ['⛈️', i18n('雷雨')], 96: ['⛈️', i18n('雷雨冰雹')], 99: ['⛈️', i18n('强雷雨冰雹')] };
 const wmo = (c, day = 1) => { const w = WMO[c] || ['🌡️', '—']; return !day && (c === 0 || c === 1) ? ['🌙', w[1]] : w; };
 const WX_TTL = 30 * 60e3, wxMem = {}, wxTimers = {}, wxPending = {};
-/* 同一个城市同时有几个天气模块要，只发一次请求 */
-function wxLoad(city) {
-  const key = city.trim().toLowerCase();
-  if (wxMem[key] && Date.now() - wxMem[key].at < WX_TTL) return Promise.resolve(wxMem[key]);
-  return wxPending[key] || (wxPending[key] = wxFetch(city).finally(() => { delete wxPending[key]; }));
+/* 查城市（见 core/cities.js）：返回候选，最可能的在最前。同一个名字只查一次 */
+const geoMem = new Map();
+function wxPlaces(city) {
+  const k = LANG + city.trim().toLowerCase();
+  if (!geoMem.has(k)) geoMem.set(k, Promise.all(HBCities.queries(city).map(q => HBNet.fetchChecked(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=${HBCities.lang(q, LANG)}&format=json`)))
+    .then(rs => { const l = HBCities.merge(city, rs.map(r => r?.results), LANG); if (!l.length) geoMem.delete(k); return l; }).catch(err => { geoMem.delete(k); throw err; }));
+  return geoMem.get(k);
 }
-async function wxFetch(city) {
-  const key = city.trim().toLowerCase();
+const wxKey = (b) => { const g = HBCities.cleanGeo(b.geo); return g ? `@${g.lat},${g.lon}` : (b.city || '').trim().toLowerCase(); };
+/* 编辑面板：城市下面列出查到的地方，同名的（英国的伦敦、加拿大的伦敦）让用户自己选；不选就用第一个 */
+function wxEdit(n) {
+  const city = (n.city || '').trim(), box = el('div', { className: 'wx-pick', role: 'group', ariaLabel: i18n('选择地点') });
+  if (!city || HBPrivacy.netOff('weather', privacy)) return [box];
+  const geo = HBCities.cleanGeo(n.geo);
+  wxPlaces(city).then(list => {
+    if (!list.length) return box.append(el('p', { className: 'hint warn', textContent: i18n('找不到这个地方，试试英文名，或者附近大一点的城市') }));
+    const cur = geo ? list.findIndex(c => Math.abs(c.lat - geo.lat) + Math.abs(c.lon - geo.lon) < 0.01) : 0;
+    box.append(el('p', { className: 'hint', textContent: list.length > 1 ? i18n('同名的地方有几个，不对就换一个：') : i18n('用的是这个地方：') }),
+      ...list.map((c, i) => el('button', { type: 'button', className: 'wx-place' + (i === cur ? ' on' : ''), ariaPressed: String(i === cur), textContent: HBCities.label(c),
+        onclick: () => { n.geo = { lat: c.lat, lon: c.lon, name: HBCities.label(c) }; commit(); } })));
+  }).catch(err => box.append(el('p', { className: 'hint warn', textContent: i18n('暂时查不了城市：') + netMsg(err) })));
+  return [box];
+}
+let wxPickT = 0;
+function wxPickSoon(n) { clearTimeout(wxPickT); wxPickT = setTimeout(() => { const old = $('#side .wx-pick'); if (old && selId === n.id) old.replaceWith(...wxEdit(n)); }, 600); }
+/* 同一个城市同时有几个天气模块要，只发一次请求 */
+function wxLoad(b) {
+  const key = wxKey(b);
+  if (wxMem[key] && Date.now() - wxMem[key].at < WX_TTL) return Promise.resolve(wxMem[key]);
+  return wxPending[key] || (wxPending[key] = wxFetch(key, (b.city || '').trim(), HBCities.cleanGeo(b.geo)).finally(() => { delete wxPending[key]; }));
+}
+async function wxFetch(key, city, geo) {
   if (wxMem[key] && Date.now() - wxMem[key].at < WX_TTL) return wxMem[key];
   const st = (await chrome.storage.local.get('wxCache')).wxCache || {};
   if (st[key] && Date.now() - st[key].at < WX_TTL) return (wxMem[key] = st[key]);
   try {
-    const g = await HBNet.fetchChecked(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.trim())}&count=10&language=${LANG}&format=json`);
-    const p = (g.results || []).sort((a, b) => (b.population || 0) - (a.population || 0))[0];
-    if (!p) throw new Error(i18n('找不到「') + city.trim() + i18n('」，换个写法试试'));
-    const w = await HBNet.fetchChecked(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`);
-    if (!w.current) throw new Error(w.reason || i18n('天气服务没有返回数据'));
-    const rec = { at: Date.now(), place: [p.name, p.country].filter(Boolean).join(' · '), w };
+    const p = geo || (await wxPlaces(city))[0];
+    if (!p) throw new Error(i18n('找不到「') + city + i18n('」，换个写法试试'));
+    const w = await HBNet.fetchChecked(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`);
+    if (!w.current || !Array.isArray(w.daily?.time) || !w.daily.temperature_2m_max || !w.daily.temperature_2m_min || !w.daily.weather_code) throw new Error(w.reason || i18n('天气服务没有返回数据'));
+    const rec = { at: Date.now(), place: geo ? geo.name || city : [p.name, p.country].filter(Boolean).join(' · '), w };
     wxMem[key] = rec; st[key] = rec;
     for (const k of Object.keys(st).sort((a, b) => st[b].at - st[a].at).slice(5)) delete st[k];
     chrome.storage.local.set({ wxCache: st });
@@ -2163,7 +2261,7 @@ function wxView(rec, b) {
       el('div', {},
         el('div', { className: 'wx-t' }, T(c.temperature_2m), el('small', { textContent: `${T(d.temperature_2m_max[0])} / ${T(d.temperature_2m_min[0])}` })),
         el('div', { className: 'wx-d', textContent: `${desc} · ${rec.place}` }))),
-    rec.stale ? staleNote(i18nf('没有更新（{0}），显示的是 {1} 的数据', netMsg(rec.err), new Date(rec.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })), () => { delete wxMem[(b.city || '').trim().toLowerCase()]; renderSoon(); }) : null,
+    rec.stale ? staleNote(i18nf('没有更新（{0}），显示的是 {1} 的数据', netMsg(rec.err), new Date(rec.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })), () => { delete wxMem[wxKey(b)]; renderSoon(); }) : null,
     b.detail ? el('div', { className: 'wx-meta', textContent: i18nf("体感 {0}　湿度 {1}%　风 {2} km/h", T(c.apparent_temperature), c.relative_humidity_2m, Math.round(c.wind_speed_10m)) }) : null,
     b.days ? el('div', { className: 'wx-days' }, d.time.slice(1, 1 + b.days).map((t, i) => el('div', { className: 'wx-day' },
       el('span', { className: 'wd', textContent: new Date(t + 'T12:00').toLocaleDateString(LOCALE, { weekday: 'short' }) }),
@@ -2175,12 +2273,12 @@ R.weather = (b) => {
   const box = el('div', { className: 'wx' });
   const city = (b.city || '').trim();
   if (!city) { box.append(el('div', { className: 'empty', textContent: editing ? i18n('在右侧「城市」里填写城市名') : i18n('还没设置城市：点右下角 ✎，选中这个模块，填写城市') })); return box; }
-  const m = wxMem[city.toLowerCase()];
+  const key = wxKey(b), m = wxMem[key];
   if (m && Date.now() - m.at < WX_TTL) { box.append(...wxView(m, b).filter(Boolean)); return box; }
   box.append(el('div', { className: 'wx-loading', textContent: i18n('正在获取天气…') }));
   clearTimeout(wxTimers[b.id]);
   wxTimers[b.id] = setTimeout(async () => {
-    try { const rec = await wxLoad(city); if ((b.city || '').trim() === city) box.replaceChildren(...wxView(rec, b).filter(Boolean)); }
+    try { const rec = await wxLoad(b); if (wxKey(b) === key) box.replaceChildren(...wxView(rec, b).filter(Boolean)); }
     catch (err) { box.replaceChildren(errBox(i18n('天气获取失败：') + netMsg(err), renderSoon)); }
   }, editing ? 600 : 0);
   return box;
@@ -2196,7 +2294,7 @@ R.todo = (b) => {
   for (const it of b.items.filter(x => !(b.hideDone && x.done))) {
     const row = el('div', { className: 'todo-row' + (it.done ? ' done' : '') });
     const cb = el('button', { className: 'todo-cb' + (it.done ? ' on' : ''), innerHTML: ico('check'), title: it.done ? i18n('标为未完成') : i18n('完成'),
-      onclick: (e) => { e.stopPropagation(); it.done = !it.done; cb.classList.toggle('on', it.done); row.classList.toggle('done', it.done); save(); setTimeout(renderSoon, b.hideDone ? 450 : 250); } });
+      onclick: (e) => { e.stopPropagation(); it.done = !it.done; cb.classList.toggle('on', it.done); row.classList.toggle('done', it.done); save(); setTimeout(() => renderNodeSoon(b.id), b.hideDone ? 450 : 250); } });
     const tx = el('span', { className: 'todo-t', textContent: it.text, contentEditable: 'plaintext-only', spellcheck: false, onclick: stop,
       onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); tx.blur(); } },
       onblur: () => { const t = tx.textContent.trim(); if (!t) { b.items = b.items.filter(x => x !== it); save(); renderSoon(); } else if (t !== it.text) { it.text = t; save(); } } });
@@ -2205,7 +2303,7 @@ R.todo = (b) => {
     row.append(cb, tx, x); list.append(row);
   }
   const add = el('input', { className: 'todo-add', placeholder: i18n('＋ 添加待办，回车确认'), onclick: stop,
-    onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); todoFocus = b.id; save(); renderSoon(); } } });
+    onkeydown: (e) => { if (e.key === 'Enter' && !imeBusy(e) && add.value.trim()) { b.items.push({ id: uid(), text: add.value.trim(), done: false }); add.value = ''; todoFocus = b.id; save(); renderNodeSoon(b.id); } } });
   if (todoFocus === b.id) { todoFocus = null; focusWhenShown(add); }
   const left = b.items.filter(x => !x.done).length, done = b.items.length - left;
   box.append(list, add);
@@ -2612,7 +2710,7 @@ async function openMenu(nodeId, x, y, level, altX) {
   menus[level] = { el: m, nodeId };
 }
 async function fillBookmarkBar(box) {
-  const items = await BM.getChildren(BAR);
+  const items = await barKids();
   box.replaceChildren(...items.map(k => {
     if (k.url) return el('a', { className: 'bm-btn', href: k.url, title: k.title, _node: k }, smallIcon(k.url, k.title), el('span', { textContent: k.title }));
     const b = el('button', { className: 'bm-btn', title: k.title, _node: k }, folderIcon(), el('span', { textContent: k.title }));
@@ -2993,7 +3091,7 @@ function tzLabel(z, d) {
   const diff = tzMinutes(z, d) + d.getTimezoneOffset();
   const local = d.getHours() * 60 + d.getMinutes() + diff;
   const day = local >= 1440 ? i18n('明天') : local < 0 ? i18n('昨天') : '';
-  const h = Math.round(diff / 30) / 2;
+  const h = +(diff / 60).toFixed(2); // 尼泊尔、查塔姆这类差 15 分钟的也写准：−2.25、+5.75
   return [diff === 0 ? i18n('本地时间') : i18nf('{0} 小时', (h > 0 ? '+' : '') + h), day].filter(Boolean).join(' · ');
 }
 R.worldclock = (b) => {
@@ -3185,6 +3283,9 @@ function tplNotes(r, { own = false } = {}) {
   if (r.needsApp) items.push(i18nf('这个文件要求 Homebase {0} 或更新的版本（现在是 {1}），有些设置可能不生效。', r.needsApp, appVersion() || '?'));
   if (r.permissions.length) items.push(i18nf('有的模块要你允许才能完整显示：{0}。导入后在模块设置里点「允许」，不允许也能用。', r.permissions.map(p => PERM_NAME[p]?.() || p).join(listSep())));
   if (r.hosts.length) items.push(i18nf('新闻和数据卡要读取这些网站：{0}。导入后在模块里点「允许读取」才会去读。', r.hosts.map(h => h.replace(/^https?:\/\/|\/\*$/g, '')).join(listSep())));
+  // 完整备份也说：文件可能是别人给的，只是写成了备份的样子
+  if (r.searchHosts?.length) items.push(i18nf('搜索框会换成这个网站，你搜的内容会发给它：{0}', r.searchHosts.join(listSep())));
+  if (r.avatarHosts?.length) items.push(i18nf('头像图片来自这个网站，每次打开主页都会请求它：{0}', r.avatarHosts.join(listSep())));
   if (r.cssRemote.length) items.push(i18nf('自定义 CSS 会从这些网站加载内容：{0}', r.cssRemote.join(listSep())));
   if (r.widgetErrors) items.push(i18nf('{0} 张自定义卡片的内容有问题，导入后卡片上会显示哪里不对。', r.widgetErrors));
   return items.length ? items : null;
@@ -3231,6 +3332,44 @@ let renderT = null, rendering = false, again = false;
 /* 画的时候就想把焦点放进去的元素（HB-044）：同一层的模块一起画，元素可能比别的模块先画好、要等整页一起放上去，
    所以等它真的在页面上了再放焦点（最多等 2 秒） */
 function focusWhenShown(e, run) { let n = 0; const go = () => { if (e.isConnected) return run ? run() : e.focus(); if (++n < 120) setTimeout(go, 16); }; setTimeout(go, 0); }
+/* 重画会换掉所有元素：正在输入的框也会被换成新的，光标没了，没提交的字也没了。所以换之前记下来，换完放回去：
+   - 还没提交的（添加待办、搜索框这类，内容不在布局里）：放回输入的字
+   - 有焦点的：放回焦点和光标；重画期间又打了字的（便签），字也以旧框里的为准
+   输入法正在选词时先不重画，选完再画 */
+const DRAFTS = '.todo-add, .rd-add, .sh-add, .pj-ladd, .focus-in, form.search input';
+let composing = false, typedAt = 0, renderFrom = 0;
+document.addEventListener('compositionstart', (e) => { composing = !!e.target.closest?.('#page'); });
+document.addEventListener('compositionend', () => { const was = composing; composing = false; if (was && again) { again = false; renderSoon(); } });
+document.addEventListener('focusout', () => { if (composing) { composing = false; if (again) { again = false; renderSoon(); } } });
+document.addEventListener('input', (e) => { if (e.target.closest?.('#page')) { typedAt = performance.now(); e.target._sent = false; } }, true);
+// 按了回车提交的：不再是「没提交的字」，重画后不能又放回去
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches?.(DRAFTS) && !e.target.closest('form.search')) e.target._sent = true; }, true);
+function keepTyping(from) {
+  const EDIT = 'input, textarea, [contenteditable="plaintext-only"], [contenteditable="true"]';
+  const keyOf = (e) => { const n = e.closest('.node'); return n ? { id: n.dataset.id, cls: e.classList[0] || e.tagName, i: [...n.querySelectorAll(EDIT)].filter(x => (x.classList[0] || x.tagName) === (e.classList[0] || e.tagName)).indexOf(e) } : null; };
+  const act = document.activeElement, act2 = act && from.contains(act) && act.matches(EDIT) ? act : null, list = [];
+  for (const e of from.querySelectorAll(DRAFTS)) if (e.value && !e._sent && e !== act2) list.push({ k: keyOf(e), v: e.value });
+  if (act2) {
+    const box = act2.isContentEditable, r = { k: keyOf(act2), focus: true, box, v: box ? act2.textContent : act2.value, draft: act2.matches(DRAFTS) && !act2._sent, fresh: typedAt >= renderFrom };
+    if (box) { const s = getSelection(); r.at = s.rangeCount && act2.contains(s.anchorNode) && s.anchorNode.nodeType === 3 ? s.anchorOffset : r.v.length; }
+    else { try { r.at = act2.selectionStart; r.to = act2.selectionEnd; } catch (_) {} r.top = act2.scrollTop; }
+    list.push(r);
+  }
+  return (to) => {
+    for (const x of list) {
+      if (!x.k) continue;
+      const n = to.dataset?.id === x.k.id ? to : to.querySelector(`.node[data-id="${CSS.escape(x.k.id)}"]`);
+      const e = n && [...n.querySelectorAll(EDIT)].filter(y => (y.classList[0] || y.tagName) === x.k.cls)[x.k.i];
+      if (!e) continue;
+      if (!x.focus) { e.value = x.v; continue; }
+      if (x.box ? e.textContent !== x.v : x.draft || x.fresh) { // 直接在页面上改的文字（待办、步骤）离开时才存，正在改的一律以旧的为准
+        if (x.box) e.textContent = x.v; else e.value = x.v; }
+      e.focus({ preventScroll: true });
+      if (x.box) { const t = e.firstChild; if (t) { try { getSelection().collapse(t, Math.min(x.at, t.length)); } catch (_) {} } }
+      else { try { if (x.at != null) e.setSelectionRange(x.at, x.to); } catch (_) {} e.scrollTop = x.top; }
+    }
+  };
+}
 function renderSoon() { clearTimeout(renderT); renderT = setTimeout(() => { renderT = null; render(); }, 30); }
 /* 只重画改了设置的模块（HB-044）：编辑面板里改一个模块的设置，不用重画整页。
    找不到旧元素（在没打开的分页里、根节点）、正在整页重画、出错时，退回整页重画 */
@@ -3240,7 +3379,9 @@ function renderNodeSoon(id) {
   partIds.add(id); clearTimeout(partT); partT = setTimeout(renderParts, 30);
 }
 async function renderParts() {
+  if (composing) { again = true; partIds.clear(); partT = null; return; }
   const ids = [...partIds]; partIds.clear(); partT = null;
+  renderFrom = performance.now();
   if (rendering || renderT) return renderSoon();
   rendering = true;
   let full = false;
@@ -3251,7 +3392,8 @@ async function renderParts() {
       if (!L || !L.p || !old) { full = true; break; }
       const nw = await nodeEl(L.n, L.p);
       if (!nw || !old.isConnected) { full = true; break; }
-      old.replaceWith(nw);
+      const back = keepTyping(old);
+      old.replaceWith(nw); back(nw);
       if (editing && selId === id) toolsIn(nw);
     }
   } catch (err) { console.warn('Homebase: 局部重画失败，整页重画', err); full = true; }
@@ -3260,7 +3402,8 @@ async function renderParts() {
   if (full || again) { again = false; render(); } else tick();
 }
 async function render() {
-  if (rendering) { again = true; return; }
+  if (rendering || composing) { again = true; return; }
+  renderFrom = performance.now();
   rendering = true;
   applyPage();
   lockSet = editing ? lockedIds() : new Set();
@@ -3272,7 +3415,8 @@ async function render() {
     document.documentElement.classList.add('intro');
     setTimeout(() => document.documentElement.classList.remove('intro'), 1400);
   }
-  $('#page').replaceChildren(top);
+  const back = keepTyping($('#page'));
+  $('#page').replaceChildren(top); back($('#page'));
   hovEl = null;
   if (editing && selId) toolsIn($(`.node[data-id="${selId}"]`));
   tick();
@@ -3306,6 +3450,8 @@ function applyLay(w, n, par) {
   if (L.h === 'fill') { if (inCol && !out) s.flex = '1 1 0'; else s.height = '100%'; }
   else if (lenCss(L.h)) s.height = L.h;
   if (lenCss(L.maxW)) s.maxWidth = L.maxW;
+  // 「主体」居中、宽度自动：外边距自动会让它缩成内容那么宽，只放便签、待办时就成了一条。撑满到最大宽度
+  if (n.role === 'main' && L.center && !out && !inRow && (!L.w || L.w === 'auto')) s.width = '100%';
   if (lenCss(L.minH)) s.minHeight = L.minH;
   // 外边距
   const m = L.m || [0, 0, 0, 0];
@@ -3621,7 +3767,10 @@ document.addEventListener('dragend', endDrag); // 来源还在页面上时的保
 
 /* 模块操作 */
 const commit = () => { save(); render(); renderSide(); };
-function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (tl) tl.classList.toggle('in', t.getBoundingClientRect().top < 72); }
+function toolsIn(t) { const tl = t?.querySelector(':scope > .tools'); if (!tl) return; const r = t.getBoundingClientRect(), near = r.top < 72;
+  // 贴着页面顶上放不下时放到模块下面；下面也放不下才放进模块里（会盖住第一行网站的 ×）
+  const below = near && r.bottom + 44 < innerHeight;
+  tl.classList.toggle('below', below); tl.classList.toggle('in', near && !below); }
 function markSel() {
   $$('.node.sel,.node.msel').forEach(x => x.classList.remove('sel', 'msel'));
   if (multiOn()) for (const id of multi) $(`.node[data-id="${id}"]`)?.classList.add('msel');
@@ -4350,6 +4499,29 @@ function onbStep(focusK) {
     next].filter(Boolean));
   (focusK && onb.box.querySelector(`.onb-opt[data-k="${focusK}"].on`) || next).focus();
 }
+/* 引导开着时，别的电脑、别的标签页的布局到了：关掉引导用那一份，不能再换回默认主页把它盖掉 */
+function onbYield() {
+  if (!onb || onb.done) return false;
+  onb.done = true; closeGroupDlg(); onb = null;
+  return true;
+}
+/* 工具栏弹窗在还没有布局时（刚装好、没改过主页）加的网站，记在 popupPending 里：主页打开时放进第一个网站图标模块再存 */
+let pendingBusy = false;
+async function takePending() {
+  if (pendingBusy || onb || !booted) return;
+  pendingBusy = true;
+  try {
+    const { popupPending: P } = await chrome.storage.local.get('popupPending');
+    if (!Array.isArray(P) || !P.length) return;
+    await chrome.storage.local.remove('popupPending');
+    let n = null; walk(root, x => { if (!n && x.type === 'shortcuts' && (x.source || 'list') === 'list') n = x; });
+    if (!n) { n = mk('shortcuts', { links: [] }); (findRole('main') || root).kids.push(n); }
+    if (!Array.isArray(n.links)) n.links = [];
+    for (const l of P) if (l && /^https?:/i.test(l.url) && !n.links.some(x => HBQuick.normUrl(x.url) === HBQuick.normUrl(l.url))) n.links.push({ title: String(l.title || '').slice(0, 200), url: l.url, added: Date.now() });
+    save(); renderSoon();
+  } finally { pendingBusy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) takePending(); });
 function onbFinish() {
   const c = onb.c, b = onbBuild(c);
   onb.done = true;
@@ -4357,14 +4529,14 @@ function onbFinish() {
   page = b.page; root = b.root; selId = null;
   commit(); // 一次撤销回到原来的默认主页
   chrome.storage.local.set({ onboard: HBOnboard.record('done', c, Date.now() - onb.t0, Date.now()) }).catch(() => {});
-  onb = null;
+  onb = null; takePending();
   toast(i18n('主页设置好了。点右下角的铅笔可以随时修改'), { t: i18n('撤销'), run: undo }, 8000);
 }
 function onbClosed() {
   if (!onb || onb.done) return;
   page = onb.base.page; root = onb.base.root; render(); // 换回原来的默认主页，不保存
   chrome.storage.local.set({ onboard: HBOnboard.record('skip', onb.c, Date.now() - onb.t0, Date.now()) }).catch(() => {});
-  onb = null;
+  onb = null; takePending();
   toast(i18n('先用默认的主页。以后想换样子，可以在编辑里的「主题」套用主页配方'), null, 6000);
 }
 /* 官方模板目录（HB-038）：读扩展自带的 catalog/index.json（纯数据，离线），列出官方主题和主页配方，
@@ -4778,7 +4950,10 @@ function renderSideBody() {
       if (g === i18n('背景') && page.bgType === 'image') {
         put(el('div', { className: 'btns' },
           el('button', { className: 'b', textContent: bgImage ? i18n('更换图片') : i18n('选择图片…'), onclick: pickImage }),
-          bgImage ? el('button', { className: 'b danger', textContent: i18n('移除图片'), onclick: () => { bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide(); } }) : null));
+          bgImage ? el('button', { className: 'b danger', textContent: i18n('移除图片'), onclick: () => {
+            const was = bgImage; bgImage = ''; chrome.storage.local.remove('bgImage'); applyPage(); renderSide();
+            toast(i18n('已移除背景图片'), { t: i18n('撤销'), run: () => { bgImage = was; chrome.storage.local.set({ bgImage: was }); applyPage(); if (editing) renderSide(); } }, 8000);
+          } }) : null));
         if (!bgImage) put(el('p', { className: 'hint', textContent: i18n('图片只存在这台电脑上，不会上传。') }));
       }
       if (g === i18n('背景') && (page.bgFx === 'video' || bgVideoInfo)) { // 我的视频（HB-049）
@@ -4820,7 +4995,9 @@ function renderSideBody() {
     applyTreeFilter();
     if (multiOn()) put(...multiPanel());
     else if (n) {
-      const ch = (spec, live) => { save(); renderNodeSoon(n.id); if (!live) renderSide(); }; // 只重画这个模块（HB-044）
+      const ch = (spec, live) => {
+        if (n.type === 'weather' && spec.k === 'city') { n.geo = null; wxPickSoon(n); } // 换了城市：以前选的地点作废，重新列候选
+        save(); renderNodeSoon(n.id); if (!live) renderSide(); }; // 只重画这个模块（HB-044）
       const T = TYPES[n.type];
       const ownLock = HBTree.isLocked(n), lockBy = HBTree.lockOf(root, n.id);
       put(el('div', { className: 'selhead' }, typeIco(n.type), el('strong', { textContent: nodeName(n) }),
@@ -4842,7 +5019,7 @@ function renderSideBody() {
       const content = n.id === 'root' ? [] : [...(n.kids ? [] : [ALIGN_FIELD]), ...T.fields].filter(s => !s.when || s.when(n));
       const cAdv = (s) => isAdvContent(n.type, s.k);
       const cBasic = content.filter(s => !cAdv(s)), cMore = content.filter(cAdv);
-      if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.map(s => field(s, n, ch)));
+      if (cBasic.length) put(el('h5', { textContent: i18n('内容') }), cBasic.flatMap(s => n.type === 'weather' && s.k === 'city' ? [field(s, n, ch), ...wxEdit(n)] : [field(s, n, ch)]));
       if (T.edit) put(...T.edit(n, ch)); // 模块自己在字段后面放的东西（HB-047：数据卡的示例和本机密钥）
       if (n.type === 'tabs') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: i18n('添加一页'), onclick: () => { if (lockStop('into', n.id)) return; const p = pageBox(i18nf('页面 {0}', n.kids.length + 1)); n.kids.push(p); tabState[n.id] = p.id; commit(); } })));
       if (n.type === 'avatar' && n.avatarType === 'custom') put(el('div', { className: 'btns' }, el('button', { className: 'b', textContent: avatarImage ? i18n('更换头像') : i18n('选择图片…'), onclick: pickAvatar })));
@@ -4949,6 +5126,7 @@ async function goSpace(id, { quiet } = {}) {
 }
 /* 别的标签页换了空间 */
 function followSpace(L) {
+  onbYield();
   endThemePreview();
   if (saveT) flushSave(); // 这里没保存的改动属于原来的空间：writeLocal 把它存回那个空间
   if (!adoptLayout(L)) return;
@@ -5282,6 +5460,7 @@ function takeRemoteSpace(id, R) {
 function putRemoteSpace(id, L) {
   if (id !== shown) { spaces.data[id] = clone(L); return; }
   if (!adoptLayout(L)) return;
+  dayNightSwitch(); // 和 takeSync 一样：只在这台电脑上换成自己这个时段的主题
   savedAt = L.savedAt; lastSnap = snap(); undoStack = []; redoStack = []; updateUndoBtns();
   chrome.storage.local.set({ layout: layoutObj() }); render();
 }
@@ -5387,18 +5566,21 @@ function shareDlg() {
   const hasCss = typeof page.css === 'string' && !!page.css.trim();
   const out = el('div', { className: 'share-pv', role: 'status' });
   const go = el('button', { type: 'button', className: 'primary', textContent: i18n('下载'), onclick: () => run() });
-  const opts = () => ({ defaults, pageDefaults, keepLinks: links.checked, keepCss: !hasCss || css.checked });
+  // 只有从固定选项、数字、颜色里选的设置算「不含个人内容」；用户自己填的文字、日期、文件夹都不算（见 core/backup.js 的 safe）
+  const safe = Object.fromEntries(Object.entries(TYPES).map(([k, T]) => [k, ['align', ...(T.fields || []).filter(f => ['range', 'seg', 'toggle', 'color'].includes(f.t) || (f.t === 'select' && Array.isArray(f.opts))).map(f => f.k)]]));
+  const opts = () => ({ defaults, safe, pageDefaults, keepLinks: links.checked, keepCss: !hasCss || css.checked });
   function paint() {
     const r = HBBackup.shareLayout({ page, root }, opts()), R = r.removed;
     const gone = [
-      R.content && i18nf('便签、待办、文字、日程等自己写的内容（{0} 个模块）', R.content),
+      R.content && i18nf('便签、待办、标题、文字、日程等自己写的内容（{0} 个模块）', R.content),
       R.links && i18nf('自己的网站、书签和自定义搜索（{0} 个模块）', R.links),
-      R.place && i18n('天气的城市'), R.avatar && i18n('头像和名字首字母'), R.feeds && i18nf('新闻的订阅地址（{0} 个模块）', R.feeds),
+      R.place && i18n('天气的城市、世界时钟里的城市'), R.avatar && i18n('头像和名字首字母'), R.feeds && i18nf('新闻和数据卡的订阅地址（{0} 个模块）', R.feeds),
       R.title && i18n('标签页标题'), R.bgImage && i18n('背景图片（换成主题背景）'), R.css && i18n('自定义 CSS'),
       R.secrets && i18nf('网址里像密钥的参数（{0} 个）', R.secrets),
     ].filter(Boolean);
     const types = HBTpl.modulesIn(r.root).types.filter(t => t !== 'box' && t !== 'tabs' && TYPES[t]).map(t => TYPES[t].name);
     const keep = [i18nf('布局和 {0} 个模块的设置：{1}', r.kept.modules, types.join(listSep()) || '—'), i18n('配色、字体、圆角等外观'),
+      r.kept.names.length && i18nf('容器和分页的名字：{0}', r.kept.names.map(x => i18n(x)).join(listSep())),
       r.kept.links && i18n('网站和书签链接'), r.kept.css && i18nf('自定义 CSS（{0} 个字）', r.kept.css)].filter(Boolean);
     out.replaceChildren(
       el('h4', { textContent: i18n('会去掉') }), el('ul', {}, (gone.length ? gone : [i18n('没有要去掉的个人内容')]).map(t => el('li', { textContent: t }))),
@@ -5695,15 +5877,18 @@ async function undoImport() {
   catch (err) { toast(i18n('撤销失败：') + (err.message || err)); }
 }
 /* 一次写入布局、图片、模板（extra 一起写），成功后才换掉页面上的状态；导入前的布局可以用「撤销」回来 */
+let applyingAt = 0; // 正在写入的导入的 savedAt
 async function applyAll(x, extra = {}) {
   if (saveT) flushSave();
   endThemePreview();
   const at = Date.now();
-  const sp = x.spaces || spaces;
+  const sp = x.spaces || spaces, before = lastSnap;
+  const otherSpaces = sp.active !== shown || JSON.stringify(sp) !== JSON.stringify(spaces);
+  applyingAt = at;
   await chrome.storage.local.set({ ...extra, layout: { v: 4, page: x.page, root: x.root, savedAt: at, space: sp.active }, bgImage: x.bgImage, avatarImage: x.avatarImage, myTpl: x.myTpl, myThemes: x.myThemes, spaces: sp, ...(x.shelf ? { shelf: x.shelf } : {}) });
   if (x.shelf) shelf = clone(x.shelf);
   spaces = clone(sp); spacesStored = true; shown = sp.active; selId = null; renderSpaceUI();
-  if (lastSnap) { undoStack.push(lastSnap); if (undoStack.length > 100) undoStack.shift(); }
+  if (otherSpaces) undoStack = [IMPORT_STEP]; else if (before) { undoStack.push(before); if (undoStack.length > 100) undoStack.shift(); }
   redoStack = []; extLocal = extSync = null;
   page = clone(x.page); root = clone(x.root); bgImage = x.bgImage; avatarImage = x.avatarImage; myTpl = clone(x.myTpl); myThemes = clone(x.myThemes);
   savedAt = at; lastSnap = snap(); selId = null;
@@ -5749,6 +5934,7 @@ document.addEventListener('keydown', (e) => {
   // 命令面板（HB-027）：⌘K / Ctrl+K。Mac 上文字框里的 Ctrl+K 是删到行尾，留给系统
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyK' && !imeBusy(e) && !(IS_MAC && e.ctrlKey && !e.metaKey && typing && !pal)) { e.preventDefault(); openPalette(); return; }
   if (pal) return; // 面板开着时其他快捷键不管
+  if (grpDlg || !$('#modal').hidden) return; // 对话框开着时也不管：不然按退格会删掉后面选中的模块
   if (mod && e.shiftKey && !e.altKey && e.code === 'Period' && !imeBusy(e)) { e.preventDefault(); setPrivacy(!privacy.on); return; } // 隐私模式（HB-039）
   if (mod && !e.altKey && e.key.toLowerCase() === 'z' && editing && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === 'y' && editing && !typing) { e.preventDefault(); redo(); return; }
@@ -5766,7 +5952,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || imeBusy(e)) return; // 输入法选词时的 Esc 是取消选词
   if (grpDlg) { closeGroupDlg(); return; }
   if (pal) { closePalette(); return; }
   if (menus.length) { closeMenus(0); return; }
@@ -5788,8 +5974,10 @@ function palUsed(entry) { palRecent = HBPalette.recentAdd(palRecent, entry); chr
 /* 恢复默认（当前空间）：先存一份「以前的版本」 */
 function resetPage() {
   takeSnapshot('reset', true);
-  page = clone(DEFAULT_PAGE); root = defaultTree(); bgImage = ''; selId = null;
-  chrome.storage.local.remove('bgImage'); save(); render(); if (editing) renderSide();
+  page = clone(DEFAULT_PAGE); root = defaultTree(); selId = null;
+  // 背景图所有空间共用：别的空间还在用就留着
+  if (!Object.entries(spaces.data || {}).some(([id, L]) => id !== shown && L?.page?.bgType === 'image')) { bgImage = ''; chrome.storage.local.remove('bgImage'); }
+  save(); render(); if (editing) renderSide();
 }
 /* 命令注册表（HB-028）：id 不变（最近使用按 id 记）；when 为 false 时不出现；danger 的要确认一次 */
 function palCommands() {
@@ -5828,7 +6016,6 @@ function palCommands() {
   return L.filter(c => c.when !== false).map(c => ({ ...c, title: c.t, url: '', keys: c.k, rk: HBPalette.recentKey.cmd(c.id) }));
 }
 function palMode(m) { page.mode = m; save(); applyPage(); if (editing) renderSide(); }
-const looksUrl = (v) => /^(https?:\/\/)?([\w-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(v) || /^localhost(:\d+)?/.test(v);
 function palEngine() {
   let s = null;
   (function w(n) { if (s || !n) return; if (n.type === 'search') s = n; (n.kids || []).forEach(w); })(root);
@@ -5900,7 +6087,7 @@ function palDisarm() {
 }
 function palGo(url, newTab) {
   closePalette();
-  flushSave();
+  if (saveT) flushSave(); // 只在真有改动时保存：不然打开一个网址也会让这台电脑的布局显得最新，盖掉别的电脑的
   openUrl(url, newTab ? 'new' : page.linkTarget);
 }
 async function palRender() {
@@ -5957,7 +6144,8 @@ function palDraw(S, keepSel) {
   const cmdRow = (c) => row(icoEl(c.i), c.title, c.danger ? i18n('需要确认') : '', () => { palUsed({ k: c.rk }); closePalette(); c.run(); }, { key: 'c' + c.id, danger: c.danger });
   const spaceRow = (x) => row(icoEl('spaces'), x.name, x.id === shown ? i18n('当前空间') : i18n('换到这个空间'), () => { palUsed({ k: HBPalette.recentKey.space(x.id) }); closePalette(); if (x.id !== shown) goSpace(x.id); }, { key: 's' + x.id });
   if (v) {
-    if (looksUrl(v)) row(icoEl('globe'), v, i18n('打开网址'), (nt) => palGo(/^https?:\/\//.test(v) ? v : 'https://' + v, nt), { key: 'go' });
+    const u = HBPalette.toUrl(v);
+    if (u) row(icoEl('globe'), v, i18n('打开网址'), (nt) => palGo(u, nt), { key: 'go' });
     const eng = palEngine();
     row(icoEl('search'), v, i18nf('用 {0} 搜索', eng.name), (nt) => {
       const url = eng.tpl.replace('%s', encodeURIComponent(v));
@@ -5988,7 +6176,8 @@ function openUrl(url, where) {
   if (where === 'new') {
     if (chrome.tabs?.create) chrome.tabs.create({ url, active: true });
     else window.open(url, '_blank', 'noopener');
-  } else location.href = url;
+  } else if (!/^https?:/i.test(url) && chrome.tabs?.update) chrome.tabs.update({ url }); // chrome:// 这类页面不能用 location 打开
+  else location.href = url;
 }
 // 捕获阶段处理：书签菜单、应用面板会阻止冒泡
 window.addEventListener('click', (e) => {
@@ -6036,7 +6225,7 @@ const CTX = {
     ];
   },
   weather: (b) => [{ t: i18n('刷新天气'), i: 'reset', dis: !(b.city || '').trim(), run: async () => {
-    const k = (b.city || '').trim().toLowerCase(); delete wxMem[k];
+    const k = wxKey(b); delete wxMem[k];
     const st = (await chrome.storage.local.get('wxCache')).wxCache; if (st?.[k]) { delete st[k]; await chrome.storage.local.set({ wxCache: st }); }
     renderSoon();
   } }],
@@ -6068,8 +6257,8 @@ function ctxLink(a, e) {
     { t: i18n('复制链接'), i: 'copy', run: () => copyText(url) },
   ];
   if (src && l && !src.readOnly) items.push('-',
-    { t: i18n('修改网站…'), i: 'pencil', run: () => openTileModal(i18n('修改网站'), l.title, l.url, (t, u) => src.update(l.id, t, u)) },
-    { t: i18n('删除这个网站'), i: 'trash', danger: true, run: async () => { await src.remove(l.id); toast(i18n('已删除')); } });
+    { t: i18n('修改网站…'), i: 'pencil', run: () => openTileModal(i18n('修改网站'), l.title, l.url, (t, u, x) => src.update(l.id, t, u, x), src.meta ? (l.meta || {}) : null) },
+    { t: i18n('删除这个网站'), i: 'trash', danger: true, run: async () => { await src.remove(l.id); if (src.meta) toast(i18n('已删除')); } });
   return items;
 }
 
@@ -6216,7 +6405,8 @@ async function takeSnapshot(reason, withBg, name) {
     return 'ok';
   } catch (err) { console.warn('Homebase: 保存快照失败', err); return 'error'; }
 }
-const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', recipe: '套用主页配方之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前', named: '命名的版本' };
+const SNAP_REASON = { open: '打开主页时', preset: '套用模板之前', theme: '换主题之前', recipe: '套用主页配方之前', reset: '恢复默认之前', restore: '恢复以前的版本之前', import: '导入之前', named: '命名的版本',
+  'c-tab': '另一个标签页同时改的那一份', 'c-sync': '两台电脑都改了时，没用上的那一份', 'c-swap': '换成另一份之前' };
 const snapWhen = (s) => new Date(s.at).toLocaleString(window.HB_LANG === 'en' ? 'en' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const snapLabel = (s) => s.name ? i18nf('「{0}」', s.name) : snapWhen(s) + ' ' + i18n(SNAP_REASON[s.reason] || s.reason);
 async function snapStore(fn) {
@@ -6252,14 +6442,34 @@ function snapshotList() {
         : el('span', {}, el('b', { textContent: snapWhen(s) }), ' ', i18n(SNAP_REASON[s.reason] || s.reason), el('small', { textContent: info })),
       ...btns);
   };
+  /* 冲突副本（HB-004）：以前只有当时那条提示能换回去，错过就找不到了 */
+  const confRow = (c) => {
+    const s = { at: c.at, reason: 'c-' + c.reason, layout: c.layout }, li = row(s);
+    li.append(el('button', { className: 'b', textContent: i18n('删除'), ariaLabel: i18n('删除') + ' ' + snapLabel(s), onclick: async () => {
+      const { layoutConflicts: old } = await chrome.storage.local.get('layoutConflicts'), same = (x) => x?.at === c.at && bodyOf(x.layout) === bodyOf(c.layout);
+      await chrome.storage.local.set({ layoutConflicts: (Array.isArray(old) ? old : []).filter(x => !same(x)) }); fill();
+      toast(i18n('已删除这份副本'), { t: i18n('撤销'), run: async () => {
+        const { layoutConflicts: now } = await chrome.storage.local.get('layoutConflicts');
+        await chrome.storage.local.set({ layoutConflicts: [...(Array.isArray(now) ? now : []), c].sort((a, b) => a.at - b.at).slice(-10) }); fill();
+      } }, 8000);
+    } }));
+    return li;
+  };
+  /* 读不了的、修正过的布局原样留着：不能直接恢复，下载下来可以手工修，或者反馈问题时用 */
+  const rawRow = ([x, key, name]) => el('li', { dataset: { raw: key } }, el('span', {}, el('b', { textContent: name }), el('small', { textContent: Number.isFinite(x.at) ? ' · ' + snapWhen(x) : '' })),
+    el('button', { className: 'b', textContent: i18n('下载'), ariaLabel: i18n('下载') + ' ' + name, onclick: () => download(`homebase-${key === 'layoutBroken' ? 'broken' : 'before-fix'}.json`, x.layout) }));
   function fill() {
-    chrome.storage.local.get('layoutSnapshots').then(({ layoutSnapshots: L }) => {
+    chrome.storage.local.get(['layoutSnapshots', 'layoutConflicts', 'layoutBroken', 'layoutBackup']).then(({ layoutSnapshots: L, layoutConflicts: C, layoutBroken: broken, layoutBackup: fixedFrom }) => {
       const { named, auto, orphan } = HBBackup.snapshotsFor(L, shown || HBSpaces.DEFAULT_ID, (spaces?.list || []).map(x => x.id)); // 只列这个空间的（HB-025）
-      if (!named.length && !auto.length && !orphan.length) { ul.replaceChildren(el('li', { className: 'empty', textContent: i18n('还没有保存的版本。') })); return; }
+      const conf = (Array.isArray(C) ? C : []).filter(c => c?.layout?.root && Number.isFinite(c.at) && (c.space || HBSpaces.DEFAULT_ID) === (shown || HBSpaces.DEFAULT_ID)).reverse();
+      const raw = [[broken, 'layoutBroken', i18n('读不了的布局')], [fixedFrom, 'layoutBackup', i18n('修正之前的布局')]].filter(([x]) => x?.layout);
+      if (!named.length && !auto.length && !orphan.length && !conf.length && !raw.length) { ul.replaceChildren(el('li', { className: 'empty', textContent: i18n('还没有保存的版本。') })); return; }
       ul.replaceChildren(
         ...(named.length ? [el('li', { className: 'snap-h', textContent: i18n('命名的版本') }), ...named.map(s => row(s))] : []),
+        ...(conf.length ? [el('li', { className: 'snap-h', textContent: i18n('同时改动时留下的副本') }), ...conf.map(confRow)] : []),
         ...(auto.length ? [el('li', { className: 'snap-h', textContent: i18n('自动保存') }), ...auto.map(s => row(s))] : []),
-        ...(orphan.length ? [el('li', { className: 'snap-h', textContent: i18n('已删除空间的版本') }), ...orphan.map(s => row(s, true))] : []));
+        ...(orphan.length ? [el('li', { className: 'snap-h', textContent: i18n('已删除空间的版本') }), ...orphan.map(s => row(s, true))] : []),
+        ...(raw.length ? [el('li', { className: 'snap-h', textContent: i18n('出问题时留下的原数据') }), ...raw.map(rawRow)] : []));
     }).catch(() => {});
   }
   fill();
@@ -6329,7 +6539,7 @@ function switchLang(l) {
   setTimeout(() => { history.replaceState(null, '', location.pathname + (editing ? '#edit' : '')); location.reload(); }, 200);
 }
 window.hbTranslateDom?.(document.body);
-chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta', 'privacy', 'onboard']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium, privacy: pvRaw, onboard: onbRaw }) => {
+chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'myThemes', 'syncPushedAt', 'syncVV', 'syncDev', 'spaces', 'layoutV4Backup', 'shelf', 'importUndoMeta', 'privacy', 'onboard']).then(async ({ layout, bgImage: img, cfg, avatarImage: av, myTpl: tp, myThemes: th, syncPushedAt: sp, syncVV: vvRaw, syncDev: devRaw, spaces: spRaw, layoutV4Backup: v4b, shelf: shRaw, importUndoMeta: ium, privacy: pvRaw, onboard: onbRaw }) => {
   const has = (L) => !!(L && (L.root || Array.isArray(L.blocks)));
   shelf = HBShelf.clean(shRaw).shelf; // 继续工作（HB-033）
   privacy = HBPrivacy.clean(pvRaw); privBar(); // 在第一次画之前：隐私模式开着时私人内容一次也不画出来
@@ -6356,12 +6566,13 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if (M.fixes.length && !M.fixes.includes('migrated')) console.warn('Homebase: 工作空间索引有问题，已修正', M.fixes);
   // 以前的版本没记录推送时间：当作已经推送过（和以前的行为一样，不会凭空产生冲突副本）
   pushedAt = typeof sp === 'number' ? sp : (local?.savedAt || 0);
+  syncVV = HBSync.cleanVV(vvRaw); syncDev = typeof devRaw === 'string' && /^[a-z0-9]{4,12}$/.test(devRaw) ? devRaw : '';
   let remote = null, pushLater = false, unpushed = null;
   if (local?.page?.sync !== false && shown === HBSpaces.DEFAULT_ID) {
     remote = await pullSync();
     if (remote && remote.savedAt > (local?.savedAt || 0)) {
       layout = remote;
-      if (has(local) && (local.savedAt || 0) > pushedAt) unpushed = local; // 本地有没推送的改动，同步里却有更新的版本
+      if (has(local) && ((local.savedAt || 0) > pushedAt || HBSync.missesMine(remote.vv, syncVV, syncDev))) unpushed = local; // 本地有没推送的改动，同步里却有更新的版本
     }
     else if (has(local) && (!remote || remote.savedAt < (local.savedAt || 0))) pushLater = true;
   }
@@ -6369,6 +6580,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   myTpl = Array.isArray(tp) ? tp.filter(HBBackup.isTemplate) : []; // 坏掉的模板项会让模板列表打不开
   myThemes = HBTheme.cleanLibrary(th, themeCtx());
   const fresh = local == null && !cfg;
+  await barsReady;
   let adopted = has(layout) && adoptLayout(layout);
   if (!adopted && layout === remote && has(local)) { layout = local; adopted = adoptLayout(local); } // 同步的版本坏了：退回本地
   if (!adopted && local != null) {
@@ -6378,11 +6590,11 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
     setTimeout(() => toast(i18n('保存的布局无法读取，先显示默认布局；原数据已备份')), 800);
   }
   if (adopted) {
-    if (pushLater && layout === local) setTimeout(pushSync, 3000);
+    if (pushLater && layout === local) setTimeout(() => { if (remoteMeta?.savedAt !== savedAt) pushSync(); }, 3000); // 这 3 秒里可能已经推送过，或者用了同步来的
     savedAt = layout.savedAt || 0;
     if (layout === remote) {
       // 用了同步来的版本：存到本地，并记下推送时间，下次打开不会再把本地的旧版本当成冲突
-      markPushed(remote.savedAt);
+      markPushed(remote.savedAt, remote.vv);
       chrome.storage.local.set({ layout: layoutObj() });
       if (unpushed && bodyOf(unpushed) !== snap()) keepConflicts([{ reason: 'sync', layout: unpushed }], 'mine');
     }
@@ -6402,11 +6614,11 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   }
   // 全新安装：默认主页的网站换成用户自己的——先放书签栏里的，再用最常访问的补（有权限时）；都没有就用自带的几个。
   // 只是复制一份，在主页上改不影响书签。和默认布局一样先不保存，第一次改动时才存（这样别的电脑同步过来的布局还能直接用）
-  if (fresh) {
+  if (fresh && !adopted) {
     let sb = null; walk(root, n => { if (!sb && n.type === 'shortcuts' && n.source === 'list') sb = n; });
     if (sb) {
       const [bar, top] = await Promise.all([
-        BM?.getSubTree ? BM.getSubTree(BAR).then(t => t?.[0]?.children || []).catch(() => []) : [],
+        BM?.getSubTree ? Promise.all(BARS.map(id => BM.getSubTree(id).then(t => t?.[0]?.children || []).catch(() => []))).then(x => x.flat()) : [],
         chrome.topSites ? chrome.topSites.get().catch(() => []) : []]);
       seeded = HBOnboard.seedLinks(bar, top, 10);
       if (seeded.links.length) sb.links = seeded.links;
@@ -6424,7 +6636,8 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   const due = document.hidden ? null : HBSpaces.autoDue(spaces);
   if (due) { const from = shown; spaces = HBSpaces.autoMark(spaces, due.key); if (due.go && await goSpace(due.go, { quiet: true })) autoFrom = from; else await putSpaces(spaces); }
   const dn = document.hidden ? null : dayNightSwitch(); // 日夜主题规则：打开时时段变了就先换好再画（HB-023）
-  if (dn) setTimeout(save, 0);
+  if (dn && adopted && layout === remote) { lastSnap = snap(); chrome.storage.local.set({ layout: layoutObj() }); } // 刚用了同步来的版本：只在这台电脑上换，不推送
+  else if (dn) setTimeout(save, 0);
   await render();
   bootDone();
   // 首次安装的三步引导（HB-017）：全新安装、没从同步拿到别的电脑的布局、以前没完成也没跳过过
@@ -6432,6 +6645,7 @@ chrome.storage.local.get(['layout', 'bgImage', 'cfg', 'avatarImage', 'myTpl', 'm
   if (dn) dayNightToast(dn);
   if (autoFrom) autoToast(autoFrom);
   scheduleDayNight(); scheduleAuto();
+  if (!HBOnboard.should({ fresh, fromRemote: !!remote && layout === remote, state: onbRaw })) takePending(); // 引导要显示时等它关了再加
   // 启动期间别处写入的更新：比这里读到的新，就采用（这里有没保存的改动时，保存时会把那一份存成冲突副本）
   if (spacesWhileBoot) { const c = HBSpaces.clean(spacesWhileBoot); spacesWhileBoot = null; if (c) spaces = c.spaces; }
   renderSpaceUI();

@@ -122,3 +122,13 @@ test('1000 条本地入口：每次搜索的排序在 20 毫秒以内（HB-028�
   const worst = Math.max(...times);
   assert.ok(worst < 20, '最慢的一次 ' + worst.toFixed(2) + ' ms');
 });
+
+test('toUrl：哪些输入算网址，打开什么', () => {
+  const U = P.toUrl;
+  for (const [v, want] of [['example.com', 'https://example.com'], ['example.com?q=1', 'https://example.com?q=1'], ['example.com:8443/a', 'https://example.com:8443/a'], ['a.b.co.uk/x#y', 'https://a.b.co.uk/x#y'],
+    ['localhost', 'http://localhost'], ['localhost:3000', 'http://localhost:3000'], ['localhost:3000/a?b', 'http://localhost:3000/a?b'], ['192.168.1.1', 'http://192.168.1.1'], ['192.168.1.1:8080/x', 'http://192.168.1.1:8080/x'], ['nas.local', 'http://nas.local'],
+    ['http://nas/', 'http://nas/'], ['http://localhost:3000/', 'http://localhost:3000/'], ['https://例子.中国/', 'https://例子.中国/'], ['chrome://settings', 'chrome://settings'], ['node.js/docs', 'https://node.js/docs']])
+    assert.equal(U(v), want, v);
+  for (const v of ['', 'cat', 'node.js', 'index.html', 'localhost tutorial', 'example.com 是什么', '300.1.1.1', '1.5', 'javascript:alert(1)', 'data:text/html,x', 'http://', 'https://a b.com', 'me@example.com', 'example.com:99999', '你好.世界'])
+    assert.equal(U(v), '', v);
+});

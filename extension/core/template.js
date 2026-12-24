@@ -89,6 +89,20 @@
     return { permissions: [...perms].sort(), hosts: [...hosts].sort().slice(0, MAX_LIST) };
   }
 
+  /* 不用允许就会联系的网站：自己填的搜索网址（搜的内容会发过去）、网上的头像图片（每次打开都请求）。导入别人的文件前要说 */
+  function reaches(root) {
+    const s = new Set(), a = new Set(), stack = isObj(root) ? [root] : [];
+    const host = (u) => { try { const x = new URL(String(u).trim()); return /^https?:$/.test(x.protocol) ? x.host : ''; } catch (_) { return ''; } };
+    while (stack.length) {
+      const n = stack.pop();
+      if (!isObj(n)) continue;
+      if (n.type === 'search' && n.engine === 'custom' && host(n.custom)) s.add(host(n.custom));
+      if (n.type === 'avatar' && n.avatarType === 'url' && host(n.avatarUrl)) a.add(host(n.avatarUrl));
+      if (Array.isArray(n.kids)) stack.push(...n.kids);
+    }
+    return { searchHosts: [...s].sort().slice(0, MAX_LIST), avatarHosts: [...a].sort().slice(0, MAX_LIST) };
+  }
+
   /* 自定义卡片（HB-045）里内容有问题的有几张：导入照样导入（卡片自己显示哪里不对），导入前先提示 */
   function badWidgets(root) {
     const W = g.HBWidget || (typeof require === 'function' ? (() => { try { return require('./widget.js'); } catch (_) { return null; } })() : null);
@@ -170,7 +184,7 @@
     out.unknown = known.size ? m.types.filter(t => !known.has(t)) : [];
     if (kind === 'layout' && !known.has(tree.type) && known.size) return fail('no-body', { kind, unknown: out.unknown });
     if (kind === 'component' && out.unknown.includes(tree.type)) return fail('unknown-root', { kind, unknown: out.unknown });
-    Object.assign(out, needs(tree));
+    Object.assign(out, needs(tree), reaches(tree));
     out.widgetErrors = badWidgets(tree);
     if (kind === 'layout' && isObj(d.page)) {
       const T = Theme();

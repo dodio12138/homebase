@@ -25,6 +25,7 @@ const OLD = [
   { name: 'from-1.0.0', commit: '1a3167f', note: '第一版，blocks 格式' },
   { name: 'from-2.1.0', commit: '111528f', note: '模块树格式，history / topSites 是必需权限' },
   { name: 'from-2.2.4', commit: '615e618', note: 'history / topSites 改成可选之前的最后一版' },
+  { name: 'from-2.3.0', commit: '2259083', note: '同步还没有版本向量的最后一版（2026-12-19 上架）' },
 ];
 const REQUIRED = ['activeTab', 'bookmarks', 'favicon', 'storage', 'unlimitedStorage'];
 // chrome.permissions.getAll() 里还有 newTabPageOverride：Chrome 因为 chrome_url_overrides 自动加的，不是 Manifest 里申请的权限

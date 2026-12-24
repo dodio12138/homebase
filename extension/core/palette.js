@@ -10,6 +10,26 @@
   const bareUrl = (u) => norm(u).replace(/^[a-z][a-z0-9+.-]*:\/\/(www\.)?/, '').replace(/\/$/, '');
   const isWebUrl = (u) => /^https?:\/\//i.test(String(u || ''));
 
+  /* 输入的内容是不是网址：是就返回要打开的完整网址，不是返回 ''（拿去搜索）。搜索框和命令面板共用。
+   *   写明了 http(s):// 的直接打开（http://nas/ 也行）；chrome:// 这类浏览器页面也直接打开
+   *   localhost、IP 地址、.local 用 http（本地服务大多没有 https）；其他域名用 https
+   *   node.js、index.html 这种「名字.扩展名」不当成网址；中间有空格的（localhost tutorial）不是网址 */
+  const FILE_EXT = new Set('js jsx ts tsx mjs cjs json txt css scss html htm php asp aspx jsp cpp java class exe dll pdf png jpg jpeg gif svg webp bmp csv tsv xml yml yaml toml ini log doc docx xls xlsx ppt pptx mp3 mp4 wav avi mkv rar tar gz sql vue kt'.split(' '));
+  function toUrl(v) {
+    const s = String(v ?? '').trim();
+    if (!s || /\s/.test(s)) return '';
+    if (/^https?:\/\//i.test(s)) { try { return new URL(s).hostname ? s : ''; } catch (_) { return ''; } }
+    if (/^(chrome|edge|brave):\/\/[a-z]/i.test(s) || /^about:[a-z]/i.test(s)) return s;
+    const m = s.match(/^([^/?#:]+)(:\d{1,5})?([/?#].*)?$/);
+    if (!m || (m[2] && +m[2].slice(1) > 65535)) return '';
+    const h = m[1].toLowerCase();
+    if (h === 'localhost' || /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(local|localhost)$/.test(h)) return 'http://' + s;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return h.split('.').every(x => +x < 256) ? 'http://' + s : '';
+    if (!/^([\w-]+\.)+[a-z]{2,}$/.test(h)) return '';
+    if (!m[2] && !m[3] && h.split('.').length === 2 && FILE_EXT.has(h.split('.').pop())) return '';
+    return 'https://' + s;
+  }
+
   const SEP = /[\s\-_/.·|:（(【\[]/;
   /* 模糊匹配（HB-028）：词里的字按顺序出现在标题里（比如 gthb → GitHub）。
    * 返回 0–30 的分（连着的字、从词的开头开始的越多越高），对不上返回 -1。词至少 2 个字；跨度太大（字散在长标题各处）不算 */
@@ -123,7 +143,7 @@
     return (cur + dir + n) % n;
   }
 
-  const HBPalette = { norm, bareUrl, fuzzy, score, homeLinks, rank, bookmarks, spaces, step, RECENT_MAX, recentKey, cleanRecent, recentAdd, recentIndex };
+  const HBPalette = { norm, bareUrl, toUrl, fuzzy, score, homeLinks, rank, bookmarks, spaces, step, RECENT_MAX, recentKey, cleanRecent, recentAdd, recentIndex };
   g.HBPalette = HBPalette;
   if (typeof module === 'object' && module.exports) module.exports = HBPalette;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -63,12 +63,14 @@
 
 | 类别 | 模块和字段 |
 |---|---|
-| 自己写的内容 | 便签 `note.text`、待办 `todo.items`、今日焦点 `focus.focus`、日程 `calendar.events`、倒数 `countdown.title / date`、文字 `text.text`、语录 `quote.custom` |
-| 网站和书签 | 网站 `shortcuts.links / folder / groups`、书签卡片 `bmcards.folders`、书签文件夹 `folders.exclude`、链接 `link.url / text`、头像链接 `avatar.href`、自定义搜索 `search.custom` |
-| 城市 | 天气 `weather.city` |
+| 自己写的内容 | 便签 `note.text`、各模块自己起的标题、自定义卡片 `widget.spec`、搜索框提示文字、今日焦点的提问、待办 `todo.items`、今日焦点 `focus.focus`、日程 `calendar.events`、倒数 `countdown.title / date`、文字 `text.text`、语录 `quote.custom` |
+| 网站和书签 | 网站 `shortcuts.links / folder / groups`、标题、智能收藏的标签和域名、书签卡片 `bmcards.folders`、书签文件夹 `folders.exclude`、链接 `link.url / text`、头像链接 `avatar.href`、自定义搜索 `search.custom` |
+| 城市 | 天气 `weather.city / geo`、世界时钟 `worldclock.zones` |
 | 头像 | `avatar.avatarUrl / letter` |
-| 订阅地址 | 新闻 `rss.feeds`（可能带私人 token） |
+| 订阅地址 | 新闻 `rss.feeds`（可能带私人 token）、数据卡 `data.url / spec` |
 | 页面 | 标签页标题 `title`；用着图片背景时换成主题背景（图片不在文件里） |
+
+**默认去掉，登记了才留**：上面没写到、又不是「从固定选项里选的、数字、开关、颜色」的字段，一律当成自己写的内容去掉。以后加了新模块忘了登记，最多多去掉一点，不会漏出去。容器和分页的名字会留下，预览里会列出来。
 
 预览里的两个选项：
 
