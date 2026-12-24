@@ -8,7 +8,7 @@
     "desc": "渐变背景上的半透明卡片",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.3.0"
+    "appVersion": "2.3.1"
   },
   "tokens": {
     "mode": "dark",
@@ -28,6 +28,6 @@
   "name": "毛玻璃",
   "desc": "渐变背景上的半透明卡片",
   "requires": {
-    "app": "2.3.0"
+    "app": "2.3.1"
   }
 }

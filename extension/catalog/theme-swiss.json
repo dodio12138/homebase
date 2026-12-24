@@ -8,7 +8,7 @@
     "desc": "黑白排版、细黑边框、直角，只用一种红色强调",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.3.0"
+    "appVersion": "2.3.1"
   },
   "tokens": {
     "mode": "light",
@@ -31,6 +31,6 @@
   "name": "瑞士网格",
   "desc": "黑白排版、细黑边框、直角，只用一种红色强调",
   "requires": {
-    "app": "2.3.0"
+    "app": "2.3.1"
   }
 }

@@ -22,7 +22,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -40,7 +40,7 @@
       },
       "file": "catalog/theme-default.json",
       "bytes": 528,
-      "sha256": "9419dc79e4c229295e7cae2ed31c6dc5f5a8131732c9c6f7f5224c33dfb2d0bc"
+      "sha256": "2d03de4f46710274b0cdc2e14e8139e67dbff8d6731af9ed5176a357e56eb82d"
     },
     {
       "id": "theme-classic",
@@ -60,7 +60,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -78,7 +78,7 @@
       },
       "file": "catalog/theme-classic.json",
       "bytes": 755,
-      "sha256": "813d627f40a869a9c02b69a8edbf97d0b149558cb1200fe37c79c8ce27be5d98"
+      "sha256": "350d05a9747eaf176a7f7ea650ca975208f89f2242243ec61621f80ef349b6c4"
     },
     {
       "id": "theme-night",
@@ -98,7 +98,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -116,7 +116,7 @@
       },
       "file": "catalog/theme-night.json",
       "bytes": 485,
-      "sha256": "b1601287243a4cd1b310925f09bf4bbf797e8bfb352a110cc8796c7a9de4f26e"
+      "sha256": "ed38aec4160a3fd53b1cc90f0e49cc794d43403350bab86bc374632cf4343731"
     },
     {
       "id": "theme-paper",
@@ -136,7 +136,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -154,7 +154,7 @@
       },
       "file": "catalog/theme-paper.json",
       "bytes": 506,
-      "sha256": "220d411901f97cbd18bc746801a31dddbb7fd869da42965fb6bef04edb4a6614"
+      "sha256": "22783324185f0ce3b5ae3a6f2653995d6fcf492fdd31aa42147acad42716aa51"
     },
     {
       "id": "theme-glass",
@@ -174,7 +174,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -192,7 +192,7 @@
       },
       "file": "catalog/theme-glass.json",
       "bytes": 628,
-      "sha256": "58bfe61306f1afad0603f87e6a218102f05f037904dcc673669b5623b43d79ac"
+      "sha256": "f825a9ed4fd149dc70c56c5edfbbb17e06e40b36a45e72fca6ab2a74f51d6e6f"
     },
     {
       "id": "theme-swiss",
@@ -212,7 +212,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -230,7 +230,7 @@
       },
       "file": "catalog/theme-swiss.json",
       "bytes": 787,
-      "sha256": "ddcd95131c9ddcb5101c1d51e317f488a7ccfb4e8b9e6325afa25e6461f62175"
+      "sha256": "40b8c69c2733e0d069b9e86fdc62223aeed634833ca5aa7067b09ee8ec9d6624"
     },
     {
       "id": "theme-terminal",
@@ -250,7 +250,7 @@
         "theme"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 1
       },
@@ -268,7 +268,7 @@
       },
       "file": "catalog/theme-terminal.json",
       "bytes": 737,
-      "sha256": "6d5f2468a0be7fb2404ad4684aaae3607c065ea0d4b31fa0e4e823e019f864c3"
+      "sha256": "bfc2349818dc8172901fe66e6f5f5af3463c5b7fa95c7239287c0f75a76cc270"
     },
     {
       "id": "recipe-research",
@@ -289,7 +289,7 @@
         "research"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 4
       },
@@ -311,7 +311,7 @@
       },
       "file": "catalog/recipe-research.json",
       "bytes": 3534,
-      "sha256": "79a3f06357c8efde78efc230207588f36520ff36aa6f8fb5b88cdcd130018309"
+      "sha256": "be5dc0eb7a338ce714a67a4a89bc09559bb77b51000a568818fd13f9ee736542"
     },
     {
       "id": "recipe-dev",
@@ -332,7 +332,7 @@
         "dev"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 4
       },
@@ -352,7 +352,7 @@
       },
       "file": "catalog/recipe-dev.json",
       "bytes": 3256,
-      "sha256": "46d7dba7736c3607400d2a2cce926dc69018fed87a74be69b535d9c02178332d"
+      "sha256": "58e290961b1ae0f306d6745d3a93394c2065101c8022a43af2b6ae5864dd92a8"
     },
     {
       "id": "recipe-work",
@@ -373,7 +373,7 @@
         "work"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 4
       },
@@ -394,7 +394,7 @@
       },
       "file": "catalog/recipe-work.json",
       "bytes": 3224,
-      "sha256": "5ffb730715927f0c8a4313032a4ff9ea605e2ab294907d30b593c2dcecc23597"
+      "sha256": "013e02b1eae6889c0021690657927d5b3e391e751e85652f19027d4aa38518ec"
     },
     {
       "id": "recipe-minimal",
@@ -415,7 +415,7 @@
         "minimal"
       ],
       "compat": {
-        "minApp": "2.3.0",
+        "minApp": "2.3.1",
         "tpl": 1,
         "data": 4
       },
@@ -432,7 +432,7 @@
       },
       "file": "catalog/recipe-minimal.json",
       "bytes": 1220,
-      "sha256": "62683046f91a5ec13d6c8778127a04c84bacd987db2f8599001bdd0695903f97"
+      "sha256": "214c4964ec2f90da1a7c5f17656832ec11425232fcd1bd6e51a8d77c8dde48cc"
     }
   ]
 }

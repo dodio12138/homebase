@@ -8,7 +8,7 @@
     "desc": "黑底绿字、等宽字体，像命令行",
     "author": "Homebase",
     "license": "MIT",
-    "appVersion": "2.3.0"
+    "appVersion": "2.3.1"
   },
   "tokens": {
     "mode": "dark",
@@ -31,6 +31,6 @@
   "name": "终端",
   "desc": "黑底绿字、等宽字体，像命令行",
   "requires": {
-    "app": "2.3.0"
+    "app": "2.3.1"
   }
 }
